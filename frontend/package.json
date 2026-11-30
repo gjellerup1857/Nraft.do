@@ -1,0 +1,27 @@
+{
+  "name": "nraft-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.0.1",
+    "d3": "^7.9.0",
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.9.4",
+    "@types/d3": "^7.4.3",
+    "happy-dom": "^21.0.4",
+    "puppeteer-core": "^25.16.0",
+    "sass": "^1.83.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "vitest": "^5.1.0"
+  }
+}

@@ -1,0 +1,23 @@
+# 敏感金鑰與環境變數 (保護隱私安全)
+.env
+*.env
+backend/.env
+
+# 構建與依賴
+node_modules/
+dist/
+frontend/dist/
+backend/nraft-server
+backend/data/
+
+# 系統與快取
+.DS_Store
+*.log
+.vscode/
+.idea/
+.codegraph/
+.agents/
+code_graph_3d.html
+generate_code_graph.py
+
+

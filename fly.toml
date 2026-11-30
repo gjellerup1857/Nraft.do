@@ -1,0 +1,32 @@
+# fly.toml app configuration file generated for Nraft.do
+# 參閱 https://fly.io/docs/reference/configuration/
+
+app = "nraft-docs-rebecca"
+primary_region = "nrt" # 東京節點 (亦可選擇 hkg 香港或 sin 新加坡)
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DATA_DIR = "/app/data"
+  STATIC_DIR = "/app/dist"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1 # 保持 1 台 24 小時常駐在線，永不休眠
+  processes = ["app"]
+
+# 掛載 Fly.io 每月免費 3GB 持久化磁碟，保證使用者資料永不遺失
+[mounts]
+  source = "nraft_data"
+  destination = "/app/data"
+  initial_size = "1gb"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 256

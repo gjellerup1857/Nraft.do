@@ -1,0 +1,354 @@
+// ==============================================================================
+// Nraft.do 頂部導航列全解析度自適應樣式 (RWD TabBar & TopBar)
+// 支援手機端 (<768px)、平板 (768px~1023px) 與桌面端 (>=1024px)
+// ==============================================================================
+
+@use './variables' as *;
+@use './breakpoints' as *;
+
+.nraft-tabbar {
+  /* 基礎版型平滑過渡 */
+  transition: padding 0.2s ease, height 0.2s ease;
+
+  // ----------------------------------------------------------------------------
+  // 1. 手機端響應式適配 (< 768px)
+  // ----------------------------------------------------------------------------
+  @include mobile {
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    padding: 0 8px !important;
+    /* 支援 iOS 瀏海 / 靈動島安全區域 */
+    padding-left: max(8px, env(safe-area-inset-left)) !important;
+    padding-right: max(8px, env(safe-area-inset-right)) !important;
+
+    // 左側區域：緊湊排列
+    &__left {
+      gap: 4px;
+      max-width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+    }
+
+    // 品牌 Logo 按鈕稍微縮減內距，避免佔用過多寬度
+    &__logo-btn {
+      padding: 2px;
+      margin-right: 0;
+      min-width: 24px;
+      min-height: 24px;
+    }
+
+    &__logo-img {
+      width: 20px;
+      height: 20px;
+    }
+
+    // 漢堡鈕 / 側邊欄開關：觸控區域加大，符合行動裝置觸控 HIG
+    .nui-sidebar-toggle-btn--tabbar {
+      min-width: 34px;
+      min-height: 34px;
+      padding: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: transparent;
+
+      &:active {
+        background: $bg-hover;
+      }
+
+      svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      /* 手機端隱藏微小箭頭 caret，保持極簡原廠漢堡外觀 */
+      .nui-caret {
+        display: none !important;
+      }
+    }
+
+    // 搜尋膠囊容器：手機端採 Flex 內聯彈性配置，100% 杜絕蓋住右側主題切換與鈴鐺按鈕
+    .nui-topbar-center {
+      position: static !important;
+      left: auto !important;
+      transform: none !important;
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+      max-width: 100% !important;
+      display: flex !important;
+      justify-content: center !important;
+      padding: 0 4px !important;
+      z-index: 10;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+
+      .nui-search-pill {
+        width: 100% !important;
+        max-width: 185px !important;
+        min-width: 90px !important;
+        height: 30px !important;
+        padding: 0 10px !important;
+        gap: 6px !important;
+        border-radius: 9999px;
+        transition: width 0.2s ease, max-width 0.2s ease, box-shadow 0.2s ease;
+
+        .nui-search-pill-input {
+          font-size: 12.5px !important;
+          min-width: 0 !important;
+        }
+
+        /* 手機端無實體鍵盤，隱藏 ⌘K 快捷鍵以保留輸入寬度 */
+        .nui-search-shortcut {
+          display: none !important;
+        }
+
+        .nui-search-clear {
+          padding: 2px 4px;
+          font-size: 12px;
+        }
+      }
+
+      // 搜尋膠囊聚焦時：手機端彈性展開以方便使用者輸入
+      &--focused,
+      &:focus-within {
+        max-width: 100% !important;
+        z-index: 30;
+
+        .nui-search-pill {
+          max-width: 220px !important;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+        }
+      }
+
+      // 手機端快速搜尋彈窗：固定於頂欄正下方並留出 10px 邊距，杜絕超出左右視窗邊界
+      .nui-quick-open-modal {
+        position: fixed !important;
+        top: 50px !important;
+        left: 10px !important;
+        right: 10px !important;
+        transform: none !important;
+        width: auto !important;
+        max-width: calc(100vw - 20px) !important;
+        max-height: min(420px, 68dvh) !important;
+      }
+    }
+
+    // 右側區域：精簡按鈕排版，杜絕水平溢出
+    &__right {
+      gap: 5px;
+      padding-right: 2px;
+      flex-shrink: 0;
+
+      // 分享按鈕：手機端隱藏文字「分享」，保留 SVG 膠囊圖示
+      .nui-header-share-pill-btn {
+        padding: 4px 7px;
+        border-radius: 9999px;
+        gap: 0;
+
+        .nui-header-share-text {
+          display: none !important;
+        }
+
+        svg {
+          width: 13px;
+          height: 13px;
+        }
+      }
+
+      // 說明與支援按鈕：手機端隱藏次要說明按鈕
+      .nui-header-help-btn {
+        display: none !important;
+      }
+
+      // 主題切換與通知按鈕
+      .nui-header-icon-circle-btn {
+        width: 28px;
+        height: 28px;
+      }
+
+      // 頭像圓標
+      .nui-user-avatar-badge {
+        width: 24px;
+        height: 24px;
+        font-size: 11px;
+      }
+    }
+
+    // 麵包屑導航：手機端隱藏冗長祖先節點，將完整寬度聚焦保留給當前文件標題
+    .nraft-breadcrumb-nav {
+      max-width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      gap: 2px;
+
+      .nraft-breadcrumb-item:not(.nraft-breadcrumb-item--current),
+      .nraft-breadcrumb-separator {
+        display: none !important;
+      }
+
+      .nraft-breadcrumb-item--current {
+        max-width: 100% !important;
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 3px 6px;
+        font-size: 13px;
+
+        .nraft-breadcrumb-item__text {
+          max-width: 100% !important;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+    }
+
+    // 多頁籤列表模式（非文件模式下）
+    &__list {
+      gap: 2px;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+
+      .nraft-tab {
+        max-width: 90px;
+        padding: 3px 6px;
+        font-size: 12px;
+
+        &__title {
+          max-width: 55px;
+        }
+
+        &__close-btn {
+          width: 12px;
+          height: 12px;
+        }
+      }
+
+      .nraft-tabbar__add-btn {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------------------
+  // 2. 超窄螢幕額外防禦 (<= 380px，如 iPhone SE / 小螢幕手機)
+  // ----------------------------------------------------------------------------
+  @media screen and (max-width: 380px) {
+    .nui-topbar-center {
+      max-width: calc(100% - 130px);
+
+      .nui-search-pill {
+        width: 110px;
+      }
+
+      &--focused,
+      &:focus-within {
+        .nui-search-pill {
+          width: 155px;
+        }
+      }
+    }
+
+    &__right {
+      gap: 3px;
+    }
+  }
+
+  // ----------------------------------------------------------------------------
+  // 3. 平板端響應式適配 (768px ~ 1023.98px)
+  // ----------------------------------------------------------------------------
+  @include tablet {
+    height: 46px !important;
+    min-height: 46px !important;
+    max-height: 46px !important;
+    padding: 0 10px !important;
+
+    .nui-topbar-center {
+      .nui-search-pill {
+        width: 220px;
+        height: 28px;
+
+        .nui-search-pill-input {
+          font-size: 12.5px;
+        }
+
+        .nui-search-shortcut {
+          font-size: 10px;
+          padding: 1px 4px;
+        }
+      }
+    }
+
+    &__right {
+      gap: 6px;
+      padding-right: 6px;
+    }
+
+    .nraft-breadcrumb-nav {
+      max-width: 100%;
+
+      .nraft-breadcrumb-item {
+        max-width: 140px;
+
+        &__text {
+          max-width: 110px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        &--current {
+          max-width: 180px;
+
+          .nraft-breadcrumb-item__text {
+            max-width: 150px;
+          }
+        }
+      }
+    }
+
+    &__list {
+      .nraft-tab {
+        max-width: 130px;
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------------------
+  // 4. 桌面及大寬螢幕端 (>= 1024px)
+  // ----------------------------------------------------------------------------
+  @include desktop {
+    height: 48px !important;
+    min-height: 48px !important;
+    max-height: 48px !important;
+    padding: 0 12px !important;
+
+    .nui-topbar-center {
+      .nui-search-pill {
+        width: 260px;
+        height: 28px;
+      }
+    }
+
+    .nraft-breadcrumb-nav {
+      .nraft-breadcrumb-item {
+        max-width: 260px;
+      }
+    }
+
+    &__list {
+      .nraft-tab {
+        max-width: 160px;
+      }
+    }
+  }
+}

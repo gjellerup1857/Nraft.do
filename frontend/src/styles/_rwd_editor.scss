@@ -1,0 +1,611 @@
+// ==============================================================================
+// Nraft.do RWD 核心編輯器畫布與表格水平滾動 (_rwd_editor.scss)
+// 確保手機端 (<768px)、平板 (768px~1023px) 與桌面端 (>=1024px) 原廠級響應式體驗
+// ==============================================================================
+@use './breakpoints' as *;
+@use './variables' as *;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 1. 編輯器外層工作區容器 (Editor Container & Workspace)
+// ─────────────────────────────────────────────────────────────────────────────
+.nraft-editor-container {
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+
+  @include mobile {
+    position: relative;
+    height: 100%;
+  }
+}
+
+.nraft-editor-workspace {
+  width: 100%;
+  min-width: 0; // 允許 flex 子元素在水平方向收縮防破版
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2. 編輯器頂部標題列 (Global Header)
+// ─────────────────────────────────────────────────────────────────────────────
+// 在全域 App 佈局下，編輯器內部不再重複渲染第二層 Global Header (消除雙重 Header 與破圖殘影)
+.nraft-app .nui-editor-global-header {
+  display: none !important;
+}
+
+.nui-editor-global-header,
+.nui-shared-global-header {
+  height: 48px !important;
+  background: $bg-sidebar !important;
+  border-bottom: none !important;
+  transition: padding 0.2s ease, height 0.2s ease;
+
+  @include mobile {
+    height: 48px !important;
+    padding: 0 12px !important;
+    gap: 8px;
+
+    .nui-header-doc-title {
+      font-size: 14px !important;
+      font-weight: 600;
+      max-width: calc(100vw - 110px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: center;
+    }
+
+    .nui-editor-global-header__left {
+      gap: 6px;
+    }
+
+    .nui-back-btn,
+    .nraft-editor-round-btn {
+      width: 32px !important;
+      height: 32px !important;
+      min-width: 32px;
+    }
+
+    .nui-shared-action-btn {
+      padding: 4px 10px !important;
+      font-size: 12px !important;
+    }
+  }
+
+  @include tablet {
+    padding: 0 20px;
+    .nui-header-doc-title {
+      max-width: 480px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. 編輯器滾動層與主畫布 (Canvas & Scroll Area)
+// ─────────────────────────────────────────────────────────────────────────────
+.nraft-editor-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.36) transparent;
+
+  @supports not (scrollbar-color: auto) {
+    scrollbar-width: auto;
+
+    &::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.36);
+      border-radius: 999px;
+    }
+
+    &::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.56);
+    }
+  }
+
+  @include mobile {
+    padding: 16px 14px calc(92px + env(safe-area-inset-bottom, 0px)) 14px !important;
+    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  @include tablet {
+    padding: 24px 28px calc(60px + env(safe-area-inset-bottom, 0px)) 28px !important;
+  }
+
+  @include desktop {
+    padding: 32px 48px;
+  }
+}
+
+.nraft-editor {
+  transition: max-width 0.2s ease;
+
+  @include mobile {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+
+  @include tablet {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  @include desktop {
+    max-width: 780px;
+    margin: 0 auto;
+  }
+
+  &--fullwidth {
+    max-width: 100% !important;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. 文檔標題輸入框與封面圖片 (Title Input & Hero Cover)
+// ─────────────────────────────────────────────────────────────────────────────
+.nui-doc-title-row {
+  width: 100%;
+}
+
+.nraft-editor__title-input {
+  transition: font-size 0.2s ease, margin-bottom 0.2s ease;
+
+  @include mobile {
+    font-size: 1.55rem !important;
+    line-height: 1.3 !important;
+    margin-bottom: 14px !important;
+    letter-spacing: -0.3px;
+  }
+
+  @include tablet {
+    font-size: 1.85rem !important;
+    line-height: 1.35 !important;
+    margin-bottom: 20px !important;
+  }
+
+  @include desktop {
+    font-size: 2.1rem;
+    line-height: 1.35;
+    margin-bottom: 24px;
+  }
+}
+
+.nui-document-cover {
+  @include mobile {
+    height: 140px !important;
+    border-radius: 8px !important;
+    margin-bottom: 16px !important;
+
+    .cover-actions {
+      bottom: 8px !important;
+      right: 8px !important;
+      gap: 6px !important;
+
+      .cover-btn {
+        padding: 3px 8px !important;
+        font-size: 11px !important;
+        border-radius: 4px !important;
+      }
+    }
+  }
+
+  @include tablet {
+    height: 180px !important;
+    border-radius: 10px !important;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. 段落區塊與縮排防破版 (Blocks, Row & Indent Handling)
+// ─────────────────────────────────────────────────────────────────────────────
+.nraft-editor__blocks {
+  width: 100%;
+  min-width: 0;
+}
+
+.nraft-block-row {
+  min-width: 0;
+
+  @include mobile {
+    padding: 2px 2px !important;
+    margin-bottom: 3px !important;
+  }
+}
+
+.nui-block-card-row {
+  @include mobile {
+    gap: 8px;
+  }
+}
+
+.nraft-block-item {
+  min-width: 0;
+
+  @include mobile {
+    gap: 4px;
+
+    &__handle {
+      width: 14px;
+      font-size: 0.75rem;
+      position: relative;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+      }
+    }
+  }
+
+  &__content {
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: break-word;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. 表格水平滾動與原廠級滑動陰影指示器 (Table Horizontal Scroll & Affordance)
+// ─────────────────────────────────────────────────────────────────────────────
+.nraft-block-item__table-wrap {
+  width: 100%;
+  max-width: 100%;
+  position: relative;
+  min-width: 0;
+  margin: 10px 0;
+
+  @include mobile {
+    margin: 8px 0;
+
+    // 手機端表頭工具列在常態下可見度優化
+    .nui-table-header-bar {
+      opacity: 0.85;
+      pointer-events: auto;
+      margin-bottom: 4px;
+    }
+
+    .nui-table-action-icon-btn,
+    .nui-table-delete-action-btn {
+      width: 28px !important;
+      height: 28px !important;
+      font-size: 13px !important;
+    }
+  }
+
+  @include touch-device {
+    .nui-table-header-bar {
+      opacity: 0.85;
+      pointer-events: auto;
+    }
+  }
+}
+
+// 表格非滾動外框：負責乾淨圓角邊框與裁切（不疊加灰霧陰影，確保文字與表格邊緣不破圖）
+.nui-table-scroll-frame {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  position: relative;
+  border-radius: 8px;
+  border: 1px solid var(--nui-border, rgba(0, 0, 0, 0.08));
+  background: #ffffff;
+  overflow: hidden;
+
+  @supports (overflow: clip) {
+    overflow: clip;
+  }
+}
+
+html[data-theme="dark"] .nui-table-scroll-frame,
+body.dark-theme .nui-table-scroll-frame,
+html[data-resolved-theme="dark"] .nui-table-scroll-frame {
+  background: #18181b;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+// 表格水平滾動容器 (核心體驗)
+.nui-table-scroll-container {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+
+  // Webkit 自訂微型精緻滾動條（僅於不支援標準 scrollbar-color 時退回）
+  @supports not (scrollbar-color: auto) {
+    scrollbar-width: auto;
+
+    &::-webkit-scrollbar {
+      height: 6px;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.38);
+      border-radius: 999px;
+      transition: background 0.15s ease;
+
+      &:hover {
+        background: rgba(148, 163, 184, 0.62);
+      }
+    }
+  }
+}
+
+// 表格本體響應式樣式
+.nui-mini-table {
+  min-width: 100%;
+  border-collapse: collapse;
+
+  @include mobile {
+    font-size: 12.5px !important;
+
+    th, td {
+      padding: 6px 8px !important;
+    }
+
+    // 序號欄在手機端保持精簡
+    .nui-table-th--index,
+    .nui-table-td--index {
+      width: 32px !important;
+      min-width: 32px !important;
+      font-size: 11px !important;
+    }
+
+    // 各欄寬在手機端提供舒適 min-width，避免欄位被過度擠壓
+    .nui-table-th-item {
+      min-width: 100px !important;
+    }
+
+    // 手機端表頭類型標籤
+    .nui-table-th-type-icon {
+      font-size: 10px;
+      height: 14px;
+      min-width: 13px;
+    }
+  }
+
+  @include touch-device {
+    // 觸控模式下列操作按鈕更容易點擊
+    .nui-table-row-actions {
+      display: flex !important;
+      opacity: 0.7;
+    }
+
+    .nui-table-row-num {
+      display: none !important;
+    }
+
+    .nui-table-row-action-btn {
+      width: 20px;
+      height: 20px;
+      font-size: 13px;
+    }
+
+    .nui-table-col-del-btn {
+      display: inline-flex !important;
+      opacity: 0.6;
+    }
+  }
+}
+
+// 表格更多選項選單防溢出
+.nraft-table-more-menu {
+  @include mobile {
+    max-width: calc(100vw - 32px) !important;
+    right: 0 !important;
+    font-size: 12.5px;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 7. 每日筆記導航與任務卡片響應式 (Daily Note & Task Card RWD)
+// ─────────────────────────────────────────────────────────────────────────────
+.nui-daily-note-header-area {
+  @include mobile {
+    margin-bottom: 12px;
+
+    .daily-date-nav-row {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .daily-date-stepper-pill {
+      font-size: 13px;
+      padding: 4px 8px;
+
+      .stepper-date-text {
+        font-size: 13px;
+        max-width: 180px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+
+    .daily-note-tasks-card {
+      margin-top: 8px;
+    }
+  }
+}
+
+.nui-task-meta-bar {
+  @include mobile {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    margin-bottom: 12px !important;
+
+    .meta-tag {
+      font-size: 12px !important;
+      padding: 4px 8px !important;
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 8. 畫布底部懸浮導航膠囊列與追加區域 (Floating Bar & Bottom Append Zone)
+// ─────────────────────────────────────────────────────────────────────────────
+.nui-canvas-bottom-floating-bar {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: bottom 0.2s ease, transform 0.2s ease;
+
+  @include mobile {
+    bottom: max(16px, env(safe-area-inset-bottom, 16px)) !important;
+    padding: 4px 8px !important;
+    gap: 6px !important;
+
+    .floating-circle-btn {
+      width: 28px !important;
+      height: 28px !important;
+    }
+  }
+
+  @include tablet {
+    bottom: 20px;
+  }
+}
+
+.nui-canvas-bottom-append-zone {
+  @include mobile {
+    min-height: 80px !important;
+  }
+
+  @include tablet {
+    min-height: 120px !important;
+  }
+
+  @include desktop {
+    min-height: 160px;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9. 右側浮動工具條與檢查面板響應式 (Inspector Strip & Panel)
+// ─────────────────────────────────────────────────────────────────────────────
+.nui-inspector-collapsed-strip {
+  @include mobile {
+    // 手機端頂部全域 TabBar 已提供專屬「格式檢查器」圓按鈕，隱藏右下角冗餘懸浮條以徹底消除右緣截斷並最大化閱讀畫布
+    display: none !important;
+  }
+}
+
+.nraft-nui-inspector-panel {
+  @include mobile {
+    // 手機端全螢幕抽屜覆蓋
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    z-index: 6010 !important;
+    border-left: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10. 反向連結雙向索引區塊響應式 (Backlinks Grid RWD)
+// ─────────────────────────────────────────────────────────────────────────────
+.nraft-backlinks {
+  @include mobile {
+    margin-top: 24px;
+    padding-top: 16px;
+
+    &__grid {
+      grid-template-columns: 1fr !important; // 手機端單欄垂直排列
+      gap: 10px !important;
+    }
+
+    .nraft-backlink-card {
+      padding: 10px 12px;
+    }
+  }
+
+  @include tablet {
+    &__grid {
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. 編輯器頂部插件微件列與浮動工具列行動端適配 (Plugin Widgets & Floating Menus)
+// ─────────────────────────────────────────────────────────────────────────────
+.nraft-editor-plugin-widgets-bar,
+.nraft-plugin-widgets-bar {
+  @include mobile {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px !important;
+    margin-bottom: 10px !important;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    > * {
+      flex-shrink: 0 !important;
+      white-space: nowrap !important;
+    }
+  }
+}
+
+.nraft-bubble-toolbar {
+  @include mobile {
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    max-width: calc(100vw - 16px) !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+}
+
+.nraft-slash-menu {
+  @include mobile {
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: min(320px, 52dvh) !important;
+  }
+}

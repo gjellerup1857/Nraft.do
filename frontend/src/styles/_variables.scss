@@ -1,0 +1,196 @@
+// ==============================================================================
+// Nraft Official & Stitch Design System: Design Tokens & Visual Parity
+// Authoritative Nraft Specs: Dark/Light Modes, 6 Accents, 10 Colors, 5 Gradients,
+// Diffuse Shadows, Typography Scale, and 0.43 Paper Scaling
+// ==============================================================================
+
+// 1. 核心字型族 (Typography Font Family Tokens)
+$font-headline: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+$font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+$font-label: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+$font-serif: "Merriweather", "Georgia", "Cambria", "Times New Roman", serif;
+$font-mono: "JetBrains Mono", "Fira Code", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+$font-round: "Nunito", "Quicksand", "Comfortaa", "Plus Jakarta Sans", sans-serif;
+
+// 1.1 字階尺度 (Typography Scale)
+$font-size-title: clamp(32px, 3.2vw, 36px);
+$font-size-subtitle: clamp(22px, 2.2vw, 24px);
+$font-size-heading: clamp(18px, 1.8vw, 20px);
+$font-size-strong: 15px;
+$font-size-body: 15px;
+$font-size-caption: 12.5px;
+
+$font-weight-title: 700;
+$font-weight-subtitle: 600;
+$font-weight-heading: 600;
+$font-weight-strong: 600;
+$font-weight-body: 400;
+$line-height-body: 1.65;
+$color-caption: #71717a;
+
+// 2. 六大強調色 (Six Accent Hues)
+$accent-blue: #2080f0;
+$accent-blue-light: #2e6de9;
+$accent-blue-dark: #71b2ff;
+
+$accent-pink: #e11d48;
+$accent-pink-light: #d6179b;
+$accent-pink-dark: #ff6ad1;
+
+$accent-green: #10b981;
+$accent-green-light: #00c2a6;
+$accent-green-dark: #4dffdd;
+
+$accent-purple: #8b5cf6;
+$accent-purple-light: #5e02d2;
+$accent-purple-dark: #bf8bff;
+
+$accent-yellow: #f59e0b;
+$accent-yellow-light: #e4c011;
+$accent-yellow-dark: #ffe97b;
+
+$accent-gray: #71717a;
+$accent-gray-light: #525c66;
+$accent-gray-dark: #bcc2c9;
+
+// 預設主色與互動色 (Primary & Accent Defaults)
+$primary: #2080f0;
+$primary-hover: #1b6ecf;
+$primary-light: #eff6ff;
+$primary-container: #2170e4;
+$accent: #10b981;
+
+// 3. 畫布、面板與背景色系 (Surfaces & Background Tokens)
+// 官方深色規格 (Dark Base)
+$nui-dark-base: #18181b;            // Sidebar & TopBar
+$nui-dark-canvas: #1e1e1e;          // Document Editor Canvas
+$nui-dark-panel: #232326;           // Secondary Panels
+$nui-dark-panel-subtle: #202023;    // Sub-panels
+$nui-dark-panel-hover: #27272a;     // Hover states
+$nui-dark-border: rgba(255, 255, 255, 0.08);
+$nui-dark-text-primary: #f9f9f9;
+$nui-dark-text-secondary: #a1a1aa;
+$nui-dark-text-muted: #71717a;
+$nui-dark-nav-bg: rgba(24, 24, 27, 0.85);
+
+// 官方淺色規格 (Light Base)
+$nui-light-base: #ffffff;
+$nui-light-canvas: #fcfdfe;         // Document Editor Canvas (#FCFDFE)
+$nui-light-sidebar: #f6f7f9;        // Outer Shell & Sidebar Unified Cool Surface
+$nui-light-panel: #ffffff;
+$nui-light-panel-subtle: #f6f7f9;
+$nui-light-panel-hover: #eef0f4;
+$nui-light-border: rgba(0, 0, 0, 0.08);
+$nui-light-text-primary: #1a1c1e;
+$nui-light-text-secondary: #64748b;
+$nui-light-text-muted: #94a3b8;
+$nui-light-nav-bg: rgba(255, 255, 255, 0.85);
+
+// 兼容既有變數別名
+$bg-canvas: $nui-light-canvas;
+$bg-app: $nui-light-sidebar;
+$bg-sidebar: $nui-light-sidebar;
+$bg-surface: #ffffff;
+$bg-surface-subtle: #f8fafc;
+$bg-surface-muted: #f1f5f9;
+$bg-hover: #f1f5f9;
+$bg-active: #e2e8f0;
+
+// 4. 精緻髮絲邊框 (Borders Tokens)
+$border-delicate: #e2e8f0;
+$border-color: #e2e8f0;
+$border-light: #f1f5f9;
+$border-active: $primary;
+
+// 5. 墨水文字色階 (Ink & Typography Tokens)
+$text-primary: $nui-light-text-primary;
+$text-secondary: $nui-light-text-secondary;
+$text-muted: $nui-light-text-muted;
+$text-danger: #ba1a1a;
+
+// 6. 十色編輯器調色盤 (Ten Editor Palette Colors - Light & Dark)
+// Blue dark
+$editor-bluedark-light: rgb(3, 0, 245);
+$editor-bluedark-dark: rgb(170, 169, 249);
+// Blue light
+$editor-bluelight-light: rgb(41, 98, 246);
+$editor-bluelight-dark: rgb(65, 146, 247);
+// Cyan
+$editor-cyan-light: rgb(83, 183, 224);
+$editor-cyan-dark: rgb(104, 212, 251);
+// Green
+$editor-green-light: rgb(91, 199, 139);
+$editor-green-dark: rgb(117, 251, 190);
+// Orange
+$editor-orange-light: rgb(240, 151, 55);
+$editor-orange-dark: rgb(240, 151, 55);
+// Red
+$editor-red-light: rgb(219, 48, 53);
+$editor-red-dark: rgb(235, 80, 108);
+// Purple
+$editor-purple-light: rgb(180, 37, 246);
+$editor-purple-dark: rgb(209, 123, 248);
+// Brown
+$editor-brown-light: rgb(126, 80, 25);
+$editor-brown-dark: rgb(126, 80, 25);
+// Grey dark
+$editor-greydark-light: rgb(104, 116, 133);
+$editor-greydark-dark: rgb(112, 116, 120);
+// Grey light
+$editor-greylight-light: rgb(159, 164, 169);
+$editor-greylight-dark: rgb(174, 188, 199);
+
+// 7. 五大封面與卡片漸層 (Five Signature Gradients)
+$gradient-blue: linear-gradient(108.9deg, rgba(40, 188, 190, 1) 0%, rgba(57, 53, 221, 1) 100%);
+$gradient-purple: linear-gradient(109.45deg, rgba(36, 73, 254, 1) 0%, rgba(202, 75, 167, 1) 100%);
+$gradient-pink: linear-gradient(108.9deg, rgba(255, 113, 0, 1) 0%, rgba(243, 0, 173, 1) 100%);
+$gradient-orange: linear-gradient(108.9deg, rgba(243, 169, 0, 1) 0%, rgba(228, 62, 41, 1) 100%);
+$gradient-gold: linear-gradient(108.9deg, rgba(177, 106, 77, 1) 0%, rgba(213, 166, 56, 1) 100%);
+
+// 柔和莫蘭迪調色盤 (Nraft Legacy Pastel Tokens)
+$pastel-sky: #b0d5f7;
+$pastel-emerald: #82c896;
+$pastel-lavender: #ddd6fe;
+$pastel-rose: #fecdd3;
+$pastel-amber: #fde68a;
+
+// 8. macOS 視窗控制色彩
+$mac-close: #ff5f56;
+$mac-minimize: #ffbd2e;
+$mac-maximize: #27c93f;
+
+// 9. 圓角尺度 (Radius Tokens)
+$radius-xs: 4px;
+$radius-sm: 6px;
+$radius-md: 8px;
+$radius-lg: 12px;
+$radius-xl: 16px;
+$radius-pill: 9999px;
+
+// 10. Nraft Signature 多層瀰散陰影系統 (Signature Diffuse Shadows)
+$shadow-xxs: 0px 0px 0px 1px rgba(0, 0, 0, 0.04), 0px 1px 1.5px 0px rgba(0, 0, 0, 0.06), 0px 2.5px 4px 0px rgba(0, 0, 0, 0.06);
+$shadow-xs: 0px 1px 1px 0px rgba(0, 0, 0, 0.04), 0px 3px 3px rgba(0, 0, 0, 0.04), 0px 6px 4px rgba(0, 0, 0, 0.02), 0px 0px 0px 1px rgba(0, 0, 0, 0.03);
+$shadow-sm: 0px 2px 4px rgba(0, 0, 0, 0.07), 0px 8px 8px rgba(0, 0, 0, 0.06), 0px 18px 11px rgba(0, 0, 0, 0.04), 0px 0px 0px 1px rgba(0, 0, 0, 0.03);
+$shadow-md: 0px 4px 9px rgba(0, 0, 0, 0.07), 0px 16px 16px rgba(0, 0, 0, 0.06), 0px 36px 22px rgba(0, 0, 0, 0.04), 0px 0px 0px 1px rgba(0, 0, 0, 0.03);
+$shadow-doc: 0px 0px 0px 1px rgba(0, 0, 0, 0.06), 0px 3px 3px -1.5px rgba(0, 0, 0, 0.06), 0px 12px 12px -6px rgba(0, 0, 0, 0.04);
+$shadow-inner-light: inset rgba(255, 255, 255, 0.88) 0px 0px 0px 1px;
+$shadow-inner-dark: inset rgba(255, 255, 255, 0.04) 0px 0px 0px 1px;
+
+// 舊版陰影相容別名
+$shadow-elevation-1: $shadow-xxs;
+$shadow-elevation-2: $shadow-sm;
+$shadow-elevation-3: $shadow-md;
+$shadow-card: $shadow-xxs;
+$shadow-floating: $shadow-sm;
+$shadow-toast: $shadow-md;
+
+// 11. 卡片規格與 0.43 迷你紙片預覽 (Card Parity & 0.43 Paper Scaling)
+$card-paper-scale: 0.43;
+$card-paper-aspect: "3/4";
+$card-grid-width: 100%;
+$card-grid-height: auto;
+$card-grid-max-height: 268px;
+$card-grid-ratio: 1.15;
+$card-grid-radius: 12px;
+$card-preview-percent: 78%;
+$card-info-percent: 22%;

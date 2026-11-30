@@ -1,0 +1,67 @@
+// ==============================================================================
+// Nraft.do RWD 斷點常數與響應式 Mixin 系統
+// ==============================================================================
+
+// 斷點維度定義 (符合 Nraft.do 原廠 RWD 規範)
+$breakpoint-mobile-max: 767.98px;
+$breakpoint-tablet-min: 768px;
+$breakpoint-tablet-max: 1023.98px;
+$breakpoint-desktop-min: 1024px;
+$breakpoint-wide-min: 1280px;
+
+// 1. 純手機端 (< 768px)
+@mixin mobile {
+  @media screen and (max-width: #{$breakpoint-mobile-max}) {
+    @content;
+  }
+}
+
+// 2. 平板端 (768px ~ 1023.98px)
+@mixin tablet {
+  @media screen and (min-width: #{$breakpoint-tablet-min}) and (max-width: #{$breakpoint-tablet-max}) {
+    @content;
+  }
+}
+
+// 3. 手機及平板端 (<= 1023.98px)
+@mixin tablet-down {
+  @media screen and (max-width: #{$breakpoint-tablet-max}) {
+    @content;
+  }
+}
+
+// 4. 桌面及寬螢幕 (>= 1024px)
+@mixin desktop {
+  @media screen and (min-width: #{$breakpoint-desktop-min}) {
+    @content;
+  }
+}
+
+// 5. 大寬螢幕 (>= 1280px)
+@mixin wide {
+  @media screen and (min-width: #{$breakpoint-wide-min}) {
+    @content;
+  }
+}
+
+// 6. 觸控式裝置優化
+@mixin touch-device {
+  @media (hover: none) and (pointer: coarse) {
+    @content;
+  }
+}
+
+// 7. 精確指標裝置 (滑鼠/觸控板)
+@mixin pointer-device {
+  @media (hover: hover) and (pointer: fine) {
+    @content;
+  }
+}
+
+// 8. 移動端安全區域工具 (Safe Area Insets)
+@mixin safe-area-padding {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}

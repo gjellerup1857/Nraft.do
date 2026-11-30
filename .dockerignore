@@ -1,0 +1,24 @@
+# 依賴與構建產物
+node_modules
+frontend/node_modules
+dist
+frontend/dist
+backend/nraft-server
+
+# 版本控制與輔助目錄
+.git
+.codegraph
+.gemini
+.agents
+
+# 敏感金鑰、環境變數與本地資料（絕對禁止進入 Docker Build Context）
+.env
+*.env
+.env.*
+backend/.env
+backend/data
+
+# 部署文件與系統檔案
+DEPLOYMENT_GUIDE.md
+.DS_Store
+*.log

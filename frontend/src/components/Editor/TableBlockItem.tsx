@@ -1,0 +1,1524 @@
+import { h, Fragment, VNode } from 'preact';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'preact/hooks';
+import { Block } from '../../types';
+import { SettingsIcon } from '../Common/LineIcons';
+import { evaluateCell, exportToCSV, downloadFile, indexToColLetter, shiftFormula } from '../../utils/tableFormula';
+import { resolveTableGrid } from '../../utils/docExport';
+import { createKanbanFromTable } from '../../utils/kanbanHelper';
+import { renderInlineMarkdown, copyTextWithFallback } from '../../utils/inlineMarkdown';
+import { token } from '../../state/auth';
+import { currentDocRole } from '../../state/docs';
+import { isSharedDocView, toastMessage } from '../../state/ui';
+
+interface TableBlockItemProps {
+  block: Block;
+  index: number;
+  readOnly?: boolean;
+  onUpdate: (index: number, content: string, meta?: any) => void;
+  onDeleteBlock: (index: number) => void;
+  onInsertBlockBelow?: (index: number) => void;
+  onInsertKanbanBlockBelow?: (index: number, kanbanBlock: Block) => void;
+}
+
+// ──────────────────────────────────────────
+// 刪除二次確認對話框組件 (R1)
+// ──────────────────────────────────────────
+export function DeleteConfirmDialog({
+  onConfirm,
+  onCancel,
+}: {
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      class="nraft-table-delete-overlay"
+      onClick={(e) => {
+        if ((e.target as HTMLElement).classList.contains('nraft-table-delete-overlay')) {
+          onCancel();
+        }
+      }}
+    >
+      <div class="nraft-table-delete-dialog">
+        <div class="nraft-table-delete-dialog__icon" style={{ display: 'flex', justifyContent: 'center' }}>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            <line x1="10" y1="11" x2="10" y2="17" />
+            <line x1="14" y1="11" x2="14" y2="17" />
+          </svg>
+        </div>
+        <h3 class="nraft-table-delete-dialog__title">確認刪除表格？</h3>
+        <p class="nraft-table-delete-dialog__desc">
+          此操作無法復原，表格中的所有資料與計算公式將被永久移除。
+        </p>
+        <div class="nraft-table-delete-dialog__actions">
+          <button
+            type="button"
+            class="nraft-table-delete-dialog__cancel"
+            onClick={onCancel}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="nraft-table-delete-dialog__confirm"
+            onClick={onConfirm}
+          >
+            確認刪除
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// 更多選項選單組件 (R5, 完全對齊圖 4 規範)
+// ──────────────────────────────────────────
+interface MenuItem {
+  icon?: string | VNode;
+  label?: string;
+  hasArrow?: boolean;
+  action?: () => void;
+  divider?: boolean;
+  highlight?: boolean;
+}
+
+export function TableMoreMenu({
+  onClose,
+  onDownloadCSV,
+  onAddKanbanView,
+}: {
+  onClose: () => void;
+  onDownloadCSV: () => void;
+  onAddKanbanView?: () => void;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [onClose]);
+
+  const menuItems: MenuItem[] = [
+    { icon: '⊞', label: '版面配置與可見性', hasArrow: true },
+    { icon: '≡', label: '篩選', hasArrow: true },
+    { icon: '↑↓', label: '排序', hasArrow: true },
+    { icon: '⊙', label: '群組', hasArrow: true },
+    { divider: true },
+    { icon: '⊡', label: '新增表格檢視', hasArrow: false },
+    { icon: '⊞', label: '新增圖庫檢視', hasArrow: false },
+    { icon: '⊟', label: '新增 Kanban 檢視', hasArrow: false, action: onAddKanbanView },
+    { divider: true },
+    { icon: '↓', label: '下載為 CSV', hasArrow: false, action: onDownloadCSV, highlight: true },
+    { divider: true },
+    { icon: <SettingsIcon size={14} />, label: '集合設定', hasArrow: true },
+  ];
+
+  return (
+    <div ref={menuRef} class="nraft-table-more-menu" onClick={(e) => e.stopPropagation()}>
+      {menuItems.map((item, i) => {
+        if (item.divider) {
+          return <div key={`div-${i}`} class="nraft-table-more-menu__divider" />;
+        }
+        return (
+          <button
+            key={item.label || i}
+            type="button"
+            class={`nraft-table-more-menu__item${item.highlight ? ' nraft-table-more-menu__item--highlight' : ''}`}
+            onClick={() => {
+              if (item.action) {
+                item.action();
+              }
+              onClose();
+            }}
+          >
+            <span class="nraft-table-more-menu__icon">{item.icon}</span>
+            <span class="nraft-table-more-menu__label">{item.label}</span>
+            {item.hasArrow && <span class="nraft-table-more-menu__arrow">›</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// 表頭可編輯標題（Unmanaged DOM + IME 組字防護，杜絕表頭打字游標跳回開頭）
+// ──────────────────────────────────────────
+function EditableTableHeader({
+  value,
+  readOnly,
+  onChange,
+}: {
+  value: string;
+  readOnly: boolean;
+  onChange: (nextVal: string) => void;
+}) {
+  const spanRef = useRef<HTMLSpanElement | null>(null);
+  const mountedElRef = useRef<HTMLSpanElement | null>(null);
+  const isComposingRef = useRef(false);
+  const lastLocalValRef = useRef(value);
+  const latestValRef = useRef(value);
+  latestValRef.current = value;
+
+  const attachRef = useCallback((el: HTMLSpanElement | null) => {
+    spanRef.current = el;
+    if (el && el !== mountedElRef.current) {
+      mountedElRef.current = el;
+      el.textContent = latestValRef.current;
+      lastLocalValRef.current = latestValRef.current;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = spanRef.current;
+    if (!el || isComposingRef.current) return;
+    const isFocused = document.activeElement === el;
+    if (isFocused && value === lastLocalValRef.current) return;
+    if (el.textContent !== value) {
+      el.textContent = value;
+    }
+    lastLocalValRef.current = value;
+  }, [value, readOnly]);
+
+  const emit = (el: HTMLElement, trimVal = false) => {
+    const raw = el.textContent || '';
+    const next = trimVal ? raw.trim() : raw;
+    if (next === lastLocalValRef.current) return;
+    lastLocalValRef.current = next;
+    onChange(next);
+  };
+
+  return (
+    <span
+      ref={attachRef}
+      class="nui-table-th-title"
+      contentEditable={!readOnly}
+      onCompositionStart={readOnly ? undefined : () => { isComposingRef.current = true; }}
+      onCompositionEnd={readOnly ? undefined : (e) => {
+        isComposingRef.current = false;
+        emit(e.currentTarget as HTMLElement, false);
+      }}
+      onInput={readOnly ? undefined : (e) => {
+        const ie = e as InputEvent;
+        if (isComposingRef.current || ie.isComposing) return;
+        emit(e.currentTarget as HTMLElement, false);
+      }}
+      onBlur={readOnly ? undefined : (e) => {
+        if (isComposingRef.current) return;
+        emit(e.currentTarget as HTMLElement, true);
+      }}
+    />
+  );
+}
+
+// ──────────────────────────────────────────
+// 表格主組件
+// ──────────────────────────────────────────
+export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, onUpdate, onDeleteBlock, onInsertBlockBelow, onInsertKanbanBlockBelow }: TableBlockItemProps) {
+  const readOnly =
+    rawReadOnly ||
+    (isSharedDocView.value && (!token.value || (currentDocRole.value !== 'owner' && currentDocRole.value !== 'editor')));
+
+  const resolvedInitialGrid = resolveTableGrid(block, { evaluateFormulas: false, keepRawHeaders: true });
+  const hasStoredGrid = resolvedInitialGrid.headers.length > 0;
+  const initialHeaders = hasStoredGrid ? resolvedInitialGrid.headers : ['標題 1', '標題 2', '標題 3'];
+  const initialRows = hasStoredGrid
+    ? resolvedInitialGrid.rows.length > 0
+      ? resolvedInitialGrid.rows
+      : [new Array(initialHeaders.length).fill('')]
+    : [
+        ['項目 A', '內容說明...', '已完成'],
+        ['項目 B', '進行中...', '--'],
+      ];
+
+  const [headers, setHeaders] = useState<string[]>(initialHeaders);
+  const [rows, setRows] = useState<string[][]>(initialRows);
+
+  // 欄位寬度拖曳調整 (Resizable Columns)
+  const initialWidths: number[] = block.meta?.columnWidths || headers.map(() => 140);
+  const [columnWidths, setColumnWidths] = useState<number[]>(initialWidths);
+
+  // 當 headers 數量變化時自動校準寬度陣列
+  useEffect(() => {
+    if (columnWidths.length !== headers.length) {
+      setColumnWidths(headers.map((_, i) => columnWidths[i] || 140));
+    }
+  }, [headers.length]);
+
+  // 選取儲存格座標 (錨點) 與多格選取範圍 (Selection Range)
+  const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
+  const [selectionRange, setSelectionRange] = useState<{
+    startRow: number;
+    startCol: number;
+    endRow: number;
+    endCol: number;
+  } | null>(null);
+  const selectionRangeRef = useRef<{
+    startRow: number;
+    startCol: number;
+    endRow: number;
+    endCol: number;
+  } | null>(null);
+  const [isSelectingRange, setIsSelectingRange] = useState(false);
+  const isSelectingRangeRef = useRef(false);
+
+  // 正規化矩形選取範圍，確保 min <= max
+  const getNormalizedRange = (range: { startRow: number; startCol: number; endRow: number; endCol: number } | null) => {
+    if (!range) return null;
+    return {
+      minRow: Math.min(range.startRow, range.endRow),
+      maxRow: Math.max(range.startRow, range.endRow),
+      minCol: Math.min(range.startCol, range.endCol),
+      maxCol: Math.max(range.startCol, range.endCol),
+    };
+  };
+
+  // 滾動容器與表格外框 ref
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const wasSelectedBeforePointerRef = useRef<{ row: number; col: number } | null>(null);
+  const pointerDidDragRangeRef = useRef<boolean>(false);
+  const didMouseDownRef = useRef<boolean>(false);
+  const [scrollState, setScrollState] = useState<{ canScrollLeft: boolean; canScrollRight: boolean }>({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+  const [isTableActive, setIsTableActive] = useState(false);
+
+  const checkScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const canScrollLeft = el.scrollLeft > 2;
+    const canScrollRight = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
+    setScrollState((prev) => {
+      if (prev.canScrollLeft === canScrollLeft && prev.canScrollRight === canScrollRight) {
+        return prev;
+      }
+      return { canScrollLeft, canScrollRight };
+    });
+  }, []);
+
+  useEffect(() => {
+    checkScroll();
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const handleResize = () => checkScroll();
+    window.addEventListener('resize', handleResize, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => checkScroll());
+      ro.observe(el);
+    }
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (ro) ro.disconnect();
+    };
+  }, [headers.length, rows.length, columnWidths, checkScroll]);
+
+  // 全域監聽滑鼠放開，結束範圍拖曳選取
+  useEffect(() => {
+    if (!isSelectingRange) return;
+    const handleGlobalMouseUp = () => {
+      isSelectingRangeRef.current = false;
+      setIsSelectingRange(false);
+    };
+    window.addEventListener('mouseup', handleGlobalMouseUp);
+    return () => window.removeEventListener('mouseup', handleGlobalMouseUp);
+  }, [isSelectingRange]);
+  // 編輯中儲存格座標 (R4 圖 2 圓角浮起卡片)
+  const [editingCell, setEditingCell] = useState<{ row: number; col: number } | null>(null);
+  const [editValue, setEditValue] = useState<string>('');
+  const cancelEditRef = useRef<boolean>(false);
+  const editSessionHandledRef = useRef<boolean>(false);
+
+  // 刪除二次確認對話框 (R1)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // 右上角更多選單 (R5)
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  // 表頭最右側 hover 出現「+ 新增欄位」按鈕 (R4 圖 5)
+  const [hoveredHeaderRight, setHoveredHeaderRight] = useState(false);
+
+  // 公式選取與滑鼠拖曳帶入狀態
+  const [isDraggingFormula, setIsDraggingFormula] = useState(false);
+  const [formulaSelectionRange, setFormulaSelectionRange] = useState<{
+    startRow: number;
+    startCol: number;
+    endRow: number;
+    endCol: number;
+  } | null>(null);
+  const formulaBaseRef = useRef<{ base: string; hasCloseParen: boolean } | null>(null);
+  const editingInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Excel 智慧填滿控點 (Auto-fill handle) 拖曳狀態
+  const [isAutoFilling, setIsAutoFilling] = useState(false);
+  const [fillSourceCell, setFillSourceCell] = useState<{ row: number; col: number } | null>(null);
+  const [fillRange, setFillRange] = useState<{
+    startRow: number;
+    startCol: number;
+    endRow: number;
+    endCol: number;
+  } | null>(null);
+
+  // 全域監聽滑鼠放開，結束公式拖曳選取並保持輸入框焦點
+  useEffect(() => {
+    if (!isDraggingFormula) return;
+    const handleGlobalMouseUp = () => {
+      setIsDraggingFormula(false);
+      if (editingInputRef.current) {
+        editingInputRef.current.focus();
+      }
+    };
+    window.addEventListener('mouseup', handleGlobalMouseUp);
+    return () => window.removeEventListener('mouseup', handleGlobalMouseUp);
+  }, [isDraggingFormula]);
+
+  // 進入儲存格編輯模式時顯式聚焦輸入框，確保可直接輸入（不依賴瀏覽器 autofocus 屬性）
+  useEffect(() => {
+    if (!editingCell || typeof window === 'undefined') return;
+    const focusInput = () => {
+      const inputEl = editingInputRef.current;
+      if (inputEl && typeof inputEl.focus === 'function' && window.document.activeElement !== inputEl) {
+        inputEl.focus({ preventScroll: true });
+      }
+    };
+    focusInput();
+    const raf = window.requestAnimationFrame(focusInput);
+    return () => window.cancelAnimationFrame(raf);
+  }, [editingCell?.row, editingCell?.col]);
+
+  // 當外部 block.meta 更新時同步內部狀態（同時相容 tableHeaders/tableRows 與 tableData）
+  useEffect(() => {
+    const resolved = resolveTableGrid(block, { evaluateFormulas: false, keepRawHeaders: true });
+    if (resolved.headers.length > 0) {
+      setHeaders(resolved.headers);
+      setRows(resolved.rows.length > 0 ? resolved.rows : [new Array(resolved.headers.length).fill('')]);
+    }
+    if (Array.isArray(block.meta?.columnWidths)) {
+      setColumnWidths(block.meta.columnWidths);
+    }
+  }, [block.meta?.tableHeaders, block.meta?.tableRows, block.meta?.tableData, block.meta?.columnWidths]);
+
+  // 提交變更並回寫到上層 block
+  const commitChange = useCallback((newHeaders: string[], newRows: string[][], newWidths?: number[]) => {
+    setHeaders(newHeaders);
+    setRows(newRows);
+    const nextWidths = newWidths ?? columnWidths;
+    if (newWidths) {
+      setColumnWidths(newWidths);
+    }
+    onUpdate(index, block.content || '', {
+      ...block.meta,
+      tableHeaders: newHeaders,
+      tableRows: newRows,
+      columnWidths: nextWidths,
+    });
+  }, [index, block, onUpdate, columnWidths]);
+
+  // 解析公式前綴基底字串，方便連續選取或替換
+  const extractFormulaBase = (val: string): { base: string; hasCloseParen: boolean } => {
+    let base = val;
+    let hasCloseParen = false;
+    if (base.endsWith(')')) {
+      base = base.slice(0, -1);
+      hasCloseParen = true;
+    }
+    // 移除末尾已存在的單一座標或範圍引用（例如 A1 或 A1:B2）
+    base = base.replace(/([A-Za-z]+\d+(:[A-Za-z]+\d+)?)$/, '');
+    return { base, hasCloseParen };
+  };
+
+  // 全域監聽滑鼠放開，結束 Excel 智慧填滿拖曳並執行公式相對位移複製
+  useEffect(() => {
+    if (!isAutoFilling) return;
+    const handleGlobalFillMouseUp = () => {
+      if (fillSourceCell && fillRange) {
+        const { startRow, startCol, endRow, endCol } = fillRange;
+        if (startRow !== endRow || startCol !== endCol) {
+          const sourceVal = rows[fillSourceCell.row]?.[fillSourceCell.col] ?? '';
+          const newRows = rows.map((r) => [...r]);
+
+          for (let r = startRow; r <= endRow; r++) {
+            for (let c = startCol; c <= endCol; c++) {
+              if (r === fillSourceCell.row && c === fillSourceCell.col) {
+                continue;
+              }
+              const deltaRow = r - fillSourceCell.row;
+              const deltaCol = c - fillSourceCell.col;
+
+              if (sourceVal.startsWith('=')) {
+                // 公式：智慧位移相對引用
+                newRows[r][c] = shiftFormula(sourceVal, deltaRow, deltaCol);
+              } else {
+                // 普通值複製
+                newRows[r][c] = sourceVal;
+              }
+            }
+          }
+          commitChange(headers, newRows);
+        }
+      }
+      setIsAutoFilling(false);
+      setFillSourceCell(null);
+      setFillRange(null);
+    };
+
+    window.addEventListener('mouseup', handleGlobalFillMouseUp);
+    return () => window.removeEventListener('mouseup', handleGlobalFillMouseUp);
+  }, [isAutoFilling, fillSourceCell, fillRange, rows, headers, commitChange]);
+
+  // 計算所有儲存格的即時顯示值（傳入當前座標防範自引用循環公式）
+  const computedGrid = useMemo(() => {
+    return rows.map((row, rowIdx) => {
+      return headers.map((_, colIdx) => {
+        const raw = row[colIdx] ?? '';
+        return evaluateCell(raw, rows, new Set([`${rowIdx},${colIdx}`]));
+      });
+    });
+  }, [headers, rows]);
+
+  // 進入儲存格編輯狀態（浮起圓角卡片）
+  const startEditing = (rowIdx: number, colIdx: number) => {
+    if (readOnly) return;
+    cancelEditRef.current = false;
+    editSessionHandledRef.current = false;
+    const rawVal = rows[rowIdx]?.[colIdx] ?? '';
+    setSelectedCell({ row: rowIdx, col: colIdx });
+    setEditingCell({ row: rowIdx, col: colIdx });
+    setEditValue(rawVal);
+
+    // 響應式優化：自動平滑滾動確保編輯中儲存格進入可視範圍 (避免窄螢幕/手機端被邊界裁切)
+    setTimeout(() => {
+      const activeCellEl = scrollContainerRef.current?.querySelector('.nui-table-cell-active-card, .nui-table-td--selected');
+      if (activeCellEl && typeof (activeCellEl as HTMLElement).scrollIntoView === 'function') {
+        (activeCellEl as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      }
+    }, 50);
+  };
+
+  // 儲存並退出編輯模式（若已由 Escape 取消或已透過 Tab/Enter 提交則忽略後續 onBlur）
+  const finishEditing = () => {
+    if (cancelEditRef.current || editSessionHandledRef.current) {
+      cancelEditRef.current = false;
+      return;
+    }
+    if (!editingCell) return;
+    editSessionHandledRef.current = true;
+    const { row, col } = editingCell;
+    const newRows = rows.map((r, rI) => {
+      if (rI !== row) return r;
+      const nr = [...r];
+      nr[col] = editValue;
+      return nr;
+    });
+    commitChange(headers, newRows);
+    setEditingCell(null);
+    setFormulaSelectionRange(null);
+    setIsDraggingFormula(false);
+    formulaBaseRef.current = null;
+  };
+
+  // 儲存並導航至相鄰儲存格（支援 Tab、Shift+Tab、Enter 連續輸入與自動增列）
+  const finishEditingAndNavigate = (deltaRow: number, deltaCol: number, autoCreateRow = false) => {
+    if (!editingCell) return;
+    editSessionHandledRef.current = true;
+    const { row, col } = editingCell;
+    let newRows = rows.map((r, rI) => {
+      if (rI !== row) return r;
+      const nr = [...r];
+      nr[col] = editValue;
+      return nr;
+    });
+
+    let targetRow = row + deltaRow;
+    let targetCol = col + deltaCol;
+
+    // 水平跳轉換行處理
+    if (deltaCol > 0 && targetCol >= headers.length) {
+      targetRow += 1;
+      targetCol = 0;
+    } else if (deltaCol < 0 && targetCol < 0) {
+      targetRow -= 1;
+      targetCol = headers.length - 1;
+    }
+
+    // 若需要自動新增列（到達或超過最末列）
+    if (targetRow >= newRows.length && (autoCreateRow || deltaRow > 0 || (deltaCol > 0 && targetRow >= newRows.length))) {
+      const emptyRow = new Array(headers.length).fill('');
+      newRows = [...newRows, emptyRow];
+    }
+
+    commitChange(headers, newRows);
+
+    if (targetRow >= 0 && targetRow < newRows.length && targetCol >= 0 && targetCol < headers.length) {
+      setSelectedCell({ row: targetRow, col: targetCol });
+      setEditingCell({ row: targetRow, col: targetCol });
+      setEditValue(newRows[targetRow]?.[targetCol] ?? '');
+    } else {
+      setEditingCell(null);
+    }
+  };
+
+  // 儲存格滑鼠按下記錄公式選取或多格框選起點
+  const handleCellMouseDown = (rowIdx: number, colIdx: number, e: MouseEvent) => {
+    if (readOnly) return;
+
+    // 1. 若處於公式輸入中（以 = 開頭），執行公式範圍拖曳選取
+    if (editingCell && editValue.startsWith('=')) {
+      e.preventDefault(); // 阻止輸入框 blur
+      const baseInfo = extractFormulaBase(editValue);
+      formulaBaseRef.current = baseInfo;
+      setIsDraggingFormula(true);
+      setFormulaSelectionRange({
+        startRow: rowIdx,
+        startCol: colIdx,
+        endRow: rowIdx,
+        endCol: colIdx,
+      });
+
+      const cellCoordStr = `${indexToColLetter(colIdx)}${rowIdx + 1}`;
+      const newFormula = `${baseInfo.base}${cellCoordStr}${
+        baseInfo.hasCloseParen || baseInfo.base.endsWith('(') ? ')' : ''
+      }`;
+      setEditValue(newFormula);
+      return;
+    }
+
+    // 2. 若按住 Shift 鍵，以既有 selectedCell 作為錨點，擴展框選區域至 (rowIdx, colIdx)
+    if (e.shiftKey && selectedCell) {
+      e.preventDefault();
+      const updatedRange = {
+        startRow: selectedCell.row,
+        startCol: selectedCell.col,
+        endRow: rowIdx,
+        endCol: colIdx,
+      };
+      selectionRangeRef.current = updatedRange;
+      setSelectionRange(updatedRange);
+      return;
+    }
+
+    // 3. 一般滑鼠左鍵點擊：先記錄按下前該格是否已處於單格選中狀態，再設定錨點與啟動框選
+    if (e.button === 0) {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest('a.nraft-inline-link, .nui-table-fill-handle')) {
+        return;
+      }
+      if (editingCell && editingCell.row === rowIdx && editingCell.col === colIdx) {
+        return;
+      }
+
+      didMouseDownRef.current = true;
+      pointerDidDragRangeRef.current = false;
+
+      const curRange = selectionRangeRef.current || selectionRange;
+      const isSingleSelectedAlready =
+        !editingCell &&
+        selectedCell?.row === rowIdx &&
+        selectedCell?.col === colIdx &&
+        (!curRange || (curRange.startRow === curRange.endRow && curRange.startCol === curRange.endCol));
+      wasSelectedBeforePointerRef.current = isSingleSelectedAlready ? { row: rowIdx, col: colIdx } : null;
+
+      if (editingCell && (editingCell.row !== rowIdx || editingCell.col !== colIdx)) {
+        finishEditing();
+      }
+      setSelectedCell({ row: rowIdx, col: colIdx });
+      const initialRange = {
+        startRow: rowIdx,
+        startCol: colIdx,
+        endRow: rowIdx,
+        endCol: colIdx,
+      };
+      selectionRangeRef.current = initialRange;
+      setSelectionRange(initialRange);
+      isSelectingRangeRef.current = true;
+      setIsSelectingRange(true);
+      e.preventDefault(); // 阻止瀏覽器反白文字破壞表格選取
+      tableWrapRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  // 智慧填滿控點按下滑鼠，啟動拖曳填滿
+  const handleFillHandleMouseDown = (rowIdx: number, colIdx: number, e: MouseEvent) => {
+    if (readOnly) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsAutoFilling(true);
+    setFillSourceCell({ row: rowIdx, col: colIdx });
+    setFillRange({
+      startRow: rowIdx,
+      startCol: colIdx,
+      endRow: rowIdx,
+      endCol: colIdx,
+    });
+  };
+
+  // 儲存格滑鼠滑過動態更新公式選取範圍、多格選取範圍或填滿擴展範圍
+  const handleCellMouseEnter = (rowIdx: number, colIdx: number) => {
+    if (readOnly) return;
+    // 1. 公式輸入模式下的選區拖曳
+    if (isDraggingFormula && formulaSelectionRange && formulaBaseRef.current) {
+      const startRow = formulaSelectionRange.startRow;
+      const startCol = formulaSelectionRange.startCol;
+      const minRow = Math.min(startRow, rowIdx);
+      const maxRow = Math.max(startRow, rowIdx);
+      const minCol = Math.min(startCol, colIdx);
+      const maxCol = Math.max(startCol, colIdx);
+
+      let rangeStr = '';
+      if (minRow === maxRow && minCol === maxCol) {
+        rangeStr = `${indexToColLetter(minCol)}${minRow + 1}`;
+      } else {
+        rangeStr = `${indexToColLetter(minCol)}${minRow + 1}:${indexToColLetter(maxCol)}${maxRow + 1}`;
+      }
+
+      const baseInfo = formulaBaseRef.current;
+      const newFormula = `${baseInfo.base}${rangeStr}${
+        baseInfo.hasCloseParen || baseInfo.base.endsWith('(') ? ')' : ''
+      }`;
+      setEditValue(newFormula);
+      setFormulaSelectionRange({
+        startRow,
+        startCol,
+        endRow: rowIdx,
+        endCol: colIdx,
+      });
+      return;
+    }
+
+    // 2. Excel 智慧填滿控點拖曳擴展
+    if (isAutoFilling && fillSourceCell) {
+      const minRow = Math.min(fillSourceCell.row, rowIdx);
+      const maxRow = Math.max(fillSourceCell.row, rowIdx);
+      const minCol = Math.min(fillSourceCell.col, colIdx);
+      const maxCol = Math.max(fillSourceCell.col, colIdx);
+
+      setFillRange({
+        startRow: minRow,
+        startCol: minCol,
+        endRow: maxRow,
+        endCol: maxCol,
+      });
+      return;
+    }
+
+    // 3. 多格矩形框選拖曳
+    if ((isSelectingRange || isSelectingRangeRef.current) && (selectionRangeRef.current || selectionRange)) {
+      const cur = selectionRangeRef.current || selectionRange!;
+      if (rowIdx !== cur.startRow || colIdx !== cur.startCol) {
+        pointerDidDragRangeRef.current = true;
+        wasSelectedBeforePointerRef.current = null;
+      }
+      const updated = {
+        ...cur,
+        endRow: rowIdx,
+        endCol: colIdx,
+      };
+      selectionRangeRef.current = updated;
+      setSelectionRange(updated);
+    }
+  };
+
+  // 點選儲存格：第一下選中儲存格；已選中狀態下再點擊一下直接進入編輯模式
+  const handleCellClick = (rowIdx: number, colIdx: number, e?: MouseEvent) => {
+    if (readOnly) return;
+    const targetEl = e?.target as HTMLElement | null;
+    if (targetEl?.closest('input, a.nraft-inline-link, .nui-table-fill-handle')) {
+      return;
+    }
+    if (editingCell && editValue.startsWith('=')) {
+      // 公式選取模式下由 handleCellMouseDown 處理，不退出編輯
+      return;
+    }
+    if (e?.shiftKey) return;
+    if (editingCell && editingCell.row === rowIdx && editingCell.col === colIdx) {
+      return;
+    }
+
+    if (didMouseDownRef.current) {
+      didMouseDownRef.current = false;
+      const shouldEnterEdit =
+        !pointerDidDragRangeRef.current &&
+        wasSelectedBeforePointerRef.current?.row === rowIdx &&
+        wasSelectedBeforePointerRef.current?.col === colIdx;
+      wasSelectedBeforePointerRef.current = null;
+      pointerDidDragRangeRef.current = false;
+
+      if (shouldEnterEdit) {
+        startEditing(rowIdx, colIdx);
+      }
+      return;
+    }
+
+    // 相容測試環境直接調用 cell.click()（無前導 mousedown 事件）
+    const curRange = selectionRangeRef.current || selectionRange;
+    const isSingleSelectedAlready =
+      !editingCell &&
+      selectedCell?.row === rowIdx &&
+      selectedCell?.col === colIdx &&
+      (!curRange || (curRange.startRow === curRange.endRow && curRange.startCol === curRange.endCol));
+
+    if (editingCell && (editingCell.row !== rowIdx || editingCell.col !== colIdx)) {
+      finishEditing();
+    }
+
+    if (isSingleSelectedAlready) {
+      startEditing(rowIdx, colIdx);
+      return;
+    }
+
+    setSelectedCell({ row: rowIdx, col: colIdx });
+    const singleRange = { startRow: rowIdx, startCol: colIdx, endRow: rowIdx, endCol: colIdx };
+    selectionRangeRef.current = singleRange;
+    setSelectionRange(singleRange);
+    tableWrapRef.current?.focus({ preventScroll: true });
+  };
+
+  // 雙擊儲存格進入編輯（防重複重置正在編輯的儲存格）
+  const handleCellDoubleClick = (rowIdx: number, colIdx: number) => {
+    if (readOnly) return;
+    if (editingCell?.row === rowIdx && editingCell?.col === colIdx) return;
+    setSelectedCell({ row: rowIdx, col: colIdx });
+    const singleRange = { startRow: rowIdx, startCol: colIdx, endRow: rowIdx, endCol: colIdx };
+    selectionRangeRef.current = singleRange;
+    setSelectionRange(singleRange);
+    startEditing(rowIdx, colIdx);
+  };
+
+  // 欄位寬度拖曳調整 (Resizable Columns)
+  const handleResizeStart = (colIdx: number, e: MouseEvent) => {
+    if (readOnly) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startWidth = columnWidths[colIdx] || 140;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const newWidth = Math.max(60, startWidth + deltaX);
+      setColumnWidths((prev) => {
+        const updated = [...prev];
+        updated[colIdx] = newWidth;
+        return updated;
+      });
+    };
+
+    const handleMouseUp = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      setColumnWidths((finalWidths) => {
+        onUpdate(index, block.content || '', {
+          ...block.meta,
+          tableHeaders: headers,
+          tableRows: rows,
+          columnWidths: finalWidths,
+        });
+        return finalWidths;
+      });
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+  };
+
+  // 表頭文字編輯
+  const handleHeaderChange = (colIdx: number, val: string) => {
+    if (readOnly) return;
+    if (headers[colIdx] === val) return;
+    const newHeaders = [...headers];
+    newHeaders[colIdx] = val;
+    commitChange(newHeaders, rows);
+  };
+
+  // 新增欄位 (R4 圖 5 綠色按鈕點擊觸發)
+  const handleAddColumn = () => {
+    if (readOnly) return;
+    const newColName = `標題 ${headers.length + 1}`;
+    const newHeaders = [...headers, newColName];
+    const newRows = rows.map((r) => [...r, '']);
+    const newWidths = [...columnWidths, 140];
+    commitChange(newHeaders, newRows, newWidths);
+  };
+
+  // 在指定位置插入欄位
+  const handleInsertColumn = (colIdx: number, after = true) => {
+    if (readOnly) return;
+    const targetIdx = after ? colIdx + 1 : colIdx;
+    const newColName = `欄位 ${headers.length + 1}`;
+    const newHeaders = [...headers];
+    newHeaders.splice(targetIdx, 0, newColName);
+    const newRows = rows.map((r) => {
+      const nr = [...r];
+      nr.splice(targetIdx, 0, '');
+      return nr;
+    });
+    const newWidths = [...columnWidths];
+    newWidths.splice(targetIdx, 0, 140);
+    commitChange(newHeaders, newRows, newWidths);
+  };
+
+  // 刪除指定欄位（同步過濾 columnWidths 並夾限選區，避免欄寬錯位與越界寫入）
+  const handleDeleteColumn = (colIdx: number) => {
+    if (readOnly) return;
+    if (headers.length <= 1) return;
+    const newHeaders = headers.filter((_, i) => i !== colIdx);
+    const newRows = rows.map((r) => r.filter((_, i) => i !== colIdx));
+    const newWidths = columnWidths.filter((_, i) => i !== colIdx);
+
+    if (selectedCell) {
+      const clampedCol = Math.max(0, Math.min(selectedCell.col, newHeaders.length - 1));
+      setSelectedCell({ row: selectedCell.row, col: clampedCol });
+      const clampedRange = {
+        startRow: selectedCell.row,
+        startCol: clampedCol,
+        endRow: selectedCell.row,
+        endCol: clampedCol,
+      };
+      setSelectionRange(clampedRange);
+      selectionRangeRef.current = clampedRange;
+    } else {
+      setSelectionRange(null);
+      selectionRangeRef.current = null;
+    }
+
+    if (editingCell && (editingCell.col === colIdx || editingCell.col >= newHeaders.length)) {
+      cancelEditRef.current = true;
+      setEditingCell(null);
+    }
+
+    commitChange(newHeaders, newRows, newWidths);
+  };
+
+  // 新增列
+  const handleAddRow = () => {
+    if (readOnly) return;
+    const emptyRow = new Array(headers.length).fill('');
+    commitChange(headers, [...rows, emptyRow]);
+  };
+
+  // 在指定位置插入列
+  const handleInsertRow = (rowIdx: number, after = true) => {
+    if (readOnly) return;
+    const targetIdx = after ? rowIdx + 1 : rowIdx;
+    const emptyRow = new Array(headers.length).fill('');
+    const newRows = [...rows];
+    newRows.splice(targetIdx, 0, emptyRow);
+    commitChange(headers, newRows);
+  };
+
+  // 刪除指定列
+  const handleDeleteRow = (rowIdx: number) => {
+    if (readOnly) return;
+    if (rows.length <= 1) {
+      // 剩最後一列時清空內容
+      const emptyRow = new Array(headers.length).fill('');
+      commitChange(headers, [emptyRow]);
+      return;
+    }
+    const newRows = rows.filter((_, i) => i !== rowIdx);
+    if (selectedCell) {
+      const clampedRow = Math.max(0, Math.min(selectedCell.row, newRows.length - 1));
+      setSelectedCell({ row: clampedRow, col: selectedCell.col });
+    }
+    if (editingCell && (editingCell.row === rowIdx || editingCell.row >= newRows.length)) {
+      cancelEditRef.current = true;
+      setEditingCell(null);
+    }
+    commitChange(headers, newRows);
+  };
+
+  // 刪除表格請求 (R1 二次確認)
+  const handleRequestDelete = () => {
+    if (readOnly) return;
+    setShowDeleteConfirm(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (readOnly) return;
+    setShowDeleteConfirm(false);
+    onDeleteBlock(index);
+  };
+
+  const handleCancelDelete = () => {
+    setShowDeleteConfirm(false);
+  };
+
+  // 鍵盤導航與表格操作（Nraft.do 流暢試算表體驗，支援多格選取、批量刪除與複製）
+  const handleTableKeyDown = (e: KeyboardEvent) => {
+    if (readOnly) return;
+    // 若正在 input 編輯中，由 input 的 onKeyDown 獨立處理
+    if (editingCell) return;
+
+    if (selectedCell) {
+      const { row, col } = selectedCell;
+      const currentSelection = selectionRangeRef.current || selectionRange;
+      const normalized = getNormalizedRange(currentSelection);
+      const isMulti = Boolean(normalized && (normalized.minRow !== normalized.maxRow || normalized.minCol !== normalized.maxCol));
+
+      // 1. 支援 Cmd+C / Ctrl+C 複製多選內容為 TSV 剪貼簿格式
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && normalized) {
+        e.preventDefault();
+        const lines: string[] = [];
+        for (let r = normalized.minRow; r <= normalized.maxRow; r++) {
+          const rowVals: string[] = [];
+          for (let c = normalized.minCol; c <= normalized.maxCol; c++) {
+            rowVals.push(computedGrid[r]?.[c] ?? rows[r]?.[c] ?? '');
+          }
+          lines.push(rowVals.join('\t'));
+        }
+        const text = lines.join('\n');
+        void copyTextWithFallback(text);
+        return;
+      }
+
+      // 2. Shift + 方向鍵：擴展 / 縮減多格選取範圍
+      if (e.shiftKey && currentSelection) {
+        let newEndRow = currentSelection.endRow;
+        let newEndCol = currentSelection.endCol;
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          newEndRow = Math.max(0, currentSelection.endRow - 1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          newEndRow = Math.min(rows.length - 1, currentSelection.endRow + 1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          newEndCol = Math.max(0, currentSelection.endCol - 1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          newEndCol = Math.min(headers.length - 1, currentSelection.endCol + 1);
+        } else {
+          return;
+        }
+        const updatedRange = { ...currentSelection, endRow: newEndRow, endCol: newEndCol };
+        selectionRangeRef.current = updatedRange;
+        setSelectionRange(updatedRange);
+        return;
+      }
+
+      // 3. 一般方向鍵：移動單格並重置選取範圍為 1x1
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (row > 0) {
+          const nextR = row - 1;
+          setSelectedCell({ row: nextR, col });
+          const single = { startRow: nextR, startCol: col, endRow: nextR, endCol: col };
+          selectionRangeRef.current = single;
+          setSelectionRange(single);
+        }
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (row < rows.length - 1) {
+          const nextR = row + 1;
+          setSelectedCell({ row: nextR, col });
+          const single = { startRow: nextR, startCol: col, endRow: nextR, endCol: col };
+          selectionRangeRef.current = single;
+          setSelectionRange(single);
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (col > 0) {
+          const nextC = col - 1;
+          setSelectedCell({ row, col: nextC });
+          const single = { startRow: row, startCol: nextC, endRow: row, endCol: nextC };
+          selectionRangeRef.current = single;
+          setSelectionRange(single);
+        }
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (col < headers.length - 1) {
+          const nextC = col + 1;
+          setSelectedCell({ row, col: nextC });
+          const single = { startRow: row, startCol: nextC, endRow: row, endCol: nextC };
+          selectionRangeRef.current = single;
+          setSelectionRange(single);
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        startEditing(row, col);
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        if (isMulti && normalized) {
+          // 批量清空多性格選取區域內的內容
+          const newRows = rows.map((r, rI) => {
+            if (rI < normalized.minRow || rI > normalized.maxRow) return r;
+            const nr = [...r];
+            for (let c = normalized.minCol; c <= normalized.maxCol; c++) {
+              nr[c] = '';
+            }
+            return nr;
+          });
+          commitChange(headers, newRows);
+        } else {
+          // 單格清空
+          const newRows = rows.map((r, rI) => {
+            if (rI !== row) return r;
+            const nr = [...r];
+            nr[col] = '';
+            return nr;
+          });
+          commitChange(headers, newRows);
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        const single = selectedCell
+          ? { startRow: selectedCell.row, startCol: selectedCell.col, endRow: selectedCell.row, endCol: selectedCell.col }
+          : null;
+        selectionRangeRef.current = single;
+        setSelectionRange(single);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const deltaCol = e.shiftKey ? -1 : 1;
+        let nextRow = row;
+        let nextCol = col + deltaCol;
+        let curRows = rows;
+        if (deltaCol > 0 && nextCol >= headers.length) {
+          nextRow += 1;
+          nextCol = 0;
+        } else if (deltaCol < 0 && nextCol < 0) {
+          nextRow -= 1;
+          nextCol = headers.length - 1;
+        }
+        if (nextRow >= curRows.length && deltaCol > 0) {
+          const emptyRow = new Array(headers.length).fill('');
+          curRows = [...curRows, emptyRow];
+          commitChange(headers, curRows);
+        }
+        if (nextRow >= 0 && nextRow < curRows.length && nextCol >= 0 && nextCol < headers.length) {
+          setSelectedCell({ row: nextRow, col: nextCol });
+          const single = { startRow: nextRow, startCol: nextCol, endRow: nextRow, endCol: nextCol };
+          selectionRangeRef.current = single;
+          setSelectionRange(single);
+        }
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // 直接鍵盤打字進入編輯
+        e.preventDefault();
+        setSelectedCell({ row, col });
+        const single = { startRow: row, startCol: col, endRow: row, endCol: col };
+        selectionRangeRef.current = single;
+        setSelectionRange(single);
+        setEditingCell({ row, col });
+        setEditValue(e.key);
+      }
+      return;
+    }
+
+    const target = e.target as HTMLElement;
+    if (target.tagName !== 'TD' && target.tagName !== 'TH' && target.tagName !== 'INPUT') {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        handleRequestDelete();
+      }
+    }
+  };
+
+  // 匯出 CSV (R5 核心動作)
+  const handleDownloadCSV = () => {
+    const csvContent = exportToCSV(headers, rows);
+    downloadFile(csvContent, 'table.csv');
+  };
+
+  // 從目前表格生成 Kanban 看板檢視並插入於表格下方
+  const handleAddKanbanView = () => {
+    if (readOnly) return;
+    if (onInsertKanbanBlockBelow) {
+      const kanbanBlock = createKanbanFromTable(headers, computedGrid);
+      onInsertKanbanBlockBelow(index, kanbanBlock);
+      toastMessage.value = { text: '已依表格資料建立 Kanban 看板檢視' };
+    } else {
+      toastMessage.value = { text: '目前檢視不支援新增 Kanban 看板區塊' };
+    }
+  };
+
+  return (
+    <Fragment>
+      {/* R1: 刪除二次確認對話框 */}
+      {!readOnly && showDeleteConfirm && (
+        <DeleteConfirmDialog
+          onConfirm={handleConfirmDelete}
+          onCancel={handleCancelDelete}
+        />
+      )}
+
+      <div
+        ref={tableWrapRef}
+        class={`nraft-block-item__table-wrap ${readOnly ? 'nraft-block-item__table-wrap--readonly' : ''} ${showMoreMenu ? 'has-active-menu' : ''} ${isTableActive ? 'is-active-table' : ''}`}
+        tabIndex={0}
+        onKeyDown={handleTableKeyDown}
+        onClick={() => {
+          setIsTableActive(true);
+          if (showMoreMenu) setShowMoreMenu(false);
+        }}
+        onFocus={() => setIsTableActive(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setIsTableActive(false);
+            if (!editingCell) {
+              setSelectedCell(null);
+              selectionRangeRef.current = null;
+              setSelectionRange(null);
+            }
+          }
+        }}
+      >
+        {/* Nraft.do 風格集合頂部視圖工具列（依指示移除左側「表格」與「+」，僅在 hover 時顯示右側功能列） */}
+        {!readOnly && (
+          <div class="nui-table-header-bar">
+            <div class="nui-table-header-bar__right">
+              {/* 快速新增列按鈕 */}
+              <button
+                type="button"
+                class="nui-table-action-icon-btn"
+                onClick={handleAddRow}
+                title="在下方新增一列"
+              >
+                ⊕
+              </button>
+
+              {/* 右上角更多選項按鈕 (R5 圖 4) */}
+              <div class="nui-table-more-container">
+                <button
+                  type="button"
+                  class="nui-table-action-icon-btn nui-table-btn--more"
+                  title="表格更多選項"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowMoreMenu((prev) => !prev);
+                  }}
+                >
+                  ⊶
+                </button>
+
+                {showMoreMenu && (
+                  <TableMoreMenu
+                    onClose={() => setShowMoreMenu(false)}
+                    onDownloadCSV={handleDownloadCSV}
+                    onAddKanbanView={handleAddKanbanView}
+                  />
+                )}
+              </div>
+
+              {/* 表格刪除按鈕 (R1 觸發二次確認) */}
+              <button
+                type="button"
+                class="nui-table-delete-action-btn"
+                onClick={handleRequestDelete}
+                title="刪除此表格"
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6" />
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 表格主體 (外層非滾動外框負責圓角邊框與邊界陰影指示，避免水平滾動時陰影偏移或破圖) */}
+        <div
+          class={`nui-table-scroll-frame ${scrollState.canScrollLeft ? 'can-scroll-left' : ''} ${scrollState.canScrollRight ? 'can-scroll-right' : ''}`}
+        >
+          <div
+            ref={scrollContainerRef}
+            class={`nui-table-scroll-container ${scrollState.canScrollLeft ? 'can-scroll-left' : ''} ${scrollState.canScrollRight ? 'can-scroll-right' : ''}`}
+            onScroll={checkScroll}
+          >
+            <table class="nui-mini-table">
+            <thead>
+              <tr
+                onMouseEnter={() => !readOnly && setHoveredHeaderRight(true)}
+                onMouseLeave={() => !readOnly && setHoveredHeaderRight(false)}
+              >
+                {/* 序號列標頭 */}
+                <th class="nui-table-th--index">#</th>
+
+                {/* 各欄位標題 */}
+                {headers.map((hText, colIdx) => (
+                  <th
+                    key={`th-${colIdx}`}
+                    class="nui-table-th-item"
+                    style={{
+                      width: `${columnWidths[colIdx] || 140}px`,
+                      minWidth: `${columnWidths[colIdx] || 140}px`,
+                    }}
+                    title={readOnly ? undefined : "點擊修改欄位名稱，右側邊界可拖曳調整欄寬"}
+                  >
+                    <span class="nui-table-th-content">
+                      <span class="nui-table-th-type-icon">{indexToColLetter(colIdx)}</span>
+                      <EditableTableHeader
+                        value={hText}
+                        readOnly={readOnly}
+                        onChange={(val) => handleHeaderChange(colIdx, val)}
+                      />
+                      {!readOnly && headers.length > 1 && (
+                        <button
+                          type="button"
+                          class="nui-table-col-del-btn"
+                          title="刪除此欄"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteColumn(colIdx);
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                    {/* 欄位寬度拖曳控制把手 (Resizable Column Handle) */}
+                    {!readOnly && (
+                      <div
+                        class="nui-table-col-resizer"
+                        onMouseDown={(e) => handleResizeStart(colIdx, e)}
+                        title="拖曳調整欄寬"
+                      />
+                    )}
+                  </th>
+                ))}
+
+                {/* 標題列最右側尾端：hover 出現翠綠色新增欄位按鈕 (R4 圖 5) */}
+                {!readOnly && (
+                  <th class="nui-table-th--add-col">
+                    <div class="nui-table-add-col-wrap">
+                      <button
+                        type="button"
+                        class={`nui-table-add-col-btn${hoveredHeaderRight ? ' nui-table-add-col-btn--visible' : ''}`}
+                        onClick={handleAddColumn}
+                        title="新增欄位"
+                      >
+                        +
+                      </button>
+                      {hoveredHeaderRight && (
+                        <div class="nui-table-add-col-tooltip">新增欄位</div>
+                      )}
+                    </div>
+                  </th>
+                )}
+              </tr>
+            </thead>
+
+            <tbody>
+              {rows.map((row, rowIdx) => (
+                <tr key={`tr-${rowIdx}`}>
+                  {/* 列號與操作 */}
+                  <td class="nui-table-td--index" title={readOnly ? undefined : "列操作"}>
+                    <span class="nui-table-row-num">{rowIdx + 1}</span>
+                    {!readOnly && (
+                      <div class="nui-table-row-actions">
+                        <button
+                          type="button"
+                          class="nui-table-row-action-btn"
+                          title="在下方插入一列"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleInsertRow(rowIdx, true);
+                          }}
+                        >
+                          +
+                        </button>
+                        {rows.length > 1 && (
+                          <button
+                            type="button"
+                            class="nui-table-row-action-btn nui-table-row-action-btn--del"
+                            title="刪除此列"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteRow(rowIdx);
+                            }}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </td>
+
+                  {/* 儲存格 */}
+                  {headers.map((_, colIdx) => {
+                    const rawVal = row[colIdx] ?? '';
+                    const displayVal = computedGrid[rowIdx]?.[colIdx] ?? '';
+
+                    const normalized = getNormalizedRange(selectionRange);
+                    const isMulti = normalized && (normalized.minRow !== normalized.maxRow || normalized.minCol !== normalized.maxCol);
+                    const isInRange = Boolean(
+                      normalized &&
+                      rowIdx >= normalized.minRow &&
+                      rowIdx <= normalized.maxRow &&
+                      colIdx >= normalized.minCol &&
+                      colIdx <= normalized.maxCol
+                    );
+
+                    const isSelected = selectedCell?.row === rowIdx && selectedCell?.col === colIdx;
+                    const isSingleSelected = isSelected && !isMulti;
+                    const isEditing = editingCell?.row === rowIdx && editingCell?.col === colIdx;
+
+                    const isRangeTop = isMulti && isInRange && rowIdx === normalized.minRow;
+                    const isRangeBottom = isMulti && isInRange && rowIdx === normalized.maxRow;
+                    const isRangeLeft = isMulti && isInRange && colIdx === normalized.minCol;
+                    const isRangeRight = isMulti && isInRange && colIdx === normalized.maxCol;
+
+                    const isFormulaSelected =
+                      !readOnly &&
+                      formulaSelectionRange &&
+                      rowIdx >= Math.min(formulaSelectionRange.startRow, formulaSelectionRange.endRow) &&
+                      rowIdx <= Math.max(formulaSelectionRange.startRow, formulaSelectionRange.endRow) &&
+                      colIdx >= Math.min(formulaSelectionRange.startCol, formulaSelectionRange.endCol) &&
+                      colIdx <= Math.max(formulaSelectionRange.startCol, formulaSelectionRange.endCol);
+                    const isAutoFillingCell =
+                      !readOnly &&
+                      fillRange &&
+                      rowIdx >= fillRange.startRow &&
+                      rowIdx <= fillRange.endRow &&
+                      colIdx >= fillRange.startCol &&
+                      colIdx <= fillRange.endCol;
+
+                    let cellClass = 'nui-mini-table__cell';
+                    if (isInRange) {
+                      if (isMulti) {
+                        cellClass += ' nui-mini-table__cell--in-range';
+                        if (isRangeTop) cellClass += ' nui-mini-table__cell--range-top';
+                        if (isRangeBottom) cellClass += ' nui-mini-table__cell--range-bottom';
+                        if (isRangeLeft) cellClass += ' nui-mini-table__cell--range-left';
+                        if (isRangeRight) cellClass += ' nui-mini-table__cell--range-right';
+                      } else {
+                        cellClass += ' nui-mini-table__cell--selected';
+                      }
+                    }
+                    if (isFormulaSelected) cellClass += ' nui-mini-table__cell--formula-selecting';
+                    if (isAutoFillingCell) cellClass += ' nui-mini-table__cell--auto-filling';
+
+                    const shouldShowFillHandle = !readOnly && !isEditing && (
+                      isMulti
+                        ? (rowIdx === normalized.maxRow && colIdx === normalized.maxCol)
+                        : isSingleSelected
+                    );
+
+                    return (
+                      <td
+                        key={`td-${rowIdx}-${colIdx}`}
+                        style={{
+                          width: `${columnWidths[colIdx] || 140}px`,
+                          maxWidth: `${columnWidths[colIdx] || 140}px`,
+                        }}
+                        class={cellClass}
+                        onClick={(e) => handleCellClick(rowIdx, colIdx, e)}
+                        onDblClick={() => handleCellDoubleClick(rowIdx, colIdx)}
+                        onMouseDown={(e) => handleCellMouseDown(rowIdx, colIdx, e)}
+                        onMouseEnter={() => handleCellMouseEnter(rowIdx, colIdx)}
+                        title={rawVal.startsWith('=') ? `公式: ${rawVal}` : undefined}
+                      >
+                        {/* R4 圖 2：編輯時呈現圓角浮起卡片樣式 */}
+                        {!readOnly && isEditing ? (
+                          <div class="nui-table-floating-card-wrap">
+                            <input
+                              ref={editingInputRef}
+                              type="text"
+                              class="nui-table-editing-card-input"
+                              value={editValue}
+                              autoFocus={true}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => e.stopPropagation()}
+                              onFocus={(e) => {
+                                (e.target as HTMLInputElement).select();
+                              }}
+                              onInput={(e) => setEditValue((e.target as HTMLInputElement).value)}
+                              onBlur={finishEditing}
+                              onKeyDown={(e) => {
+                                if (e.isComposing || e.keyCode === 229) {
+                                  return;
+                                }
+                                if (e.key === 'Tab') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const deltaCol = e.shiftKey ? -1 : 1;
+                                  finishEditingAndNavigate(0, deltaCol, true);
+                                } else if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  finishEditingAndNavigate(1, 0, true);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  cancelEditRef.current = true;
+                                  editSessionHandledRef.current = true;
+                                  setEditingCell(null);
+                                  setFormulaSelectionRange(null);
+                                  setIsDraggingFormula(false);
+                                  formulaBaseRef.current = null;
+                                }
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <Fragment>
+                            <div
+                              class="nui-table-cell-display"
+                              dangerouslySetInnerHTML={{
+                                __html: displayVal
+                                  ? renderInlineMarkdown(displayVal)
+                                  : (!readOnly ? '<span class="nui-table-cell-placeholder">輸入內容...</span>' : '')
+                              }}
+                            />
+                            {/* Excel 智慧填滿控點 (Auto-fill Handle) */}
+                            {shouldShowFillHandle && (
+                              <div
+                                class="nui-table-fill-handle"
+                                onMouseDown={(e) => handleFillHandleMouseDown(rowIdx, colIdx, e)}
+                                title="拖曳以自動填滿（智慧複製公式與格式）"
+                              />
+                            )}
+                          </Fragment>
+                        )}
+                      </td>
+                    );
+                  })}
+
+                  {/* 對齊尾端新增欄位留白 */}
+                  {!readOnly && <td class="nui-table-td--add-col" />}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        </div>
+
+        {/* 表格底部快速新增列與下方新增區塊 */}
+        {!readOnly && (
+          <div class="nui-table-bottom-bar">
+            <button
+              type="button"
+              class="nui-table-bottom-add-btn"
+              onClick={handleAddRow}
+              title="在表格內部新增一列"
+            >
+              + 新增一列
+            </button>
+            <button
+              type="button"
+              class="nui-table-bottom-add-btn nui-table-bottom-add-btn--below"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onInsertBlockBelow) {
+                  onInsertBlockBelow(index);
+                }
+              }}
+              title="在表格下方新增段落區塊，繼續輸入內容"
+            >
+              + 在下方新增區塊
+            </button>
+          </div>
+        )}
+      </div>
+    </Fragment>
+  );
+}
