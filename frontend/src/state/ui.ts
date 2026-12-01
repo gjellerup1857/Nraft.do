@@ -140,6 +140,19 @@ export const activeTabId = signal<string>('tab-all');
 export const showFormatPanel = signal<boolean>(true); // 右側懸浮「格式」抽屜
 export const showOutlineSidebar = signal<boolean>(true); // 左側「大綱目錄」
 export const outlineActiveTab = signal<'outline' | 'todo' | 'files' | 'search'>('outline'); // 大綱側邊欄當前分頁
+export interface DocFindHighlightState {
+  docId: string;
+  query: string;
+  patternType: 'text' | 'regex';
+  caseSensitive: boolean;
+  ignoreDiacritics: boolean;
+  activeBlockId: string | null;
+  activeMatchIndexInBlock: number;
+  activeFlatIndex: number;
+  totalMatches: number;
+  jumpSeq: number;
+}
+export const docFindState = signal<DocFindHighlightState | null>(null); // 文件內「尋找與取代」同步畫布螢光標記狀態
 export const editorLeftSidebarMode = signal<'workspace' | 'document'>('document'); // 文件頁面左下角切換：'workspace' (空間側邊欄) | 'document' (文件側邊欄)
 export const showHistoryPanel = signal<boolean>(false); // 版本歷史抽屜
 export const showExportModal = signal<boolean>(false); // 導出面板 (Markdown & PDF)

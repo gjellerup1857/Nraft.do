@@ -78,7 +78,15 @@ import {
   addWorkspaceTag,
   activeTaskInboxDocId,
   pendingJumpBlockId,
+  docFindState,
 } from '../../state/ui';
+import {
+  applyDocumentFindHighlights,
+  clearDocumentFindHighlights,
+  scrollActiveFindRangeIntoView,
+  supportsCustomHighlightApi,
+  FIND_FALLBACK_OVERLAY_CLASS,
+} from '../../utils/docFindHighlight';
 import {
   currentDoc,
   docBreadcrumbs,
@@ -3875,6 +3883,113 @@ export function BlockEditor({
     }, 1800);
     el.focus?.({ preventScroll: true });
   };
+
+  const activeDocFind = docFindState.value;
+  const lastFindJumpSeqRef = useRef<number>(0);
+
+  // 文件內「尋找與取代」同步主畫布文字螢光標記（優先原生 CSS Custom Highlight API，零 DOM 污染）
+  useEffect(() => {
+    const containerEl = blocksContainerRef.current;
+    const isMatchForCurrentDoc = Boolean(
+      activeDocFind &&
+        activeDocFind.docId === document.id &&
+        activeDocFind.query.trim().length > 0
+    );
+
+    if (!containerEl || !isMatchForCurrentDoc || !activeDocFind) {
+      clearDocumentFindHighlights(containerEl);
+      lastFindJumpSeqRef.current = 0;
+      return;
+    }
+
+    let rafId: number | null = null;
+    const shouldScrollToActive =
+      activeDocFind.jumpSeq > 0 && activeDocFind.jumpSeq !== lastFindJumpSeqRef.current;
+    if (shouldScrollToActive) {
+      lastFindJumpSeqRef.current = activeDocFind.jumpSeq;
+    }
+
+    const syncHighlights = (allowScroll: boolean) => {
+      const targetContainer = blocksContainerRef.current;
+      if (!targetContainer) return;
+      const result = applyDocumentFindHighlights(targetContainer, activeDocFind);
+      if (allowScroll && result.primaryActiveRange) {
+        const scrollEl = targetContainer.closest('.nraft-editor-scroll') as HTMLElement | null;
+        scrollActiveFindRangeIntoView(scrollEl, result.primaryActiveRange);
+      }
+    };
+
+    // 先同步套用一次，再於下一動畫幀待子區塊內容與排版就緒後更新（兼顧即時性與精準位置）
+    syncHighlights(false);
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      syncHighlights(shouldScrollToActive);
+    });
+
+    const scheduleResync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncHighlights(false);
+      });
+    };
+
+    const isInsideFallbackOverlay = (node: Node | null): boolean => {
+      if (!node) return false;
+      const el =
+        node.nodeType === 1
+          ? (node as HTMLElement)
+          : (node.parentElement as HTMLElement | null);
+      return Boolean(el?.closest(`.${FIND_FALLBACK_OVERLAY_CLASS}`));
+    };
+
+    let observer: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      observer = new MutationObserver((records) => {
+        const hasRealContentChange = records.some((rec) => !isInsideFallbackOverlay(rec.target));
+        if (hasRealContentChange) {
+          scheduleResync();
+        }
+      });
+      observer.observe(containerEl, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    }
+
+    const handleResize = !supportsCustomHighlightApi() ? () => scheduleResync() : null;
+    if (handleResize) {
+      window.addEventListener('resize', handleResize, { passive: true });
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      if (handleResize) {
+        window.removeEventListener('resize', handleResize);
+      }
+    };
+  }, [
+    document.id,
+    blocks,
+    previewSnapshot.value,
+    activeDocFind?.docId,
+    activeDocFind?.query,
+    activeDocFind?.patternType,
+    activeDocFind?.caseSensitive,
+    activeDocFind?.ignoreDiacritics,
+    activeDocFind?.activeBlockId,
+    activeDocFind?.activeMatchIndexInBlock,
+    activeDocFind?.jumpSeq,
+  ]);
+
+  // 離開編輯器或元件卸載時清除全域 Highlight Registry，避免跨頁殘留螢光標記
+  useEffect(() => {
+    return () => {
+      clearDocumentFindHighlights(blocksContainerRef.current);
+    };
+  }, []);
 
   // 監聽跨視圖（區塊連結 #doc=xxx&block=yyy / 任務中心 / 月曆 / 通知中心）指定的區塊跳轉與高亮請求
   useEffect(() => {

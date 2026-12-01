@@ -1,12 +1,20 @@
 import { h, Fragment } from 'preact';
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks';
 import { Block, Document } from '../../types';
-import { sidebarCollapsed, activeView, outlineActiveTab } from '../../state/ui';
+import { sidebarCollapsed, activeView, outlineActiveTab, docFindState } from '../../state/ui';
 import { isTabletDown } from '../../state/responsive';
 import { currentDoc, workspaceMeta, sharedDocsCache, ensureSubDocLoaded } from '../../state/docs';
 import { cleanCardTitle } from '../../utils/cardDocHelper';
 import { isSafeMediaUrl, stripInlineMarkdown } from '../../utils/inlineMarkdown';
+import {
+  splitMarkdownIntoSearchSegments,
+  findMatchesInSegment,
+  buildSearchRegex,
+  extractSearchableText,
+} from '../../utils/docFindHighlight';
 import { ImageIcon, PaperclipIcon, LinkIcon } from '../Common/LineIcons';
+
+export { extractSearchableText };
 
 interface OutlineSidebarProps {
   document?: Document | null;
@@ -113,132 +121,7 @@ function cleanContent(text?: string): string {
 // 保護 Markdown 連結目標 / 雙向連結 docId / 評論與晶片元資料的分段器
 // 僅在可編輯可見文字區段內搜尋與取代，絕不撕毀 URL、docId 與內嵌標記語法
 // ──────────────────────────────────────────
-interface MarkdownSegment {
-  text: string;
-  searchable: boolean;
-}
-
-// 匹配需保護的 Markdown 語法外殼與目標區段：
-// 1. ![alt](url) 或 @[title](docId) 或 [label](url) -> 保護外殼與 (target)，僅保留 label 可搜尋替換
-// 2. [[title|docId]] -> 保護 [[ 與 |docId]]，僅保留 title 可搜尋替換
-// 3. @{cmt:id|body} / @{date:id|label} / @{member:id|label} -> 保護前綴與 }，僅保留顯示文字可搜尋替換
-// 4. [c:#hex], [/c], [u], [/u], ==[hl:id] -> 保護語法標籤
-const PROTECTED_MD_TOKEN_RE =
-  /(!?@?\[)([^\]]*?)(\]\([^\s\)]+\))|(\[\[)([^\]|]+?)(\|[a-zA-Z0-9_\-]+\]\])|(@\{(?:cmt|date|member):[^|}]+\|)([^}]+)(\})|(\[c:#[0-9a-fA-F]{3,6}\]|\[\/c\]|\[u\]|\[\/u\]|==\[hl:[a-z-]+\])/g;
-
-function splitMarkdownIntoSearchSegments(raw: string): MarkdownSegment[] {
-  if (!raw) return [];
-  const segments: MarkdownSegment[] = [];
-  let lastIndex = 0;
-  PROTECTED_MD_TOKEN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = PROTECTED_MD_TOKEN_RE.exec(raw)) !== null) {
-    if (match.index > lastIndex) {
-      segments.push({ text: raw.slice(lastIndex, match.index), searchable: true });
-    }
-    if (match[1] !== undefined) {
-      // [label](url) / @[title](docId) / ![alt](url)
-      segments.push({ text: match[1], searchable: false });
-      if (match[2]) segments.push({ text: match[2], searchable: true });
-      segments.push({ text: match[3], searchable: false });
-    } else if (match[4] !== undefined) {
-      // [[title|docId]]
-      segments.push({ text: match[4], searchable: false });
-      if (match[5]) segments.push({ text: match[5], searchable: true });
-      segments.push({ text: match[6], searchable: false });
-    } else if (match[7] !== undefined) {
-      // @{cmt:...|body} / @{date:...|label} / @{member:...|label}
-      segments.push({ text: match[7], searchable: false });
-      if (match[8]) segments.push({ text: match[8], searchable: true });
-      segments.push({ text: match[9], searchable: false });
-    } else if (match[10] !== undefined) {
-      segments.push({ text: match[10], searchable: false });
-    }
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < raw.length) {
-    segments.push({ text: raw.slice(lastIndex), searchable: true });
-  }
-  return segments;
-}
-
-function foldDiacriticsWithIndexMap(input: string): { folded: string; origIndexAt: number[] } {
-  let folded = '';
-  const origIndexAt: number[] = [];
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    const stripped = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    for (let j = 0; j < stripped.length; j++) {
-      folded += stripped[j];
-      origIndexAt.push(i);
-    }
-  }
-  origIndexAt.push(input.length);
-  return { folded, origIndexAt };
-}
-
-function findMatchesInSegment(
-  segmentText: string,
-  regex: RegExp,
-  ignoreDiacritics = false
-): Array<{ start: number; end: number; matchedText: string }> {
-  const results: Array<{ start: number; end: number; matchedText: string }> = [];
-  if (!segmentText) return results;
-
-  const target = ignoreDiacritics ? foldDiacriticsWithIndexMap(segmentText) : null;
-  const hay = target ? target.folded : segmentText;
-  const localRe = new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : `${regex.flags}g`);
-  let m: RegExpExecArray | null;
-  while ((m = localRe.exec(hay)) !== null) {
-    if (m[0].length === 0) {
-      localRe.lastIndex += 1;
-      if (localRe.lastIndex > hay.length) break;
-      continue;
-    }
-    const start = target ? target.origIndexAt[m.index] : m.index;
-    const end = target ? target.origIndexAt[m.index + m[0].length] : m.index + m[0].length;
-    results.push({ start, end, matchedText: segmentText.slice(start, end) });
-  }
-  return results;
-}
-
-function buildSearchRegex(
-  query: string,
-  patternType: 'text' | 'regex',
-  caseSensitive: boolean,
-  ignoreDiacritics: boolean
-): RegExp | null {
-  const q = query.trim();
-  if (!q) return null;
-  try {
-    if (patternType === 'regex') {
-      return new RegExp(q, caseSensitive ? 'g' : 'gi');
-    }
-    const normalizedQuery = ignoreDiacritics
-      ? q.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      : q;
-    const escaped = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(escaped, caseSensitive ? 'g' : 'gi');
-  } catch {
-    return null;
-  }
-}
-
-// ──────────────────────────────────────────
-// 提取可搜尋純文字（清除 HTML 標籤與受保護 Markdown 目標，保留可見文字）
-// ──────────────────────────────────────────
-export function extractSearchableText(text?: string): string {
-  if (!text) return '';
-  const withoutHtml = text
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ');
-  return splitMarkdownIntoSearchSegments(withoutHtml)
-    .filter((s) => s.searchable)
-    .map((s) => s.text)
-    .join('');
-}
+// 搜尋分段與正則比對核心純函式已抽離至 ../../utils/docFindHighlight 供主畫布螢光標記共用
 
 // ──────────────────────────────────────────
 // 非破壞性第 N 個匹配項替換 (保護 Markdown 連結目標與 HTML 標籤，零跨座標錯位)
@@ -532,6 +415,7 @@ export function OutlineSidebar({
   const [searchDocQuery, setSearchDocQuery] = useState('');
   const [replaceQuery, setReplaceQuery] = useState('');
   const [currentResultIdx, setCurrentResultIdx] = useState(0);
+  const [findJumpSeq, setFindJumpSeq] = useState(0);
 
   const [showTaskMenu, setShowTaskMenu] = useState(false);
   const [showCompletedTasks, setShowCompletedTasks] = useState(true);
@@ -831,11 +715,59 @@ export function OutlineSidebar({
     }
   }, [totalMatchesCount, currentResultIdx]);
 
+  // 同步「尋找與取代」搜尋條件與當前聚焦項至全域 Signal，驅動主編輯畫布螢光標記
+  useEffect(() => {
+    const trimmed = searchDocQuery.trim();
+    if (activeTab !== 'search' || !trimmed || !document?.id) {
+      if (docFindState.value !== null) {
+        docFindState.value = null;
+      }
+      return;
+    }
+
+    const safeIdx =
+      totalMatchesCount > 0 ? Math.min(currentResultIdx, totalMatchesCount - 1) : 0;
+    const activeMatch = flatSearchMatches[safeIdx] || null;
+    docFindState.value = {
+      docId: document.id,
+      query: searchDocQuery,
+      patternType: searchPatternType,
+      caseSensitive,
+      ignoreDiacritics,
+      activeBlockId: activeMatch?.block?.id || null,
+      activeMatchIndexInBlock: activeMatch?.matchIndexInBlock ?? 0,
+      activeFlatIndex: safeIdx,
+      totalMatches: totalMatchesCount,
+      jumpSeq: findJumpSeq,
+    };
+  }, [
+    activeTab,
+    searchDocQuery,
+    searchPatternType,
+    caseSensitive,
+    ignoreDiacritics,
+    document?.id,
+    flatSearchMatches,
+    currentResultIdx,
+    totalMatchesCount,
+    findJumpSeq,
+  ]);
+
+  // 側邊欄卸載（切回工作區資料夾列或離開編輯器）時立即清除畫布螢光標記
+  useEffect(() => {
+    return () => {
+      if (docFindState.value !== null) {
+        docFindState.value = null;
+      }
+    };
+  }, []);
+
   // 上一個 / 下一個匹配項切換
   const handlePrevResult = () => {
     if (totalMatchesCount === 0) return;
     const nextIdx = (currentResultIdx - 1 + totalMatchesCount) % totalMatchesCount;
     setCurrentResultIdx(nextIdx);
+    setFindJumpSeq((s) => s + 1);
     if (flatSearchMatches[nextIdx]) {
       onJumpToBlock(flatSearchMatches[nextIdx].block.id);
     }
@@ -845,6 +777,7 @@ export function OutlineSidebar({
     if (totalMatchesCount === 0) return;
     const nextIdx = (currentResultIdx + 1) % totalMatchesCount;
     setCurrentResultIdx(nextIdx);
+    setFindJumpSeq((s) => s + 1);
     if (flatSearchMatches[nextIdx]) {
       onJumpToBlock(flatSearchMatches[nextIdx].block.id);
     }
@@ -1926,6 +1859,7 @@ export function OutlineSidebar({
                       class={`outline-search-result-item ${isActive ? 'active' : ''}`}
                       onClick={() => {
                         setCurrentResultIdx(item.firstFlatIdx);
+                        setFindJumpSeq((s) => s + 1);
                         onJumpToBlock(item.block.id);
                         closeSidebarIfMobile();
                       }}

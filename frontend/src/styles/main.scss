@@ -29442,3 +29442,87 @@ html[data-theme='dark'] {
   }
 }
 
+/* ──────────────────────────────────────────
+   文件內「尋找與取代」主畫布螢光標記
+   主路徑：原生 CSS Custom Highlight API（零 DOM 污染，與左側 .nui-search-highlight 同系螢光色）
+   降級路徑：非侵入式絕對定位疊加層（不支援 CSS.highlights 之舊瀏覽器）
+   ────────────────────────────────────────── */
+.nraft-editor__blocks {
+  position: relative;
+}
+
+::highlight(nraft-find-matches) {
+  background-color: #fef08a;
+  color: #854d0e;
+}
+
+::highlight(nraft-find-active) {
+  background-color: #fbbf24;
+  color: #422006;
+  text-decoration: underline;
+  text-decoration-color: #b45309;
+  text-decoration-thickness: 2px;
+}
+
+html[data-theme="dark"] ::highlight(nraft-find-matches),
+body.dark-theme ::highlight(nraft-find-matches) {
+  background-color: #eab308;
+  color: #09090b;
+}
+
+html[data-theme="dark"] ::highlight(nraft-find-active),
+body.dark-theme ::highlight(nraft-find-active) {
+  background-color: #f59e0b;
+  color: #09090b;
+  text-decoration: underline;
+  text-decoration-color: #fef08a;
+  text-decoration-thickness: 2px;
+}
+
+.nraft-find-fallback-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.nraft-find-fallback-rect {
+  position: absolute;
+  background-color: rgba(254, 240, 138, 0.8);
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.nraft-find-fallback-rect--active {
+  background-color: rgba(251, 191, 36, 0.9);
+  box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.78);
+}
+
+html[data-theme="dark"] .nraft-find-fallback-rect,
+body.dark-theme .nraft-find-fallback-rect {
+  mix-blend-mode: normal;
+  background-color: rgba(234, 179, 8, 0.42);
+}
+
+html[data-theme="dark"] .nraft-find-fallback-rect--active,
+body.dark-theme .nraft-find-fallback-rect--active {
+  mix-blend-mode: normal;
+  background-color: rgba(245, 158, 11, 0.62);
+  box-shadow: 0 0 0 1px rgba(254, 240, 138, 0.85);
+}
+
+@media print {
+  ::highlight(nraft-find-matches),
+  ::highlight(nraft-find-active) {
+    background-color: transparent !important;
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  .nraft-find-fallback-overlay {
+    display: none !important;
+  }
+}
+
