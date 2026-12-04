@@ -3,19 +3,29 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Block, LinkCardLayout } from '../../types';
 import { formatLinkDisplayUrl, deriveFallbackLinkMeta } from '../../utils/linkCardHelper';
 import { isSafeInlineUrl, isSafeMediaUrl } from '../../utils/inlineMarkdown';
+import { BlockSocialFooter } from './BlockSocialFooter';
 
 export interface LinkBlockItemProps {
   block: Block;
   index: number;
+  docId?: string;
   readOnly?: boolean;
+  canSocialInteract?: boolean;
+  isGuest?: boolean;
   isMenuOpen?: boolean;
+  isCommentPopoverOpen?: boolean;
   onFocusSelect?: (index: number) => void;
   onEnter?: (index: number) => void;
   onDeleteBlock?: (index: number) => void;
   onOpenLinkMenu?: (anchorRect: { x: number; y: number }, block: Block, index: number) => void;
+  onOpenCommentPopover?: (blockId: string) => void;
+  onCloseCommentPopover?: () => void;
   onToggleReaction?: (index: number, emoji: string) => void;
   onAddComment?: (index: number, commentText: string) => void;
   onRemoveComment?: (index: number, commentId: string) => void;
+  onResolveComments?: (index: number) => void;
+  onReopenComment?: (index: number, commentId: string) => void;
+  onDeleteCommentThread?: (index: number) => void;
   onClearReminder?: (index: number) => void;
 }
 
@@ -28,23 +38,32 @@ const QUICK_LINK_REACTIONS = ['👍', '❤️', '🎉', '💡', '🔥', '👀', 
 export function LinkBlockItem({
   block,
   index,
+  docId,
   readOnly = false,
+  canSocialInteract,
+  isGuest = false,
   isMenuOpen = false,
+  isCommentPopoverOpen = false,
   onFocusSelect,
   onEnter,
   onDeleteBlock,
   onOpenLinkMenu,
+  onOpenCommentPopover,
+  onCloseCommentPopover,
   onToggleReaction,
   onAddComment,
   onRemoveComment,
+  onResolveComments,
+  onReopenComment,
+  onDeleteCommentThread,
   onClearReminder,
 }: LinkBlockItemProps) {
+  const allowSocial = canSocialInteract !== undefined ? canSocialInteract : !readOnly;
   const [thumbFailed, setThumbFailed] = useState(false);
   const [faviconFailed, setFaviconFailed] = useState(false);
   const [showReactionPopover, setShowReactionPopover] = useState(false);
   const [showCommentPopover, setShowCommentPopover] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
-  const [showCommentsExpanded, setShowCommentsExpanded] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -110,6 +129,13 @@ export function LinkBlockItem({
     }
   }, [showCommentPopover]);
 
+  useEffect(() => {
+    if (isCommentPopoverOpen) {
+      setShowReactionPopover(false);
+      setShowCommentPopover(false);
+    }
+  }, [isCommentPopoverOpen]);
+
   const openTargetInNewTab = () => {
     if (!safeUrl) return;
     window.open(safeUrl, '_blank', 'noopener,noreferrer');
@@ -137,19 +163,7 @@ export function LinkBlockItem({
     onAddComment?.(index, cleaned);
     setCommentDraft('');
     setShowCommentPopover(false);
-    setShowCommentsExpanded(true);
   };
-
-  // 聚合相同表情反應顯示計數
-  const groupedReactions = reactions.reduce<Array<{ emoji: string; count: number }>>((acc, em) => {
-    const existing = acc.find((item) => item.emoji === em);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      acc.push({ emoji: em, count: 1 });
-    }
-    return acc;
-  }, []);
 
   const renderGlobeSvg = (size = 14) => (
     <svg
@@ -187,12 +201,33 @@ export function LinkBlockItem({
   };
 
   const hasThumbImage = Boolean(safeImage && !thumbFailed);
-  const isElevatedState = isMenuOpen || showReactionPopover || showCommentPopover;
+  const isElevatedState = isMenuOpen || showReactionPopover || showCommentPopover || isCommentPopoverOpen;
+
+  const reminderPillNode = reminderText ? (
+    <span class="nui-meta-pill nui-meta-pill--reminder" data-testid="link-card-reminder-pill">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="13" r="8" />
+        <polyline points="12 9 12 13 15 15" />
+      </svg>
+      <span>{reminderText}</span>
+      {!readOnly && (
+        <button
+          type="button"
+          class="nui-link-card__pill-clear"
+          title="清除提醒"
+          aria-label="清除提醒"
+          onClick={() => onClearReminder?.(index)}
+        >
+          ×
+        </button>
+      )}
+    </span>
+  ) : null;
 
   return (
     <div
       ref={rootRef}
-      class={`nui-link-card-wrap ${isElevatedState ? 'is-menu-open' : ''}`}
+      class={`nui-link-card-wrap ${isElevatedState ? 'is-menu-open' : ''} ${isCommentPopoverOpen ? 'nui-link-card-wrap--comment-open' : ''}`}
       data-testid="link-card-block"
       data-link-layout={layout}
       data-link-url={safeUrl || rawUrl}
@@ -357,7 +392,7 @@ export function LinkBlockItem({
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        {!readOnly && (
+        {allowSocial && (
           <button
             type="button"
             class={`nui-link-card__tool-btn ${showReactionPopover ? 'is-active' : ''}`}
@@ -382,10 +417,10 @@ export function LinkBlockItem({
           </button>
         )}
 
-        {!readOnly && (
+        {allowSocial && (
           <button
             type="button"
-            class={`nui-link-card__tool-btn ${showCommentPopover ? 'is-active' : ''}`}
+            class={`nui-link-card__tool-btn ${showCommentPopover || isCommentPopoverOpen ? 'is-active' : ''}`}
             data-testid="link-card-comment-btn"
             title="新增評論"
             aria-label="新增評論"
@@ -393,7 +428,11 @@ export function LinkBlockItem({
               e.stopPropagation();
               onFocusSelect?.(index);
               setShowReactionPopover(false);
-              setShowCommentPopover((prev) => !prev);
+              if (readOnly) {
+                onOpenCommentPopover?.(block.id);
+              } else {
+                setShowCommentPopover((prev) => !prev);
+              }
             }}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -444,7 +483,7 @@ export function LinkBlockItem({
       </div>
 
       {/* 快速表情選擇氣泡 */}
-      {!readOnly && showReactionPopover && (
+      {allowSocial && showReactionPopover && (
         <div
           class="nui-link-card__popover nui-link-card__popover--reactions"
           data-testid="link-card-reaction-popover"
@@ -496,93 +535,28 @@ export function LinkBlockItem({
         </form>
       )}
 
-      {/* 卡片底部 Meta 徽章列（提醒 / 表情反應 / 評論數） */}
-      {(reminderText || groupedReactions.length > 0 || comments.length > 0) && (
-        <div
-          class="nui-link-card__meta-row"
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {reminderText && (
-            <span class="nui-meta-pill nui-meta-pill--reminder" data-testid="link-card-reminder-pill">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <circle cx="12" cy="13" r="8" />
-                <polyline points="12 9 12 13 15 15" />
-              </svg>
-              <span>{reminderText}</span>
-              {!readOnly && (
-                <button
-                  type="button"
-                  class="nui-link-card__pill-clear"
-                  title="清除提醒"
-                  aria-label="清除提醒"
-                  onClick={() => onClearReminder?.(index)}
-                >
-                  ×
-                </button>
-              )}
-            </span>
-          )}
-
-          {groupedReactions.map((r) => (
-            <button
-              key={r.emoji}
-              type="button"
-              class="nui-meta-pill nui-meta-pill--reaction nui-link-card__reaction-pill"
-              data-testid={`link-card-reaction-pill-${r.emoji}`}
-              title={readOnly ? r.emoji : '點擊切換表情回應'}
-              disabled={readOnly}
-              onClick={() => !readOnly && onToggleReaction?.(index, r.emoji)}
-            >
-              <span>{r.emoji}</span>
-              {r.count > 1 && <span class="nui-link-card__reaction-count">{r.count}</span>}
-            </button>
-          ))}
-
-          {comments.length > 0 && (
-            <button
-              type="button"
-              class="nui-meta-pill nui-link-card__comment-pill"
-              data-testid="link-card-comment-count-pill"
-              onClick={() => setShowCommentsExpanded((prev) => !prev)}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-              <span>{comments.length} 則評論</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* 展開的卡片評論清單 */}
-      {showCommentsExpanded && comments.length > 0 && (
-        <div
-          class="nui-link-card__comments-list"
-          data-testid="link-card-comments-list"
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {comments.map((cmt) => (
-            <div key={cmt.id} class="nui-link-card__comment-item">
-              <div class="nui-link-card__comment-body">
-                <span class="nui-link-card__comment-author">{cmt.author || '使用者'}</span>
-                <span class="nui-link-card__comment-text">{cmt.content}</span>
-              </div>
-              {!readOnly && onRemoveComment && (
-                <button
-                  type="button"
-                  class="nui-link-card__comment-remove"
-                  title="刪除評論"
-                  onClick={() => onRemoveComment(index, cmt.id)}
-                >
-                  刪除
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* 卡片底部社群摘要列（提醒 / 表情膠囊 / ☺+ / [頭像] N 則評論 剛才 + 浮動評論 Popover） */}
+      <BlockSocialFooter
+        variant="link"
+        docId={docId}
+        blockId={block.id}
+        blockIndex={index}
+        reactions={reactions}
+        comments={comments}
+        readOnly={readOnly}
+        canSocialInteract={allowSocial}
+        isGuest={isGuest}
+        leadingSlot={reminderPillNode}
+        isCommentPopoverOpen={isCommentPopoverOpen}
+        onOpenCommentPopover={(bid) => onOpenCommentPopover?.(bid)}
+        onCloseCommentPopover={() => onCloseCommentPopover?.()}
+        onToggleReaction={onToggleReaction}
+        onAddComment={onAddComment}
+        onRemoveComment={onRemoveComment}
+        onResolveThread={onResolveComments}
+        onReopenComment={onReopenComment}
+        onDeleteThread={onDeleteCommentThread}
+      />
     </div>
   );
 }

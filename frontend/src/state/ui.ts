@@ -136,8 +136,14 @@ export const openTabs = signal<AppTab[]>([
 ]);
 export const activeTabId = signal<string>('tab-all');
 
-// 編輯器進階面板 (對應圖 4 格式面板與大綱目錄)
-export const showFormatPanel = signal<boolean>(true); // 右側懸浮「格式」抽屜
+// 編輯器進階面板 (對應圖 4 格式面板、大綱目錄與右側評論側邊欄)
+export type EditorRightSidebarMode = 'inspector' | 'comments';
+export const showFormatPanel = signal<boolean>(true); // 右側邊欄是否展開（涵蓋樣式與檢閱器 / 評論）
+export const editorRightSidebarMode = signal<EditorRightSidebarMode>('inspector');
+export const openRightCommentsSidebar = () => {
+  editorRightSidebarMode.value = 'comments';
+  showFormatPanel.value = true;
+};
 export const showOutlineSidebar = signal<boolean>(true); // 左側「大綱目錄」
 export const outlineActiveTab = signal<'outline' | 'todo' | 'files' | 'search'>('outline'); // 大綱側邊欄當前分頁
 export interface DocFindHighlightState {

@@ -7,6 +7,7 @@ import {
   startSidebarResize,
   showAISidebar,
   toastMessage,
+  openRightCommentsSidebar,
 } from '../../state/ui';
 import {
   isSafeMediaUrl,
@@ -1854,83 +1855,32 @@ export function InspectorPanel({
             </div>
 
             {(() => {
-              const allComments = (doc.blocks || []).flatMap((blk, bIdx) =>
-                (blk.meta?.comments || []).map((cmt) => ({
-                  ...cmt,
-                  blockIndex: bIdx,
-                }))
-              );
+              const allComments = (doc.blocks || []).flatMap((blk) => blk.meta?.comments || []);
               if (allComments.length === 0) return null;
               return (
                 <div class="nui-info-comments-section" style={{ marginTop: '14px' }}>
-                  <div
+                  <button
+                    type="button"
+                    data-testid="inspector-open-comments-notif-btn"
+                    onClick={() => openRightCommentsSidebar()}
                     style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      marginBottom: '8px',
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      border: '1px solid rgba(124, 58, 237, 0.24)',
+                      background: 'rgba(124, 58, 237, 0.06)',
                       color: 'var(--text-primary, #18181b)',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
                     }}
                   >
-                    行內評論 ({allComments.length})
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {allComments.map((cmt) => (
-                      <div
-                        key={cmt.id}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: '8px',
-                          border: '1px solid rgba(234, 179, 8, 0.35)',
-                          background: 'rgba(250, 204, 21, 0.08)',
-                          fontSize: '12px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '4px',
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: '11px',
-                            opacity: 0.75,
-                            borderLeft: '2px solid #eab308',
-                            paddingLeft: '6px',
-                            cursor: onJumpToBlock ? 'pointer' : 'default',
-                          }}
-                          onClick={() => onJumpToBlock?.(cmt.blockIndex)}
-                        >
-                          「{cmt.quote}」
-                        </div>
-                        <div style={{ fontWeight: 500 }}>{cmt.content}</div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            fontSize: '11px',
-                            opacity: 0.68,
-                          }}
-                        >
-                          <span>{cmt.author || '使用者'}</span>
-                          {onRemoveComment && (
-                            <button
-                              type="button"
-                              onClick={() => onRemoveComment(cmt.blockIndex, cmt.id)}
-                              style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: '#ef4444',
-                                cursor: 'pointer',
-                                fontSize: '11px',
-                                padding: 0,
-                              }}
-                            >
-                              解決並刪除
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                    <span>評論 ({allComments.length})</span>
+                    <span style={{ fontSize: '11.5px', color: '#7c3aed' }}>開啟右側評論面板 ›</span>
+                  </button>
                 </div>
               );
             })()}

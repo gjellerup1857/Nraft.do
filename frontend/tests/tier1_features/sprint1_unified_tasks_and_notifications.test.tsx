@@ -560,6 +560,11 @@ describe('Sprint 1 前端整合回歸測試：Pre-P0 止血、統一任務引擎
       notifications: sampleNotifs,
       unreadCount: 2,
     });
+    vi.spyOn(ApiService, 'getReminders').mockResolvedValue({
+      reminders: [],
+      activeCount: 0,
+      resolvedCount: 0,
+    });
     const markReadSpy = vi.spyOn(ApiService, 'markNotificationsRead').mockImplementation(
       async (_ws, payload) => ({
         unreadCount: payload.all ? 0 : 1,
@@ -607,8 +612,10 @@ describe('Sprint 1 前端整合回歸測試：Pre-P0 止血、統一任務引擎
     expect(pendingJumpBlockId.value?.blockId).toBe('blk-rem-1');
     expect(container.querySelector('[data-testid="notification-unread-badge"]')?.textContent?.trim()).toBe('1');
 
-    // 4. 再度展開並點「全部標記已讀」 -> 呼叫 { all: true } 並清除未讀紅點
+    // 4. 再度展開並點右上角「⋯」選單內的「全部標記為已讀」 -> 呼叫 { all: true } 並清除未讀紅點
     (container.querySelector('[data-testid="notification-bell-btn"]') as HTMLButtonElement).click();
+    await waitNextTick();
+    (container.querySelector('[data-testid="notifications-more-btn"]') as HTMLButtonElement).click();
     await waitNextTick();
     (container.querySelector('[data-testid="notifications-mark-all-read-btn"]') as HTMLButtonElement).click();
     await waitNextTick(20);
@@ -712,6 +719,7 @@ describe('Sprint 1 前端整合回歸測試：Pre-P0 止血、統一任務引擎
     const getMindmapSpy = vi.spyOn(ApiService, 'getMindmap').mockResolvedValue({ id: 'root', name: 'root', type: 'folder', children: [] });
     vi.spyOn(ApiService, 'getDoc').mockResolvedValue({ document: sampleDoc, backlinks: [], role: 'owner' });
     vi.spyOn(ApiService, 'getNotifications').mockResolvedValue({ notifications: [], unreadCount: 0 });
+    vi.spyOn(ApiService, 'getReminders').mockResolvedValue({ reminders: [], activeCount: 0, resolvedCount: 0 });
     const saveDocSpy = vi.spyOn(ApiService, 'saveDoc').mockImplementation(async (_ws, d) => ({
       ...d,
       updatedAt: Date.now(),

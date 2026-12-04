@@ -98,6 +98,7 @@ import { TabBar } from './components/Layout/TabBar';
 import { TaskReminderBanner } from './components/Layout/NotificationPopover';
 import {
   fetchWorkspaceNotifications,
+  fetchWorkspaceReminders,
   resetNotificationsState,
 } from './state/notifications';
 import { BlockEditor } from './components/Editor/BlockEditor';
@@ -267,6 +268,7 @@ export function App() {
     const pollNotifications = () => {
       if (!token.value || isSharedDocView.value || currentWorkspaceId.value !== wsId) return;
       void fetchWorkspaceNotifications(wsId);
+      void fetchWorkspaceReminders(wsId);
     };
     pollNotifications();
     if (typeof window !== 'undefined') {

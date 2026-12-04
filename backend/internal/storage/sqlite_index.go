@@ -195,6 +195,7 @@ func (idx *WorkspaceIndex) openOrRebuildLocked() error {
 				_ = ensureOptionalSQLiteTables(db)
 				idx.db = db
 				idx.fileInfo, _ = os.Stat(idx.dbPath)
+				_ = idx.hydrateUserRemindersFromDiskIfEmptyLocked()
 				return nil
 			}
 		}
@@ -373,6 +374,22 @@ func ensureOptionalSQLiteTables(db *sql.DB) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_block_rem_due ON block_reminders_idx(reminder_at, reminded_at);`,
 		`CREATE INDEX IF NOT EXISTS idx_block_rem_doc ON block_reminders_idx(doc_id);`,
+		`CREATE TABLE IF NOT EXISTS user_reminders (
+			id          TEXT PRIMARY KEY,
+			title       TEXT NOT NULL,
+			preset      TEXT NOT NULL DEFAULT 'later',
+			reminder_at INTEGER NOT NULL DEFAULT 0,
+			reminded_at INTEGER NOT NULL DEFAULT 0,
+			resolved_at INTEGER NOT NULL DEFAULT 0,
+			doc_id      TEXT NOT NULL DEFAULT '',
+			block_id    TEXT NOT NULL DEFAULT '',
+			doc_title   TEXT NOT NULL DEFAULT '',
+			owner_email TEXT NOT NULL DEFAULT '',
+			created_at  INTEGER NOT NULL DEFAULT 0,
+			updated_at  INTEGER NOT NULL DEFAULT 0
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_user_rem_owner ON user_reminders(owner_email, resolved_at, reminder_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_user_rem_due ON user_reminders(resolved_at, reminder_at, reminded_at);`,
 	}
 	for _, stmt := range optionalStmts {
 		if _, err := db.Exec(stmt); err != nil {
@@ -380,6 +397,76 @@ func ensureOptionalSQLiteTables(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+func (idx *WorkspaceIndex) remindersFilePath() string {
+	return filepath.Join(filepath.Dir(idx.dbPath), "reminders.json")
+}
+
+func (idx *WorkspaceIndex) hydrateUserRemindersFromDiskIfEmptyLocked() error {
+	if idx.db == nil {
+		return nil
+	}
+	var count int
+	if err := idx.db.QueryRow(`SELECT COUNT(*) FROM user_reminders;`).Scan(&count); err != nil || count > 0 {
+		return err
+	}
+	var diskReminders []model.ReminderItem
+	if err := ReadJSON(idx.remindersFilePath(), &diskReminders); err != nil || len(diskReminders) == 0 {
+		return nil
+	}
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, r := range diskReminders {
+		if strings.TrimSpace(r.ID) == "" || strings.TrimSpace(r.Title) == "" {
+			continue
+		}
+		if _, err := tx.Exec(
+			`INSERT OR REPLACE INTO user_reminders(
+				id, title, preset, reminder_at, reminded_at, resolved_at, doc_id, block_id, doc_title, owner_email, created_at, updated_at
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+			r.ID, r.Title, r.Preset, r.ReminderAt, r.RemindedAt, r.ResolvedAt,
+			r.DocID, r.BlockID, r.DocTitle, strings.ToLower(strings.TrimSpace(r.OwnerEmail)), r.CreatedAt, r.UpdatedAt,
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (idx *WorkspaceIndex) persistUserRemindersLocked() error {
+	if idx.db == nil {
+		return nil
+	}
+	rows, err := idx.db.Query(
+		`SELECT id, title, preset, reminder_at, reminded_at, resolved_at, doc_id, block_id, doc_title, owner_email, created_at, updated_at
+		 FROM user_reminders
+		 ORDER BY created_at DESC, id ASC;`,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	list := make([]model.ReminderItem, 0)
+	for rows.Next() {
+		var r model.ReminderItem
+		if scanErr := rows.Scan(
+			&r.ID, &r.Title, &r.Preset, &r.ReminderAt, &r.RemindedAt, &r.ResolvedAt,
+			&r.DocID, &r.BlockID, &r.DocTitle, &r.OwnerEmail, &r.CreatedAt, &r.UpdatedAt,
+		); scanErr != nil {
+			return scanErr
+		}
+		r.Source = "custom"
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return WriteJSONAtomic(idx.remindersFilePath(), list)
 }
 
 func (idx *WorkspaceIndex) rebuildFromDiskLocked() error {
@@ -447,8 +534,12 @@ func (idx *WorkspaceIndex) rebuildFromDiskLocked() error {
 		}
 	}
 
-	err = tx.Commit()
-	return err
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	_, _ = idx.db.Exec(`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('comments_backfilled_v1', '1');`)
+	_ = idx.hydrateUserRemindersFromDiskIfEmptyLocked()
+	return nil
 }
 
 // RebuildFromDisk 強制依磁碟 docs/*.json 與 meta.json 重建索引（供維護或測試呼叫）
@@ -682,6 +773,206 @@ type existingReminderState struct {
 	remindedAt int64
 }
 
+// CommentNotificationID 回傳文件區塊評論對應的確定性通知 ID
+func CommentNotificationID(docID, blockID, commentID string) string {
+	return fmt.Sprintf("cmtnotif::%s::%s::%s", docID, blockID, commentID)
+}
+
+func syncDocCommentsToNotificationsTx(tx *sql.Tx, doc model.Document, docTitle, blockOwner string) error {
+	prefix := fmt.Sprintf("cmtnotif::%s::%%", doc.ID)
+	if doc.DeletedAt > 0 {
+		_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE id LIKE ?);`, prefix)
+		_, _ = tx.Exec(`DELETE FROM notifications WHERE id LIKE ?;`, prefix)
+		return nil
+	}
+
+	activeIDs := make(map[string]bool)
+	docUpdatedAt := NormalizeTimestampMs(doc.UpdatedAt, 0)
+
+	for _, blk := range doc.Blocks {
+		if strings.TrimSpace(blk.ID) == "" || blk.Meta == nil {
+			continue
+		}
+		rawComments, ok := blk.Meta["comments"]
+		if !ok || rawComments == nil {
+			continue
+		}
+		arr, ok := rawComments.([]interface{})
+		if !ok {
+			continue
+		}
+		for _, entry := range arr {
+			m, ok := entry.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			cmtID := extractMetaString(m, "id")
+			content := extractMetaString(m, "content")
+			if cmtID == "" || content == "" {
+				continue
+			}
+			quote := extractMetaString(m, "quote")
+			author := extractMetaString(m, "author")
+			if author == "" {
+				author = "使用者"
+			}
+			createdAt := extractMetaInt64(m, "createdAt")
+			if createdAt <= 0 {
+				createdAt = docUpdatedAt
+			}
+			if createdAt <= 0 {
+				createdAt = 1
+			}
+			resolvedAt := extractMetaInt64(m, "resolvedAt")
+
+			notifID := CommentNotificationID(doc.ID, blk.ID, cmtID)
+			activeIDs[notifID] = true
+
+			payloadObj := map[string]interface{}{
+				"commentId":  cmtID,
+				"author":     author,
+				"content":    content,
+				"quote":      quote,
+				"docTitle":   docTitle,
+				"blockType":  blk.Type,
+				"resolvedAt": resolvedAt,
+				"title":      fmt.Sprintf("%s 發表了評論", author),
+				"message":    content,
+			}
+			payloadBytes, _ := json.Marshal(payloadObj)
+
+			var existingID string
+			scanErr := tx.QueryRow(`SELECT id FROM notifications WHERE id = ?;`, notifID).Scan(&existingID)
+			if scanErr == sql.ErrNoRows {
+				initialReadAt := int64(0)
+				if resolvedAt > 0 {
+					initialReadAt = resolvedAt
+				}
+				if _, err := tx.Exec(
+					`INSERT INTO notifications(id, user_email, kind, doc_id, block_id, actor, payload, read_at, created_at)
+					 VALUES(?, ?, 'comment', ?, ?, ?, ?, ?, ?);`,
+					notifID, blockOwner, doc.ID, blk.ID, author, string(payloadBytes), initialReadAt, createdAt,
+				); err != nil {
+					return err
+				}
+			} else if scanErr == nil {
+				// 僅刷新文案與引文（若評論標記已解決則順手標為已讀，絕不覆蓋未解決評論之既讀狀態）
+				if resolvedAt > 0 {
+					if _, err := tx.Exec(
+						`UPDATE notifications SET actor = ?, payload = ?, read_at = CASE WHEN read_at = 0 THEN ? ELSE read_at END WHERE id = ?;`,
+						author, string(payloadBytes), resolvedAt, notifID,
+					); err != nil {
+						return err
+					}
+				} else {
+					if _, err := tx.Exec(
+						`UPDATE notifications SET actor = ?, payload = ? WHERE id = ?;`,
+						author, string(payloadBytes), notifID,
+					); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+
+	// 清除該文件內已被刪除的舊評論通知
+	existingRows, qErr := tx.Query(`SELECT id FROM notifications WHERE id LIKE ?;`, prefix)
+	if qErr == nil {
+		var staleIDs []string
+		for existingRows.Next() {
+			var eid string
+			if scanErr := existingRows.Scan(&eid); scanErr == nil && !activeIDs[eid] {
+				staleIDs = append(staleIDs, eid)
+			}
+		}
+		_ = existingRows.Close()
+		for _, sid := range staleIDs {
+			_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id = ?;`, sid)
+			_, _ = tx.Exec(`DELETE FROM notifications WHERE id = ?;`, sid)
+		}
+	}
+	return nil
+}
+
+// EnsureCommentsBackfilled 一次性將磁碟上既有文件的歷史評論同步進 notifications 表（冪等、不重複掃描）
+func (idx *WorkspaceIndex) EnsureCommentsBackfilled() error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return err
+		}
+	}
+	var marker string
+	if err := idx.db.QueryRow(`SELECT value FROM schema_meta WHERE key = 'comments_backfilled_v1';`).Scan(&marker); err == nil && marker == "1" {
+		return nil
+	}
+
+	wsDir := filepath.Dir(idx.dbPath)
+	var meta model.WorkspaceMeta
+	_ = ReadJSON(filepath.Join(wsDir, "meta.json"), &meta)
+	wsOwner := strings.ToLower(strings.TrimSpace(meta.OwnerEmail))
+
+	docsDir := filepath.Join(wsDir, "docs")
+	entries, err := os.ReadDir(docsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			_, _ = idx.db.Exec(`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('comments_backfilled_v1', '1');`)
+			return nil
+		}
+		return err
+	}
+
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		docID := strings.TrimSuffix(e.Name(), ".json")
+		var doc model.Document
+		if readErr := ReadJSON(filepath.Join(docsDir, e.Name()), &doc); readErr != nil {
+			continue
+		}
+		if doc.ID == "" {
+			doc.ID = docID
+		}
+		if doc.DeletedAt > 0 {
+			continue
+		}
+		if meta.DocMeta != nil {
+			if summary, ok := meta.DocMeta[doc.ID]; ok && summary.DeletedAt > 0 {
+				continue
+			}
+		}
+		docTitle := strings.TrimSpace(doc.Title)
+		if docTitle == "" {
+			docTitle = "無標題頁面"
+		}
+		blockOwner := strings.ToLower(strings.TrimSpace(doc.OwnerEmail))
+		if blockOwner == "" {
+			blockOwner = wsOwner
+		}
+		if err = syncDocCommentsToNotificationsTx(tx, doc, docTitle, blockOwner); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('comments_backfilled_v1', '1');`); err != nil {
+		return err
+	}
+	err = tx.Commit()
+	return err
+}
+
 func upsertDocTx(tx *sql.Tx, doc model.Document, fallbackOwnerEmail string) error {
 	if strings.TrimSpace(doc.ID) == "" {
 		return nil
@@ -740,12 +1031,6 @@ func upsertDocTx(tx *sql.Tx, doc model.Document, fallbackOwnerEmail string) erro
 		return err
 	}
 
-	// 軟刪除文件不進活躍任務/每日筆記/日期提及索引
-	if doc.DeletedAt > 0 {
-		return nil
-	}
-
-	// 3.5 寫入非 todo 區塊（連結卡片、子頁卡片等）的到期提醒索引
 	docTitle := strings.TrimSpace(doc.Title)
 	if docTitle == "" {
 		docTitle = "無標題頁面"
@@ -754,6 +1039,18 @@ func upsertDocTx(tx *sql.Tx, doc model.Document, fallbackOwnerEmail string) erro
 	if blockOwner == "" {
 		blockOwner = strings.ToLower(strings.TrimSpace(fallbackOwnerEmail))
 	}
+
+	// 同步文件區塊／連結卡片評論至站內通知活動紀錄（軟刪除文件則清理該文件評論通知）
+	if err := syncDocCommentsToNotificationsTx(tx, doc, docTitle, blockOwner); err != nil {
+		return err
+	}
+
+	// 軟刪除文件不進活躍任務/每日筆記/日期提及索引
+	if doc.DeletedAt > 0 {
+		return nil
+	}
+
+	// 3.5 寫入非 todo 區塊（連結卡片、子頁卡片等）的到期提醒索引
 	docUpdatedAt := NormalizeTimestampMs(doc.UpdatedAt, 0)
 	for _, blk := range doc.Blocks {
 		if blk.Type == "todo" || strings.TrimSpace(blk.ID) == "" || blk.Meta == nil {
@@ -908,6 +1205,9 @@ func (idx *WorkspaceIndex) DeleteDocsBatch(docIDs []string) error {
 			_ = tx.Rollback()
 			return err
 		}
+		cmtPrefix := fmt.Sprintf("cmtnotif::%s::%%", id)
+		_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE id LIKE ?);`, cmtPrefix)
+		_, _ = tx.Exec(`DELETE FROM notifications WHERE id LIKE ?;`, cmtPrefix)
 	}
 	return tx.Commit()
 }
@@ -1137,7 +1437,32 @@ func (idx *WorkspaceIndex) ProcessDueReminders(nowMs int64, fallbackOwnerEmail s
 		_ = bRows.Close()
 	}
 
-	if len(dueList) == 0 && len(dueBlockList) == 0 {
+	type dueUserReminderRow struct {
+		id         string
+		title      string
+		docID      string
+		blockID    string
+		docTitle   string
+		ownerEmail string
+	}
+	var dueUserList []dueUserReminderRow
+	if uRows, uErr := tx.Query(
+		`SELECT id, title, doc_id, block_id, doc_title, owner_email
+		 FROM user_reminders
+		 WHERE resolved_at = 0 AND reminder_at > 0 AND reminder_at <= ? AND reminded_at = 0
+		 ORDER BY reminder_at ASC, id ASC;`,
+		nowMs,
+	); uErr == nil {
+		for uRows.Next() {
+			var u dueUserReminderRow
+			if scanErr := uRows.Scan(&u.id, &u.title, &u.docID, &u.blockID, &u.docTitle, &u.ownerEmail); scanErr == nil {
+				dueUserList = append(dueUserList, u)
+			}
+		}
+		_ = uRows.Close()
+	}
+
+	if len(dueList) == 0 && len(dueBlockList) == 0 && len(dueUserList) == 0 {
 		_ = tx.Rollback()
 		return 0, nil
 	}
@@ -1212,8 +1537,41 @@ func (idx *WorkspaceIndex) ProcessDueReminders(nowMs int64, fallbackOwnerEmail s
 		created++
 	}
 
+	for _, u := range dueUserList {
+		targetEmail := strings.ToLower(strings.TrimSpace(u.ownerEmail))
+		if targetEmail == "" {
+			targetEmail = fallbackOwner
+		}
+		payloadObj := map[string]interface{}{
+			"title":      u.title,
+			"content":    u.docTitle,
+			"reminderId": u.id,
+			"message":    fmt.Sprintf("提醒事項：%s", u.title),
+		}
+		payloadBytes, _ := json.Marshal(payloadObj)
+		notifID := "notif-" + uuid.New().String()[:12]
+
+		if _, err = tx.Exec(
+			`INSERT INTO notifications(id, user_email, kind, doc_id, block_id, actor, payload, read_at, created_at)
+			 VALUES(?, ?, 'task_reminder', ?, ?, 'system', ?, 0, ?);`,
+			notifID, targetEmail, u.docID, u.blockID, string(payloadBytes), nowMs,
+		); err != nil {
+			return 0, err
+		}
+		if _, err = tx.Exec(
+			`UPDATE user_reminders SET reminded_at = ?, updated_at = ? WHERE id = ?;`,
+			nowMs, nowMs, u.id,
+		); err != nil {
+			return 0, err
+		}
+		created++
+	}
+
 	if err = tx.Commit(); err != nil {
 		return 0, err
+	}
+	if len(dueUserList) > 0 {
+		_ = idx.persistUserRemindersLocked()
 	}
 	return created, nil
 }
@@ -1270,8 +1628,11 @@ func isNotificationVisibleToUser(notifUserEmail, kind, docID, reqUserEmail strin
 	if nEmail == "" && isWorkspaceMember {
 		return true
 	}
-	// 團隊工作區內，成員對自己有權存取的文件之任務到期提醒可見；評論提及與私密通知嚴格限收件人本人
+	// 團隊工作區內，成員對自己有權存取的文件之任務到期提醒可見；文件評論對具該文件存取權者可見；私密評論提及仍嚴格限收件人本人
 	if kind == "task_reminder" && isWorkspaceMember && docID != "" && allowedDocIDs != nil && allowedDocIDs[docID] {
+		return true
+	}
+	if kind == "comment" && docID != "" && allowedDocIDs != nil && allowedDocIDs[docID] {
 		return true
 	}
 	return false
@@ -1470,4 +1831,308 @@ func (idx *WorkspaceIndex) MarkNotificationsRead(
 		return 0, err
 	}
 	return remainingUnread, nil
+}
+
+// GetNotificationByID 查詢單筆通知詳情（供刪除與權限檢查使用）
+func (idx *WorkspaceIndex) GetNotificationByID(notificationID string) (*model.NotificationItem, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return nil, err
+		}
+	}
+	var item model.NotificationItem
+	var payloadRaw string
+	err := idx.db.QueryRow(
+		`SELECT id, user_email, kind, doc_id, block_id, actor, payload, read_at, created_at
+		 FROM notifications WHERE id = ?;`,
+		strings.TrimSpace(notificationID),
+	).Scan(
+		&item.ID, &item.UserEmail, &item.Kind, &item.DocID, &item.BlockID,
+		&item.Actor, &payloadRaw, &item.ReadAt, &item.CreatedAt,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	payloadMap := make(map[string]interface{})
+	if strings.TrimSpace(payloadRaw) != "" {
+		_ = json.Unmarshal([]byte(payloadRaw), &payloadMap)
+	}
+	item.Payload = payloadMap
+	return &item, nil
+}
+
+// DeleteNotificationByID 刪除指定通知與其個人已讀紀錄
+func (idx *WorkspaceIndex) DeleteNotificationByID(notificationID string) error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return err
+		}
+	}
+	nid := strings.TrimSpace(notificationID)
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM notification_reads WHERE notification_id = ?;`, nid); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM notifications WHERE id = ?;`, nid); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// ListWorkspaceReminders 彙整使用者在工作區內可見的所有提醒事項（獨立自訂提醒 + 任務提醒 + 區塊提醒）
+func (idx *WorkspaceIndex) ListWorkspaceReminders(
+	reqUserEmail string,
+	allowedDocIDs map[string]bool,
+	isWorkspaceMember bool,
+) ([]model.ReminderItem, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return nil, err
+		}
+	}
+
+	reqEmail := strings.ToLower(strings.TrimSpace(reqUserEmail))
+	result := make([]model.ReminderItem, 0)
+
+	// 1. 獨立建立的自訂提醒（user_reminders）
+	uRows, err := idx.db.Query(
+		`SELECT id, title, preset, reminder_at, reminded_at, resolved_at, doc_id, block_id, doc_title, owner_email, created_at, updated_at
+		 FROM user_reminders
+		 ORDER BY resolved_at ASC, reminder_at ASC, created_at DESC;`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for uRows.Next() {
+		var r model.ReminderItem
+		if scanErr := uRows.Scan(
+			&r.ID, &r.Title, &r.Preset, &r.ReminderAt, &r.RemindedAt, &r.ResolvedAt,
+			&r.DocID, &r.BlockID, &r.DocTitle, &r.OwnerEmail, &r.CreatedAt, &r.UpdatedAt,
+		); scanErr != nil {
+			_ = uRows.Close()
+			return nil, scanErr
+		}
+		r.Source = "custom"
+		owner := strings.ToLower(strings.TrimSpace(r.OwnerEmail))
+		if reqEmail != "" && owner != "" && owner != reqEmail {
+			continue
+		}
+		if r.DocID != "" && allowedDocIDs != nil && !allowedDocIDs[r.DocID] {
+			continue
+		}
+		result = append(result, r)
+	}
+	if closeErr := uRows.Close(); closeErr != nil {
+		return nil, closeErr
+	}
+
+	// 2. 文件內嵌任務／獨立任務中設有 reminder_at 的提醒（tasks_idx）
+	if isWorkspaceMember || len(allowedDocIDs) > 0 {
+		tRows, tErr := idx.db.Query(
+			`SELECT task_key, doc_id, block_id, doc_title, content, status, reminder_at, reminded_at, owner_email, updated_at
+			 FROM tasks_idx
+			 WHERE reminder_at > 0
+			 ORDER BY reminder_at ASC, task_key ASC;`,
+		)
+		if tErr == nil {
+			for tRows.Next() {
+				var taskKey, docID, blockID, docTitle, content, status, ownerEmail string
+				var reminderAt, remindedAt, updatedAt int64
+				if scanErr := tRows.Scan(
+					&taskKey, &docID, &blockID, &docTitle, &content, &status,
+					&reminderAt, &remindedAt, &ownerEmail, &updatedAt,
+				); scanErr != nil {
+					continue
+				}
+				if allowedDocIDs != nil && !allowedDocIDs[docID] {
+					continue
+				}
+				title := strings.TrimSpace(content)
+				if title == "" {
+					title = strings.TrimSpace(docTitle)
+				}
+				var resolvedAt int64
+				if status == "done" || status == "canceled" {
+					if updatedAt > 0 {
+						resolvedAt = updatedAt
+					} else {
+						resolvedAt = 1
+					}
+				}
+				result = append(result, model.ReminderItem{
+					ID:         "taskrem::" + taskKey,
+					Source:     "task",
+					Title:      title,
+					ReminderAt: reminderAt,
+					RemindedAt: remindedAt,
+					ResolvedAt: resolvedAt,
+					DocID:      docID,
+					BlockID:    blockID,
+					DocTitle:   docTitle,
+					OwnerEmail: ownerEmail,
+					CreatedAt:  updatedAt,
+					UpdatedAt:  updatedAt,
+				})
+			}
+			_ = tRows.Close()
+		}
+
+		// 3. 連結卡片／非 todo 區塊設定的提醒（block_reminders_idx）
+		bRows, bErr := idx.db.Query(
+			`SELECT reminder_key, doc_id, block_id, doc_title, label, reminder_at, reminded_at, owner_email, updated_at
+			 FROM block_reminders_idx
+			 WHERE reminder_at > 0
+			 ORDER BY reminder_at ASC, reminder_key ASC;`,
+		)
+		if bErr == nil {
+			for bRows.Next() {
+				var rk, docID, blockID, docTitle, label, ownerEmail string
+				var reminderAt, remindedAt, updatedAt int64
+				if scanErr := bRows.Scan(
+					&rk, &docID, &blockID, &docTitle, &label,
+					&reminderAt, &remindedAt, &ownerEmail, &updatedAt,
+				); scanErr != nil {
+					continue
+				}
+				if allowedDocIDs != nil && !allowedDocIDs[docID] {
+					continue
+				}
+				title := strings.TrimSpace(label)
+				if title == "" {
+					title = strings.TrimSpace(docTitle)
+				}
+				result = append(result, model.ReminderItem{
+					ID:         "blkrem::" + rk,
+					Source:     "block",
+					Title:      title,
+					ReminderAt: reminderAt,
+					RemindedAt: remindedAt,
+					ResolvedAt: 0,
+					DocID:      docID,
+					BlockID:    blockID,
+					DocTitle:   docTitle,
+					OwnerEmail: ownerEmail,
+					CreatedAt:  updatedAt,
+					UpdatedAt:  updatedAt,
+				})
+			}
+			_ = bRows.Close()
+		}
+	}
+
+	sort.SliceStable(result, func(i, j int) bool {
+		iRes := result[i].ResolvedAt > 0
+		jRes := result[j].ResolvedAt > 0
+		if iRes != jRes {
+			return !iRes
+		}
+		if !iRes {
+			if result[i].ReminderAt != result[j].ReminderAt {
+				if result[i].ReminderAt == 0 {
+					return false
+				}
+				if result[j].ReminderAt == 0 {
+					return true
+				}
+				return result[i].ReminderAt < result[j].ReminderAt
+			}
+		} else {
+			if result[i].ResolvedAt != result[j].ResolvedAt {
+				return result[i].ResolvedAt > result[j].ResolvedAt
+			}
+		}
+		return result[i].CreatedAt > result[j].CreatedAt
+	})
+
+	return result, nil
+}
+
+// GetUserReminder 查詢單筆獨立自訂提醒
+func (idx *WorkspaceIndex) GetUserReminder(id string) (*model.ReminderItem, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return nil, err
+		}
+	}
+	var r model.ReminderItem
+	err := idx.db.QueryRow(
+		`SELECT id, title, preset, reminder_at, reminded_at, resolved_at, doc_id, block_id, doc_title, owner_email, created_at, updated_at
+		 FROM user_reminders WHERE id = ?;`,
+		strings.TrimSpace(id),
+	).Scan(
+		&r.ID, &r.Title, &r.Preset, &r.ReminderAt, &r.RemindedAt, &r.ResolvedAt,
+		&r.DocID, &r.BlockID, &r.DocTitle, &r.OwnerEmail, &r.CreatedAt, &r.UpdatedAt,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	r.Source = "custom"
+	return &r, nil
+}
+
+// UpsertUserReminder 新增或更新獨立自訂提醒，並同步持久化至 reminders.json
+func (idx *WorkspaceIndex) UpsertUserReminder(r model.ReminderItem) (model.ReminderItem, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return r, err
+		}
+	}
+	if strings.TrimSpace(r.ID) == "" {
+		r.ID = "rem-" + uuid.New().String()[:12]
+	}
+	r.Source = "custom"
+	r.OwnerEmail = strings.ToLower(strings.TrimSpace(r.OwnerEmail))
+	if r.Preset == "" {
+		r.Preset = "later"
+	}
+
+	if _, err := idx.db.Exec(
+		`INSERT OR REPLACE INTO user_reminders(
+			id, title, preset, reminder_at, reminded_at, resolved_at, doc_id, block_id, doc_title, owner_email, created_at, updated_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+		r.ID, r.Title, r.Preset, r.ReminderAt, r.RemindedAt, r.ResolvedAt,
+		r.DocID, r.BlockID, r.DocTitle, r.OwnerEmail, r.CreatedAt, r.UpdatedAt,
+	); err != nil {
+		return r, err
+	}
+	if err := idx.persistUserRemindersLocked(); err != nil {
+		return r, err
+	}
+	return r, nil
+}
+
+// DeleteUserReminder 永久移除指定獨立自訂提醒並同步寫入 reminders.json
+func (idx *WorkspaceIndex) DeleteUserReminder(id string) error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.db == nil {
+		if err := idx.openOrRebuildLocked(); err != nil {
+			return err
+		}
+	}
+	if _, err := idx.db.Exec(`DELETE FROM user_reminders WHERE id = ?;`, strings.TrimSpace(id)); err != nil {
+		return err
+	}
+	return idx.persistUserRemindersLocked()
 }

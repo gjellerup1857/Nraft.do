@@ -33,6 +33,11 @@ import {
 } from '../../utils/inlineMarkdown';
 import { BlockItem } from './BlockItem';
 import {
+  getOrCreateGuestDisplayName,
+  hasLocalViewerReacted,
+  setLocalViewerReacted,
+} from './BlockSocialFooter';
+import {
   normalizeBlockRows,
   findBlockRowRange,
   getEditorRenderUnits,
@@ -48,6 +53,7 @@ const normalizeAndSyncBlocks = (list: Block[]): Block[] =>
 import { TagMentionPopover } from './TagMention';
 import { OutlineSidebar } from './OutlineSidebar';
 import { InspectorPanel, InspectorTab } from './InspectorPanel';
+import { CommentsSidebar } from './CommentsSidebar';
 import { ShareExportModal } from './ShareExportModal';
 import { SlashMenu, SlashMenuItem } from './SlashMenu';
 import { BubbleToolbar, BubblePopoverType } from './BubbleToolbar';
@@ -71,7 +77,18 @@ import {
 } from '../../utils/linkCardHelper';
 import { currentUser, token, clearAuthSession } from '../../state/auth';
 import {
+  openNotificationCenter,
+  pushLocalCommentNotification,
+  syncLocalCommentRemoved,
+  syncLocalBlockCommentsRemoved,
+  syncLocalBlockCommentsResolved,
+  syncLocalCommentReopened,
+  commentSyncEvent,
+} from '../../state/notifications';
+import {
   showFormatPanel,
+  editorRightSidebarMode,
+  openRightCommentsSidebar,
   showOutlineSidebar,
   showAISidebar,
   showHistoryPanel,
@@ -106,6 +123,7 @@ import {
   dedupeBreadcrumbs,
   markBreadcrumbNavTarget,
   sharedDocsCache,
+  upsertSharedDoc,
   workspaceMeta,
   normalizeFolderId,
   bumpDocContentMutationSeq,
@@ -384,6 +402,8 @@ export function BlockEditor({
       : (canEdit !== undefined
           ? !canEdit
           : false));
+  const canSocialInteract = !previewSnapshot.value;
+  const isGuestViewer = !token.value;
 
   const [docTitle, setDocTitle] = useState(document.title && document.title !== '未命名筆記' ? document.title : '未命名頁面');
   const [activeRightPanel, setActiveRightPanel] = useState<'inspector' | 'share' | null>(null);
@@ -423,6 +443,7 @@ export function BlockEditor({
   // 頁面與卡片 9 大功能選單與樣式設定彈窗狀態 (TRANSFER_REQUESTS #3)
   const [blockContextMenu, setBlockContextMenu] = useState<{ x: number; y: number; block: Block; index: number } | null>(null);
   const [linkBlockMenu, setLinkBlockMenu] = useState<{ x: number; y: number; blockId: string; index: number } | null>(null);
+  const [openCommentBlockId, setOpenCommentBlockId] = useState<string | null>(null);
   const [linkRenameTarget, setLinkRenameTarget] = useState<{
     blockId: string;
     index: number;
@@ -2330,6 +2351,8 @@ export function BlockEditor({
   const openImageFormatInspector = () => {
     setInspectorTab('format');
     if (!isReadOnly && !isMobile.value) {
+      editorRightSidebarMode.value = 'inspector';
+      showFormatPanel.value = true;
       setActiveRightPanel('inspector');
     }
   };
@@ -3253,10 +3276,18 @@ export function BlockEditor({
       toastMessage.value = { text: `已轉換為${newType === 'card' ? '卡片' : '頁面'}` };
     };
 
-    const handleAddBlockComment = (_index: number) => {
-      setActiveRightPanel('inspector');
-      setInspectorTab('info');
-      toastMessage.value = { text: '已開啟評論面板' };
+    const handleAddBlockComment = (index: number) => {
+      const targetBlock = blocksRef.current[index];
+      if (!targetBlock) {
+        openNotificationCenter({
+          tab: 'activity',
+          focusDocId: document.id,
+        });
+        return;
+      }
+      setBlockContextMenu(null);
+      setLinkBlockMenu(null);
+      setOpenCommentBlockId(targetBlock.id);
     };
 
     const handleAddInlineComment = (payload: { id: string; text: string; comment: string }) => {
@@ -3265,6 +3296,11 @@ export function BlockEditor({
         Math.max(0, activeSelectionBlockIdxRef.current),
         Math.max(0, blocksRef.current.length - 1)
       );
+      let createdCommentInfo: {
+        blockId: string;
+        blockType: string;
+        comment: { id: string; quote: string; content: string; author: string; createdAt: number };
+      } | null = null;
       setBlocks((prev) => {
         const target = prev[targetIdx];
         if (!target) return prev;
@@ -3273,15 +3309,17 @@ export function BlockEditor({
         ) as HTMLElement | null;
         const editable = rowEl?.querySelector('[contenteditable="true"]') as HTMLElement | null;
         const latestContent = editable ? serializeDomToMarkdown(editable) : target.content;
+        const newComment = {
+          id: payload.id,
+          quote: payload.text,
+          content: payload.comment,
+          author: currentUser.value?.displayName || currentUser.value?.email || '使用者',
+          createdAt: Date.now(),
+        };
+        createdCommentInfo = { blockId: target.id, blockType: target.type, comment: newComment };
         const nextComments = [
           ...(target.meta?.comments || []),
-          {
-            id: payload.id,
-            quote: payload.text,
-            content: payload.comment,
-            author: currentUser.value?.displayName || currentUser.value?.email || '使用者',
-            createdAt: Date.now(),
-          },
+          newComment,
         ];
         const next = [...prev];
         next[targetIdx] = {
@@ -3292,18 +3330,38 @@ export function BlockEditor({
             comments: nextComments,
           },
         };
-        triggerAutoSave(docTitleRef.current, next);
+        triggerAutoSave(docTitleRef.current, next, undefined, undefined, {
+          immediateCurrentDocSync: true,
+          immediateSave: true,
+        });
         return next;
       });
+      if (createdCommentInfo) {
+        const info = createdCommentInfo as {
+          blockId: string;
+          blockType: string;
+          comment: { id: string; quote: string; content: string; author: string; createdAt: number };
+        };
+        pushLocalCommentNotification({
+          docId: document.id,
+          docTitle: docTitleRef.current || document.title || '無標題頁面',
+          blockId: info.blockId,
+          blockType: info.blockType,
+          userEmail: currentUser.value?.email,
+          comment: info.comment,
+        });
+      }
       setBubbleInitialPopover(null);
-      toastMessage.value = { text: '已新增行內評論並保存' };
+      toastMessage.value = { text: '已新增評論並同步至通知中心' };
     };
 
     const handleRemoveInlineComment = (blockIdx: number, commentId: string) => {
       pushUndoState();
+      let removedBlockId = '';
       setBlocks((prev) => {
         const target = prev[blockIdx];
         if (!target) return prev;
+        removedBlockId = target.id;
         const filteredComments = (target.meta?.comments || []).filter((c) => c.id !== commentId);
         const escapedId = commentId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const cleanedContent = (target.content || '').replace(
@@ -3319,28 +3377,20 @@ export function BlockEditor({
             comments: filteredComments,
           },
         };
-        triggerAutoSave(docTitleRef.current, next);
+        triggerAutoSave(docTitleRef.current, next, undefined, undefined, {
+          immediateCurrentDocSync: true,
+          immediateSave: true,
+        });
         return next;
       });
-      toastMessage.value = { text: '已移除該條行內評論' };
+      if (removedBlockId) {
+        syncLocalCommentRemoved(document.id, removedBlockId, commentId);
+      }
+      toastMessage.value = { text: '已移除該條評論' };
     };
 
     const handleAddBlockReaction = (index: number, reaction: string) => {
-      const target = blocks[index];
-      if (!target) return;
-      pushUndoState();
-      const currentReactions = target.meta?.reactions || [];
-      const updated = [...blocks];
-      updated[index] = {
-        ...target,
-        meta: {
-          ...target.meta,
-          reactions: [...currentReactions, reaction],
-        },
-      };
-      setBlocks(updated);
-      triggerAutoSave(docTitle, updated);
-      toastMessage.value = { text: `已新增表情回應 ${reaction}` };
+      handleToggleLinkReaction(index, reaction);
     };
 
     const handleSetBlockReminder = (index: number, reminder: string) => {
@@ -3573,10 +3623,85 @@ export function BlockEditor({
       handleSetLinkReminder(index, 'clear');
     };
 
+    const syncSocialBlockMetaToDocCache = (nextBlocks: Block[]) => {
+      const updatedDoc: Document = {
+        ...document,
+        title: docTitleRef.current || document.title,
+        blocks: nextBlocks,
+        updatedAt: Date.now(),
+      };
+      if (currentDoc.value?.id === document.id) {
+        currentDoc.value = updatedDoc;
+      }
+      upsertSharedDoc(updatedDoc);
+    };
+
     const handleToggleLinkReaction = (index: number, emoji: string) => {
       const latest = blocksRef.current;
       const target = latest[index];
       if (!target) return;
+
+      // 唯讀／未登入訪客模式：走專屬細粒度公開表情端點（不觸碰文件正文，絕不觸發 PUT /docs）
+      if (isReadOnly) {
+        if (!canSocialInteract) return;
+        const targetBlockId = target.id;
+        const targetDocId = document.id;
+        const prevReactions = Array.isArray(target.meta?.reactions) ? [...target.meta!.reactions!] : [];
+        const alreadyReacted = hasLocalViewerReacted(targetDocId, targetBlockId, emoji);
+        const action: 'add' | 'remove' = alreadyReacted ? 'remove' : 'add';
+
+        const optimisticReactions = [...prevReactions];
+        if (action === 'add') {
+          optimisticReactions.push(emoji);
+        } else {
+          for (let i = optimisticReactions.length - 1; i >= 0; i--) {
+            if (optimisticReactions[i] === emoji) {
+              optimisticReactions.splice(i, 1);
+              break;
+            }
+          }
+        }
+        const optimisticBlocks = latest.map((b) =>
+          b.id === targetBlockId
+            ? { ...b, meta: { ...(b.meta || {}), reactions: optimisticReactions } }
+            : b
+        );
+        blocksRef.current = optimisticBlocks;
+        setBlocks(optimisticBlocks);
+
+        void ApiService.togglePublicBlockReaction(targetDocId, targetBlockId, { emoji, action })
+          .then((res) => {
+            if (activeDocIdRef.current !== targetDocId) return;
+            const authoritativeReactions = Array.isArray(res?.reactions)
+              ? res.reactions
+              : optimisticReactions;
+            setLocalViewerReacted(targetDocId, targetBlockId, emoji, Boolean(res?.added));
+            const syncedBlocks = blocksRef.current.map((b) =>
+              b.id === targetBlockId
+                ? { ...b, meta: { ...(b.meta || {}), reactions: authoritativeReactions } }
+                : b
+            );
+            blocksRef.current = syncedBlocks;
+            setBlocks(syncedBlocks);
+            syncSocialBlockMetaToDocCache(syncedBlocks);
+            toastMessage.value = {
+              text: res?.added ? `已新增表情回應 ${emoji}` : `已收回表情回應 ${emoji}`,
+            };
+          })
+          .catch((err: any) => {
+            if (activeDocIdRef.current !== targetDocId) return;
+            const rolledBack = blocksRef.current.map((b) =>
+              b.id === targetBlockId
+                ? { ...b, meta: { ...(b.meta || {}), reactions: prevReactions } }
+                : b
+            );
+            blocksRef.current = rolledBack;
+            setBlocks(rolledBack);
+            toastMessage.value = { text: err?.message || '更新表情回應失敗，請稍後再試' };
+          });
+        return;
+      }
+
       pushUndoState();
       const currentReactions = Array.isArray(target.meta?.reactions) ? [...target.meta!.reactions!] : [];
       const existingIdx = currentReactions.indexOf(emoji);
@@ -3610,17 +3735,82 @@ export function BlockEditor({
       const latest = blocksRef.current;
       const target = latest[index];
       if (!target) return;
+      const plainContent = (target.content || '')
+        .replace(/@\{cmt:[^|]+\|([^}]+)\}/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const quoteLabel = (
+        target.meta?.linkTitle ||
+        target.meta?.cardTitle ||
+        plainContent ||
+        target.meta?.url ||
+        docTitleRef.current ||
+        '內容區塊'
+      )
+        .trim()
+        .slice(0, 80);
+
+      // 唯讀／未登入訪客模式：走專屬公開／唯讀區塊評論端點，寫盤並同步通知給文件擁有者
+      if (isReadOnly) {
+        if (!canSocialInteract) return;
+        const targetDocId = document.id;
+        const targetBlockId = target.id;
+        const targetBlockType = target.type;
+        const guestName = isGuestViewer ? getOrCreateGuestDisplayName() : undefined;
+
+        void ApiService.addPublicBlockComment(targetDocId, targetBlockId, {
+          content: cleaned,
+          quote: quoteLabel,
+          guestName,
+        })
+          .then((res) => {
+            if (activeDocIdRef.current !== targetDocId) return;
+            const createdComment = res?.comment;
+            const syncedBlocks = blocksRef.current.map((b) => {
+              if (b.id !== targetBlockId) return b;
+              const nextComments = Array.isArray(res?.comments)
+                ? res.comments
+                : [...(b.meta?.comments || []), ...(createdComment ? [createdComment] : [])];
+              return {
+                ...b,
+                meta: {
+                  ...(b.meta || {}),
+                  comments: nextComments,
+                },
+              };
+            });
+            blocksRef.current = syncedBlocks;
+            setBlocks(syncedBlocks);
+            syncSocialBlockMetaToDocCache(syncedBlocks);
+            if (!isGuestViewer && createdComment) {
+              pushLocalCommentNotification({
+                docId: targetDocId,
+                docTitle: docTitleRef.current || document.title || '無標題頁面',
+                blockId: targetBlockId,
+                blockType: targetBlockType,
+                userEmail: currentUser.value?.email,
+                comment: createdComment,
+              });
+            }
+            toastMessage.value = { text: '已發表評論' };
+          })
+          .catch((err: any) => {
+            toastMessage.value = { text: err?.message || '發表評論失敗，請稍後再試' };
+          });
+        return;
+      }
+
       pushUndoState();
-      const quoteLabel = (target.meta?.linkTitle || target.meta?.url || target.content || '網頁連結').trim();
+      const newComment = {
+        id: 'cmt-' + Math.random().toString(36).substring(2, 9),
+        quote: quoteLabel,
+        content: cleaned,
+        author: currentUser.value?.displayName || currentUser.value?.email || '使用者',
+        createdAt: Date.now(),
+      };
       const nextComments = [
         ...(target.meta?.comments || []),
-        {
-          id: 'cmt-' + Math.random().toString(36).substring(2, 9),
-          quote: quoteLabel,
-          content: cleaned,
-          author: currentUser.value?.displayName || currentUser.value?.email || '使用者',
-          createdAt: Date.now(),
-        },
+        newComment,
       ];
       const updated = [...latest];
       updated[index] = {
@@ -3636,7 +3826,119 @@ export function BlockEditor({
         immediateCurrentDocSync: true,
         immediateSave: true,
       });
-      toastMessage.value = { text: '已新增連結評論' };
+      pushLocalCommentNotification({
+        docId: document.id,
+        docTitle: docTitleRef.current || document.title || '無標題頁面',
+        blockId: target.id,
+        blockType: target.type,
+        userEmail: currentUser.value?.email,
+        comment: newComment,
+      });
+      toastMessage.value = { text: '已新增評論並同步至通知中心' };
+    };
+
+    const handleResolveBlockComments = (index: number) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target) return;
+      const existing = target.meta?.comments || [];
+      const activeIds = existing
+        .filter((c) => !c.resolvedAt || c.resolvedAt <= 0)
+        .map((c) => c.id);
+      if (activeIds.length === 0) return;
+
+      pushUndoState();
+      const now = Date.now();
+      const nextComments = existing.map((c) =>
+        !c.resolvedAt || c.resolvedAt <= 0 ? { ...c, resolvedAt: now } : c
+      );
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        meta: {
+          ...(target.meta || {}),
+          comments: nextComments,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      syncLocalBlockCommentsResolved(document.id, target.id, activeIds, now);
+      toastMessage.value = { text: '已解決此討論串' };
+    };
+
+    const handleReopenBlockComment = (index: number, commentId: string) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target) return;
+      const existing = target.meta?.comments || [];
+      if (!existing.some((c) => c.id === commentId)) return;
+
+      pushUndoState();
+      const nextComments = existing.map((c) => {
+        if (c.id !== commentId) return c;
+        const { resolvedAt: _removed, ...rest } = c;
+        return rest;
+      });
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        meta: {
+          ...(target.meta || {}),
+          comments: nextComments,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      syncLocalCommentReopened(document.id, target.id, commentId);
+      toastMessage.value = { text: '已重新開啟評論主題' };
+    };
+
+    const handleDeleteBlockCommentThread = (index: number) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target) return;
+      const existing = target.meta?.comments || [];
+      const activeIds = existing
+        .filter((c) => !c.resolvedAt || c.resolvedAt <= 0)
+        .map((c) => c.id);
+      if (activeIds.length === 0) return;
+
+      pushUndoState();
+      const activeIdSet = new Set(activeIds);
+      const remainingComments = existing.filter((c) => !activeIdSet.has(c.id));
+      let cleanedContent = target.content || '';
+      activeIds.forEach((cid) => {
+        const escapedId = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        cleanedContent = cleanedContent.replace(
+          new RegExp(`@\\{cmt:${escapedId}\\|([^}]+)\\}`, 'g'),
+          '$1'
+        );
+      });
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        content: cleanedContent,
+        meta: {
+          ...(target.meta || {}),
+          comments: remainingComments,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      syncLocalBlockCommentsRemoved(document.id, target.id, activeIds);
+      toastMessage.value = { text: '已刪除討論串' };
     };
 
     const handleOpenLinkInNewTab = (block: Block) => {
@@ -4461,6 +4763,68 @@ export function BlockEditor({
     };
   }, [document.id, blocks, pendingJumpBlockId.value?.seq]);
 
+  const lastCommentSyncSeqRef = useRef<number>(0);
+
+  // 監聽通知中心發出的評論刪除／回覆同步事件，零延遲同步目前開啟的文件畫布
+  useEffect(() => {
+    const evt = commentSyncEvent.value;
+    if (!evt || evt.seq === lastCommentSyncSeqRef.current || evt.docId !== document.id) return;
+    lastCommentSyncSeqRef.current = evt.seq;
+
+    setBlocks((prev) => {
+      let changed = false;
+      const next = prev.map((blk) => {
+        if (blk.id !== evt.blockId) return blk;
+        if (evt.type === 'deleted') {
+          const existing = blk.meta?.comments || [];
+          const filtered = existing.filter((c) => c.id !== evt.commentId);
+          const escapedId = evt.commentId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const cleanedContent = (blk.content || '').replace(
+            new RegExp(`@\\{cmt:${escapedId}\\|([^}]+)\\}`, 'g'),
+            '$1'
+          );
+          if (filtered.length !== existing.length || cleanedContent !== blk.content) {
+            changed = true;
+            return {
+              ...blk,
+              content: cleanedContent,
+              meta: {
+                ...(blk.meta || {}),
+                comments: filtered,
+              },
+            };
+          }
+          return blk;
+        }
+        if (evt.type === 'added' && evt.comment) {
+          const existing = blk.meta?.comments || [];
+          if (existing.some((c) => c.id === evt.comment!.id)) return blk;
+          changed = true;
+          return {
+            ...blk,
+            meta: {
+              ...(blk.meta || {}),
+              comments: [...existing, evt.comment!],
+            },
+          };
+        }
+        return blk;
+      });
+      if (!changed) return prev;
+      blocksRef.current = next;
+      if (currentDoc.value?.id === document.id) {
+        const syncedDoc: Document = {
+          ...currentDoc.value,
+          blocks: next,
+          updatedAt: Date.now(),
+        };
+        currentDoc.value = syncedDoc;
+        void LocalDocStore.putDoc(syncedDoc).catch(() => {});
+      }
+      return next;
+    });
+  }, [document.id, commentSyncEvent.value?.seq]);
+
   const handleCopyDocLink = () => {
     const url = `${window.location.origin}/#doc=${document.id}`;
     navigator.clipboard.writeText(url).then(() => {
@@ -4697,6 +5061,9 @@ export function BlockEditor({
     handleToggleLinkReaction,
     handleAddLinkComment,
     handleRemoveInlineComment,
+    handleResolveBlockComments,
+    handleReopenBlockComment,
+    handleDeleteBlockCommentThread,
     handleClearBlockReminder,
   });
   blockItemHandlersRef.current = {
@@ -4717,6 +5084,9 @@ export function BlockEditor({
     handleToggleLinkReaction,
     handleAddLinkComment,
     handleRemoveInlineComment,
+    handleResolveBlockComments,
+    handleReopenBlockComment,
+    handleDeleteBlockCommentThread,
     handleClearBlockReminder,
   };
 
@@ -4816,6 +5186,14 @@ export function BlockEditor({
     },
     []
   );
+  const stableOnOpenCommentPopover = useCallback((blockId: string) => {
+    setBlockContextMenu(null);
+    setLinkBlockMenu(null);
+    setOpenCommentBlockId(blockId);
+  }, []);
+  const stableOnCloseCommentPopover = useCallback(() => {
+    setOpenCommentBlockId(null);
+  }, []);
   const stableOnToggleLinkReaction = useCallback(
     (idx: number, emoji: string) => blockItemHandlersRef.current.handleToggleLinkReaction(idx, emoji),
     []
@@ -4828,6 +5206,19 @@ export function BlockEditor({
   const stableOnRemoveBlockComment = useCallback(
     (idx: number, commentId: string) =>
       blockItemHandlersRef.current.handleRemoveInlineComment(idx, commentId),
+    []
+  );
+  const stableOnResolveBlockComments = useCallback(
+    (idx: number) => blockItemHandlersRef.current.handleResolveBlockComments(idx),
+    []
+  );
+  const stableOnReopenBlockComment = useCallback(
+    (idx: number, commentId: string) =>
+      blockItemHandlersRef.current.handleReopenBlockComment(idx, commentId),
+    []
+  );
+  const stableOnDeleteBlockCommentThread = useCallback(
+    (idx: number) => blockItemHandlersRef.current.handleDeleteBlockCommentThread(idx),
     []
   );
   const stableOnClearBlockReminder = useCallback(
@@ -4892,6 +5283,7 @@ export function BlockEditor({
   useEffect(() => {
     setLightboxImageBlockId(null);
     setLinkBlockMenu(null);
+    setOpenCommentBlockId(null);
     setLinkRenameTarget(null);
     setReloadingLinkIds(new Set());
   }, [document.id]);
@@ -4931,6 +5323,23 @@ export function BlockEditor({
     a.click();
     a.remove();
   }, [activeLightboxImage]);
+
+  const isRightCommentsOpen =
+    showFormatPanel.value &&
+    (isReadOnly || isSharedDocView.value || editorRightSidebarMode.value === 'comments');
+  const isRightInspectorOpen =
+    !isRightCommentsOpen &&
+    !isSharedDocView.value &&
+    !isReadOnly &&
+    (activeRightPanel === 'inspector' || showFormatPanel.value);
+  const activeBlockCommentsCount = useMemo(
+    () =>
+      blocks.reduce((sum, blk) => {
+        const list = Array.isArray(blk.meta?.comments) ? blk.meta!.comments! : [];
+        return sum + list.filter((c) => !c.resolvedAt || c.resolvedAt <= 0).length;
+      }, 0),
+    [blocks]
+  );
 
   return (
     <div
@@ -5007,6 +5416,29 @@ export function BlockEditor({
                   <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
                   <line x1="12" y1="17" x2="12.01" y2="17" />
                 </svg>
+              </button>
+
+              {/* 未登入與分享檢視頁最右側：開啟／收合右側「評論」側邊欄 */}
+              <button
+                type="button"
+                class={`nraft-editor-round-btn nui-shared-comments-toggle-btn ${isRightCommentsOpen ? 'active' : ''}`}
+                data-testid="shared-header-comments-btn"
+                title={isRightCommentsOpen ? '收起評論側邊欄' : '展開評論側邊欄'}
+                aria-label={isRightCommentsOpen ? '收起評論側邊欄' : '展開評論側邊欄'}
+                onClick={() => {
+                  editorRightSidebarMode.value = 'comments';
+                  showFormatPanel.value = !isRightCommentsOpen;
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
+                  <line x1="15" y1="3" x2="15" y2="21" />
+                </svg>
+                {activeBlockCommentsCount > 0 && (
+                  <span class="nui-shared-comments-toggle-btn__badge">
+                    {activeBlockCommentsCount > 99 ? '99+' : activeBlockCommentsCount}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -5575,7 +6007,7 @@ export function BlockEditor({
                       id={`block-${blk.id}`}
                       data-block-index={idx}
                       draggable={!isReadOnly && isMultiSelected && blk.type !== 'page_break'}
-                      class={`nraft-block-row ${blk.type === 'page_break' ? 'nraft-block-row--page-break' : ''} ${isSelected ? 'nraft-block-row--active' : ''} ${jumpHighlightBlockId === blk.id ? 'nraft-block-row--jump-highlight' : ''} ${isMultiSelected ? 'nraft-block-row--multi-selected' : ''} ${isFocus ? 'nraft-block-row--focus' : ''} ${isSubpageCard ? 'nraft-block-row--subpage-card' : ''} ${isCard ? 'nraft-block-row--card' : ''} ${isDragging ? 'nraft-block-row--dragging' : ''}`}
+                      class={`nraft-block-row ${blk.type === 'page_break' ? 'nraft-block-row--page-break' : ''} ${isSelected ? 'nraft-block-row--active' : ''} ${jumpHighlightBlockId === blk.id ? 'nraft-block-row--jump-highlight' : ''} ${openCommentBlockId === blk.id ? 'nraft-block-row--comment-open' : ''} ${isMultiSelected ? 'nraft-block-row--multi-selected' : ''} ${isFocus ? 'nraft-block-row--focus' : ''} ${isSubpageCard ? 'nraft-block-row--subpage-card' : ''} ${isCard ? 'nraft-block-row--card' : ''} ${isDragging ? 'nraft-block-row--dragging' : ''}`}
                       style={{
                         position: 'relative',
                         ...(bgColor ? { backgroundColor: bgColor, borderRadius: '8px', padding: '4px 8px' } : {}),
@@ -5787,9 +6219,18 @@ export function BlockEditor({
                         onOpenImageLightbox={stableOnOpenImageLightbox}
                         isLinkMenuOpen={linkBlockMenu?.blockId === blk.id}
                         onOpenLinkMenu={stableOnOpenLinkMenu}
+                        docId={document.id}
+                        canSocialInteract={canSocialInteract}
+                        isGuest={isGuestViewer}
+                        isCommentPopoverOpen={openCommentBlockId === blk.id}
+                        onOpenCommentPopover={stableOnOpenCommentPopover}
+                        onCloseCommentPopover={stableOnCloseCommentPopover}
                         onToggleLinkReaction={stableOnToggleLinkReaction}
                         onAddLinkComment={stableOnAddLinkComment}
                         onRemoveBlockComment={stableOnRemoveBlockComment}
+                        onResolveBlockComments={stableOnResolveBlockComments}
+                        onReopenBlockComment={stableOnReopenBlockComment}
+                        onDeleteBlockCommentThread={stableOnDeleteBlockCommentThread}
                         onClearBlockReminder={stableOnClearBlockReminder}
                       />
                     </div>
@@ -5964,11 +6405,13 @@ export function BlockEditor({
 
 
         {/* 右側極簡縱向浮動工具條 (統一 16x16 單色線段 SVG，分享閱讀視圖下隱藏) */}
-        {!isSharedDocView.value && activeRightPanel !== 'inspector' && !showFormatPanel.value && (
+        {!isSharedDocView.value && !isReadOnly && !isRightInspectorOpen && !isRightCommentsOpen && (
           <div class="nui-inspector-collapsed-strip">
             <button
               class="strip-icon-btn"
               onClick={() => {
+                editorRightSidebarMode.value = 'inspector';
+                showFormatPanel.value = true;
                 setActiveRightPanel('inspector');
                 setInspectorTab('insert');
               }}
@@ -5982,6 +6425,8 @@ export function BlockEditor({
             <button
               class="strip-icon-btn"
               onClick={() => {
+                editorRightSidebarMode.value = 'inspector';
+                showFormatPanel.value = true;
                 setActiveRightPanel('inspector');
                 setInspectorTab('format');
               }}
@@ -5992,6 +6437,8 @@ export function BlockEditor({
             <button
               class="strip-icon-btn"
               onClick={() => {
+                editorRightSidebarMode.value = 'inspector';
+                showFormatPanel.value = true;
                 setActiveRightPanel('inspector');
                 setInspectorTab('style');
               }}
@@ -6005,6 +6452,8 @@ export function BlockEditor({
             <button
               class="strip-icon-btn"
               onClick={() => {
+                editorRightSidebarMode.value = 'inspector';
+                showFormatPanel.value = true;
                 setActiveRightPanel('inspector');
                 setInspectorTab('info');
               }}
@@ -6016,12 +6465,54 @@ export function BlockEditor({
                 <line x1="12" y1="8" x2="12.01" y2="8" stroke-width="2.5" />
               </svg>
             </button>
+            <button
+              class="strip-icon-btn"
+              data-testid="collapsed-strip-comments-btn"
+              onClick={() => {
+                setActiveRightPanel(null);
+                openRightCommentsSidebar();
+              }}
+              title="展開評論側邊欄"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            </button>
           </div>
         )}
       </div>
 
+      {/* 右側：評論側邊欄（1:1 對齊附圖 1–3：支援「文件 / 此頁面」切換、已解決主題與未登入／僅查看回覆） */}
+      {isRightCommentsOpen && (
+        <CommentsSidebar
+          document={{
+            ...document,
+            title: docTitle,
+            blocks,
+          }}
+          allDocs={allDocs}
+          readOnly={isReadOnly}
+          canSocialInteract={canSocialInteract}
+          isGuest={isGuestViewer}
+          activeBlockId={openCommentBlockId}
+          onJumpToBlock={(idx, bid) => {
+            handleFocusBlock(idx, true);
+            setOpenCommentBlockId(bid);
+          }}
+          onSelectDoc={onDocLinkClick}
+          onAddComment={handleAddLinkComment}
+          onResolveThread={handleResolveBlockComments}
+          onReopenComment={handleReopenBlockComment}
+          onDeleteThread={handleDeleteBlockCommentThread}
+          onClose={() => {
+            setActiveRightPanel(null);
+            showFormatPanel.value = false;
+          }}
+        />
+      )}
+
       {/* 右側：一體化 Nraft Inspector 抽屜面板 (完全對齊圖 1、4: 插入 / 格式 / 樣式 / 資訊，分享閱讀視圖下隱藏) */}
-      {!isSharedDocView.value && (activeRightPanel === 'inspector' || showFormatPanel.value) && (
+      {isRightInspectorOpen && (
         <InspectorPanel
           activeTab={inspectorTab}
           onTabChange={setInspectorTab}

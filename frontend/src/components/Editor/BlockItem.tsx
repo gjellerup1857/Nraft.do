@@ -4,6 +4,7 @@ import { Block, BlockType } from '../../types';
 import { CardBlockItem } from './CardBlockItem';
 import { PageBlockItem } from './PageBlockItem';
 import { LinkBlockItem } from './LinkBlockItem';
+import { BlockSocialFooter, BlockSocialHoverActions } from './BlockSocialFooter';
 import { TableBlockItem } from './TableBlockItem';
 import { KanbanBlockItem } from './KanbanBlockItem';
 import { CodeBlockItem } from './CodeBlockItem';
@@ -47,9 +48,18 @@ interface BlockItemProps {
   onOpenImageLightbox?: (blockId: string) => void;
   isLinkMenuOpen?: boolean;
   onOpenLinkMenu?: (anchor: { x: number; y: number }, block: Block, index: number) => void;
+  docId?: string;
+  canSocialInteract?: boolean;
+  isGuest?: boolean;
+  isCommentPopoverOpen?: boolean;
+  onOpenCommentPopover?: (blockId: string) => void;
+  onCloseCommentPopover?: () => void;
   onToggleLinkReaction?: (index: number, emoji: string) => void;
   onAddLinkComment?: (index: number, commentText: string) => void;
   onRemoveBlockComment?: (index: number, commentId: string) => void;
+  onResolveBlockComments?: (index: number) => void;
+  onReopenBlockComment?: (index: number, commentId: string) => void;
+  onDeleteBlockCommentThread?: (index: number) => void;
   onClearBlockReminder?: (index: number) => void;
 }
 
@@ -336,14 +346,24 @@ function BlockItemImpl({
   onOpenImageLightbox,
   isLinkMenuOpen = false,
   onOpenLinkMenu,
+  docId,
+  canSocialInteract,
+  isGuest = false,
+  isCommentPopoverOpen = false,
+  onOpenCommentPopover,
+  onCloseCommentPopover,
   onToggleLinkReaction,
   onAddLinkComment,
   onRemoveBlockComment,
+  onResolveBlockComments,
+  onReopenBlockComment,
+  onDeleteBlockCommentThread,
   onClearBlockReminder,
 }: BlockItemProps) {
   const readOnly =
     rawReadOnly ||
     (isSharedDocView.value && (!token.value || (currentDocRole.value !== 'owner' && currentDocRole.value !== 'editor')));
+  const allowSocial = canSocialInteract !== undefined ? canSocialInteract : !readOnly;
 
   const doDeleteBlock = onDeleteBlock || onBackspace;
   const [showHandleMenu, setShowHandleMenu] = useState(false);
@@ -863,7 +883,7 @@ function BlockItemImpl({
         return;
       }
       const targetEl = e.target as HTMLElement | null;
-      if (targetEl?.closest('.nraft-subpage-card__actions')) {
+      if (targetEl?.closest('.nraft-subpage-card__actions') || targetEl?.closest('.nui-block-social-footer')) {
         e.preventDefault();
         return;
       }
@@ -883,7 +903,7 @@ function BlockItemImpl({
     return (
       <div
         ref={subpageWrapperRef}
-        class={`nraft-block-item nraft-block-item--${kind}-wrapper ${readOnly ? 'nraft-block-item--readonly' : ''}`}
+        class={`nraft-block-item nraft-block-item--${kind}-wrapper ${readOnly ? 'nraft-block-item--readonly' : ''} ${isCommentPopoverOpen ? 'nraft-block-item--comment-open' : ''}`}
         draggable={!readOnly}
         onDragStart={triggerSubpageDragStart}
         onDragEnd={triggerSubpageDragEnd}
@@ -924,7 +944,36 @@ function BlockItemImpl({
           </div>
         )}
         <div class="nraft-block-item__content" style={{ width: '100%' }}>
+          {readOnly && allowSocial && (
+            <BlockSocialHoverActions
+              blockId={block.id}
+              blockIndex={index}
+              isCommentPopoverOpen={isCommentPopoverOpen}
+              onToggleReaction={onToggleLinkReaction}
+              onOpenCommentPopover={onOpenCommentPopover}
+            />
+          )}
           {children}
+          <BlockSocialFooter
+            variant="block"
+            docId={docId}
+            blockId={block.id}
+            blockIndex={index}
+            reactions={[]}
+            comments={Array.isArray(block.meta?.comments) ? block.meta!.comments! : []}
+            readOnly={readOnly}
+            canSocialInteract={allowSocial}
+            isGuest={isGuest}
+            isCommentPopoverOpen={isCommentPopoverOpen}
+            onOpenCommentPopover={(bid) => onOpenCommentPopover?.(bid)}
+            onCloseCommentPopover={() => onCloseCommentPopover?.()}
+            onToggleReaction={onToggleLinkReaction}
+            onAddComment={onAddLinkComment}
+            onRemoveComment={onRemoveBlockComment}
+            onResolveThread={onResolveBlockComments}
+            onReopenComment={onReopenBlockComment}
+            onDeleteThread={onDeleteBlockCommentThread}
+          />
         </div>
       </div>
     );
@@ -964,7 +1013,7 @@ function BlockItemImpl({
 
   return (
     <div
-      class={`${blockClass} ${block.type === 'page_break' ? 'nraft-block-item--page-break' : ''} ${readOnly ? 'nraft-block-item--readonly' : ''}`}
+      class={`${blockClass} ${block.type === 'page_break' ? 'nraft-block-item--page-break' : ''} ${readOnly ? 'nraft-block-item--readonly' : ''} ${isCommentPopoverOpen ? 'nraft-block-item--comment-open' : ''}`}
       style={blockItemStyle}
       onContextMenu={readOnly ? undefined : (e) => {
         e.preventDefault();
@@ -1037,6 +1086,16 @@ function BlockItemImpl({
         </div>
       )}
       <div class="nraft-block-item__content">
+        {/* 唯讀／未登入訪客快捷懸浮按鈕（對任意區塊新增第一個表情或開啟評論討論串） */}
+        {readOnly && allowSocial && block.type !== 'link' && block.type !== 'page_break' && block.type !== 'divider' && (
+          <BlockSocialHoverActions
+            blockId={block.id}
+            blockIndex={index}
+            isCommentPopoverOpen={isCommentPopoverOpen}
+            onToggleReaction={onToggleLinkReaction}
+            onOpenCommentPopover={onOpenCommentPopover}
+          />
+        )}
         {/* 1. 標題區塊 (H1, H2, H3) */}
         {block.type === 'heading' && (
           <div
@@ -1298,15 +1357,24 @@ function BlockItemImpl({
           <LinkBlockItem
             block={block}
             index={index}
+            docId={docId}
             readOnly={readOnly}
+            canSocialInteract={allowSocial}
+            isGuest={isGuest}
             isMenuOpen={isLinkMenuOpen}
+            isCommentPopoverOpen={isCommentPopoverOpen}
             onFocusSelect={onFocusSelect}
             onEnter={(idx) => onEnter(idx)}
             onDeleteBlock={doDeleteBlock}
             onOpenLinkMenu={onOpenLinkMenu}
+            onOpenCommentPopover={onOpenCommentPopover}
+            onCloseCommentPopover={onCloseCommentPopover}
             onToggleReaction={onToggleLinkReaction}
             onAddComment={onAddLinkComment}
             onRemoveComment={onRemoveBlockComment}
+            onResolveComments={onResolveBlockComments}
+            onReopenComment={onReopenBlockComment}
+            onDeleteCommentThread={onDeleteBlockCommentThread}
             onClearReminder={onClearBlockReminder}
           />
         )}
@@ -1629,6 +1697,30 @@ function BlockItemImpl({
             )}
           </div>
         )}
+
+        {/* 全站內容區塊底部：表情膠囊 + ☺+ 新增表情 + [頭像] N 則評論 剛才 + 浮動評論 Popover */}
+        {block.type !== 'link' && block.type !== 'page_break' && (
+          <BlockSocialFooter
+            variant="block"
+            docId={docId}
+            blockId={block.id}
+            blockIndex={index}
+            reactions={Array.isArray(block.meta?.reactions) ? block.meta!.reactions! : []}
+            comments={Array.isArray(block.meta?.comments) ? block.meta!.comments! : []}
+            readOnly={readOnly}
+            canSocialInteract={allowSocial}
+            isGuest={isGuest}
+            isCommentPopoverOpen={isCommentPopoverOpen}
+            onOpenCommentPopover={(bid) => onOpenCommentPopover?.(bid)}
+            onCloseCommentPopover={() => onCloseCommentPopover?.()}
+            onToggleReaction={onToggleLinkReaction}
+            onAddComment={onAddLinkComment}
+            onRemoveComment={onRemoveBlockComment}
+            onResolveThread={onResolveBlockComments}
+            onReopenComment={onReopenBlockComment}
+            onDeleteThread={onDeleteBlockCommentThread}
+          />
+        )}
       </div>
     </div>
   );
@@ -1663,9 +1755,18 @@ function areBlockItemPropsEqual(prev: BlockItemProps, next: BlockItemProps): boo
     prev.onOpenImageLightbox === next.onOpenImageLightbox &&
     prev.isLinkMenuOpen === next.isLinkMenuOpen &&
     prev.onOpenLinkMenu === next.onOpenLinkMenu &&
+    prev.docId === next.docId &&
+    prev.canSocialInteract === next.canSocialInteract &&
+    prev.isGuest === next.isGuest &&
+    prev.isCommentPopoverOpen === next.isCommentPopoverOpen &&
+    prev.onOpenCommentPopover === next.onOpenCommentPopover &&
+    prev.onCloseCommentPopover === next.onCloseCommentPopover &&
     prev.onToggleLinkReaction === next.onToggleLinkReaction &&
     prev.onAddLinkComment === next.onAddLinkComment &&
     prev.onRemoveBlockComment === next.onRemoveBlockComment &&
+    prev.onResolveBlockComments === next.onResolveBlockComments &&
+    prev.onReopenBlockComment === next.onReopenBlockComment &&
+    prev.onDeleteBlockCommentThread === next.onDeleteBlockCommentThread &&
     prev.onClearBlockReminder === next.onClearBlockReminder
   );
 }

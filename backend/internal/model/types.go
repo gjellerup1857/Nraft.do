@@ -149,7 +149,7 @@ type UnifiedTaskCounts struct {
 	All      int `json:"all"`
 }
 
-// NotificationItem 工作區站內通知項目（到期提醒、評論提及、文件分享）
+// NotificationItem 工作區站內通知項目（到期提醒、評論、評論提及、文件分享）
 type NotificationItem struct {
 	ID        string                 `json:"id"`
 	UserEmail string                 `json:"userEmail"`
@@ -160,6 +160,23 @@ type NotificationItem struct {
 	Payload   map[string]interface{} `json:"payload"`
 	ReadAt    int64                  `json:"readAt"`
 	CreatedAt int64                  `json:"createdAt"`
+}
+
+// ReminderItem 通知中心「提醒事項」項目（涵蓋獨立建立的自訂提醒、任務提醒與連結/區塊提醒）
+type ReminderItem struct {
+	ID         string `json:"id"`
+	Source     string `json:"source"`               // "custom" | "task" | "block"
+	Title      string `json:"title"`
+	Preset     string `json:"preset,omitempty"`     // "later" | "today_later" | "tomorrow_morning" | "next_week" | "custom"
+	ReminderAt int64  `json:"reminderAt"`           // 到期提醒時間戳 (ms)
+	RemindedAt int64  `json:"remindedAt,omitempty"` // 已觸發站內通知時間戳 (ms)
+	ResolvedAt int64  `json:"resolvedAt"`           // > 0 表示已解決（顯示於「已解決的提醒」）
+	DocID      string `json:"docId,omitempty"`
+	BlockID    string `json:"blockId,omitempty"`
+	DocTitle   string `json:"docTitle,omitempty"`
+	OwnerEmail string `json:"ownerEmail,omitempty"`
+	CreatedAt  int64  `json:"createdAt"`
+	UpdatedAt  int64  `json:"updatedAt"`
 }
 
 // Folder 資料夾結構

@@ -897,6 +897,8 @@ func (h *TaskHandler) ListNotifications(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, `{"error":"Failed to open workspace index"}`, http.StatusInternalServerError)
 		return
 	}
+	// 確保磁碟上既有文件的歷史評論皆已回填至通知中心（冪等且僅首次執行掃描）
+	_ = idx.EnsureCommentsBackfilled()
 
 	items, unreadCount, err := idx.ListNotifications(userEmail, allowedDocIDs, isWorkspaceMember, unreadOnly, limit)
 	if err != nil {

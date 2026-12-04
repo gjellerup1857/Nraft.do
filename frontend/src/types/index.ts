@@ -56,6 +56,7 @@ export interface BlockCommentItem {
   content: string;
   author?: string;
   createdAt: number;
+  resolvedAt?: number;
 }
 
 export interface Block {
@@ -288,7 +289,7 @@ export interface UnifiedTaskCounts {
   all: number;
 }
 
-export type NotificationKind = 'task_reminder' | 'comment_mention' | 'doc_shared';
+export type NotificationKind = 'task_reminder' | 'comment' | 'comment_mention' | 'doc_shared';
 
 export interface NotificationItem {
   id: string;
@@ -300,6 +301,12 @@ export interface NotificationItem {
   payload: {
     title?: string;
     content?: string;
+    quote?: string;
+    author?: string;
+    docTitle?: string;
+    commentId?: string;
+    blockType?: string;
+    reminderId?: string;
     scheduledIso?: string;
     dueIso?: string;
     message?: string;
@@ -307,6 +314,24 @@ export interface NotificationItem {
   };
   readAt: number;
   createdAt: number;
+}
+
+export type ReminderPreset = 'later' | 'today_later' | 'tomorrow_morning' | 'next_week' | 'custom';
+
+export interface ReminderItem {
+  id: string;
+  source: 'custom' | 'task' | 'block';
+  title: string;
+  preset?: ReminderPreset | string;
+  reminderAt: number;
+  remindedAt?: number;
+  resolvedAt: number;
+  docId?: string;
+  blockId?: string;
+  docTitle?: string;
+  ownerEmail?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface Folder {

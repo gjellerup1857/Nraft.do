@@ -14,6 +14,7 @@ import {
   applyThemeAndAccent,
   sidebarCollapsed,
   showFormatPanel,
+  editorRightSidebarMode,
   editorLeftSidebarMode,
   isSharedDocView,
   searchQuery,
@@ -23,6 +24,7 @@ import {
 import { currentUser, currentWorkspaceId } from '../../state/auth';
 import {
   currentDoc,
+  currentDocRole,
   workspaceMeta,
   docBreadcrumbs,
   dedupeBreadcrumbs,
@@ -73,7 +75,29 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [showQuickOpenModal, setShowQuickOpenModal] = useState(false);
+  const [showRightPanelMenu, setShowRightPanelMenu] = useState(false);
+  const rightPanelControlRef = useRef<HTMLDivElement>(null);
   const [remoteSearchResults, setRemoteSearchResults] = useState<Array<{ docId: string; title: string; snippet: string; matchType: string }>>([]);
+
+  useEffect(() => {
+    if (!showRightPanelMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (rightPanelControlRef.current && !rightPanelControlRef.current.contains(e.target as Node)) {
+        setShowRightPanelMenu(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowRightPanelMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside, true);
+    document.addEventListener('keydown', handleEsc, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside, true);
+      document.removeEventListener('keydown', handleEsc, true);
+    };
+  }, [showRightPanelMenu]);
 
   useEffect(() => {
     const q = searchQuery.value.trim();
@@ -764,12 +788,36 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                 </button>
                 <button
                   type="button"
-                  class={`nui-header-icon-circle-btn nraft-tabbar__icon-btn nui-right-sidebar-toggle-btn ${showFormatPanel.value ? 'active' : ''}`}
+                  class={`nui-header-icon-circle-btn nraft-tabbar__icon-btn ${showFormatPanel.value && editorRightSidebarMode.value === 'comments' ? 'active' : ''}`}
+                  title="開啟評論側邊欄"
+                  aria-label="開啟評論側邊欄"
+                  data-testid="mobile-editor-comments-btn"
+                  onClick={() => {
+                    const opening = !(showFormatPanel.value && editorRightSidebarMode.value === 'comments');
+                    editorRightSidebarMode.value = 'comments';
+                    showFormatPanel.value = opening;
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class={`nui-header-icon-circle-btn nraft-tabbar__icon-btn nui-right-sidebar-toggle-btn ${showFormatPanel.value && editorRightSidebarMode.value === 'inspector' ? 'active' : ''}`}
                   title={showFormatPanel.value ? '收起右側檢查器面板' : '展開右側檢查器面板'}
                   aria-label={showFormatPanel.value ? '收起右側檢查器面板' : '展開右側檢查器面板'}
                   data-testid="mobile-editor-inspector-btn"
                   onClick={() => {
-                    showFormatPanel.value = !showFormatPanel.value;
+                    if (currentDocRole.value === 'viewer') {
+                      editorRightSidebarMode.value = 'comments';
+                      showFormatPanel.value = !showFormatPanel.value;
+                    } else if (showFormatPanel.value && editorRightSidebarMode.value === 'comments') {
+                      editorRightSidebarMode.value = 'inspector';
+                    } else {
+                      editorRightSidebarMode.value = 'inspector';
+                      showFormatPanel.value = !showFormatPanel.value;
+                    }
                   }}
                 >
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -895,22 +943,145 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
               </button>
             )}
 
-            {/* 只有具備右側邊欄的編輯頁面才在右邊出現側邊欄按鈕 */}
-            {isEditorMode && !isSharedDocView.value && (
-              <button
-                class={`nui-header-icon-circle-btn nraft-tabbar__icon-btn nui-right-sidebar-toggle-btn ${showFormatPanel.value ? 'active' : ''}`}
-                onClick={() => {
-                  showFormatPanel.value = !showFormatPanel.value;
-                }}
-                title={showFormatPanel.value ? "收起右側檢查器面板" : "展開右側檢查器面板"}
-                aria-label={showFormatPanel.value ? "收起右側檢查器面板" : "展開右側檢查器面板"}
-              >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
-                  <line x1="15" y1="3" x2="15" y2="21" />
-                </svg>
-              </button>
-            )}
+            {/* 只有具備右側邊欄的編輯頁面才在右邊出現側邊欄切換按鈕 + 顯示下拉選單（1:1 對齊附圖 1：樣式與檢閱器 / 評論） */}
+            {isEditorMode && !isSharedDocView.value && (() => {
+              const isViewerOnly = currentDocRole.value === 'viewer';
+              const isInspectorActive =
+                showFormatPanel.value && !isViewerOnly && editorRightSidebarMode.value === 'inspector';
+              const isCommentsActive =
+                showFormatPanel.value && (isViewerOnly || editorRightSidebarMode.value === 'comments');
+              const activeDocCommentsCount = (currentDoc.value?.blocks || []).reduce((sum, blk) => {
+                const list = Array.isArray(blk.meta?.comments) ? blk.meta!.comments! : [];
+                return sum + list.filter((c) => !c.resolvedAt || c.resolvedAt <= 0).length;
+              }, 0);
+
+              return (
+                <div
+                  ref={rightPanelControlRef}
+                  class={`nui-right-sidebar-control ${showRightPanelMenu ? 'is-menu-open' : ''}`}
+                >
+                  <button
+                    type="button"
+                    class={`nui-header-icon-circle-btn nraft-tabbar__icon-btn nui-right-sidebar-toggle-btn ${showFormatPanel.value ? 'active' : ''}`}
+                    onClick={() => {
+                      if (isViewerOnly) {
+                        editorRightSidebarMode.value = 'comments';
+                      }
+                      showFormatPanel.value = !showFormatPanel.value;
+                    }}
+                    title={
+                      isViewerOnly
+                        ? showFormatPanel.value
+                          ? '收起評論面板'
+                          : '展開評論面板'
+                        : showFormatPanel.value
+                          ? '收起右側面板'
+                          : '展開右側面板'
+                    }
+                    aria-label={
+                      isViewerOnly
+                        ? showFormatPanel.value
+                          ? '收起評論面板'
+                          : '展開評論面板'
+                        : showFormatPanel.value
+                          ? '收起右側面板'
+                          : '展開右側面板'
+                    }
+                  >
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
+                      <line x1="15" y1="3" x2="15" y2="21" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    class={`nui-right-sidebar-menu-btn ${showRightPanelMenu ? 'is-active' : ''}`}
+                    data-testid="right-sidebar-mode-menu-btn"
+                    title="切換右側邊欄顯示內容"
+                    aria-label="切換右側邊欄顯示內容"
+                    aria-haspopup="menu"
+                    aria-expanded={showRightPanelMenu}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowRightPanelMenu((prev) => !prev);
+                    }}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+
+                  {showRightPanelMenu && (
+                    <div
+                      class="nui-right-sidebar-mode-menu"
+                      role="menu"
+                      data-testid="right-sidebar-mode-menu"
+                    >
+                      <div class="nui-right-sidebar-mode-menu__label">顯示</div>
+
+                      {!isViewerOnly && (
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isInspectorActive}
+                          class={`nui-right-sidebar-mode-menu__item ${isInspectorActive ? 'is-selected' : ''}`}
+                          data-testid="right-sidebar-option-inspector"
+                          onClick={() => {
+                            editorRightSidebarMode.value = 'inspector';
+                            showFormatPanel.value = true;
+                            setShowRightPanelMenu(false);
+                          }}
+                        >
+                          <span class="nui-right-sidebar-mode-menu__icon" aria-hidden="true">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                              <path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z" />
+                              <path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7" />
+                            </svg>
+                          </span>
+                          <span class="nui-right-sidebar-mode-menu__text">樣式與檢閱器</span>
+                          {isInspectorActive && (
+                            <svg class="nui-right-sidebar-mode-menu__check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isCommentsActive}
+                        class={`nui-right-sidebar-mode-menu__item ${isCommentsActive ? 'is-selected' : ''}`}
+                        data-testid="right-sidebar-option-comments"
+                        onClick={() => {
+                          editorRightSidebarMode.value = 'comments';
+                          showFormatPanel.value = true;
+                          setShowRightPanelMenu(false);
+                        }}
+                      >
+                        <span class="nui-right-sidebar-mode-menu__icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                            <line x1="8" y1="9" x2="16" y2="9" />
+                            <line x1="8" y1="13" x2="13" y2="13" />
+                          </svg>
+                        </span>
+                        <span class="nui-right-sidebar-mode-menu__text">評論</span>
+                        {activeDocCommentsCount > 0 && !isCommentsActive && (
+                          <span class="nui-right-sidebar-mode-menu__count">{activeDocCommentsCount}</span>
+                        )}
+                        {isCommentsActive && (
+                          <svg class="nui-right-sidebar-mode-menu__check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </Fragment>
         );
         })()}

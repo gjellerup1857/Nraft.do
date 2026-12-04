@@ -1,4 +1,4 @@
-import { Document, WorkspaceMeta, GraphData, MindmapNode, DocSummary, WorkspaceSettings, WorkspaceItem, WorkspaceMember, SharedDocItem, AIModelOption, AIConversation, InstalledPluginState, CustomPluginManifest, Block, UnifiedTaskItem, UnifiedTaskCounts, UnifiedTaskStatus, NotificationItem, LinkPreviewData } from '../types';
+import { Document, WorkspaceMeta, GraphData, MindmapNode, DocSummary, WorkspaceSettings, WorkspaceItem, WorkspaceMember, SharedDocItem, AIModelOption, AIConversation, InstalledPluginState, CustomPluginManifest, Block, UnifiedTaskItem, UnifiedTaskCounts, UnifiedTaskStatus, NotificationItem, ReminderItem, BlockCommentItem, LinkPreviewData } from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -186,6 +186,52 @@ export class ApiService {
     }
     const json = await res.json();
     return this.attachCascadeMeta(json.data, json) as Document;
+  }
+
+  public static async addPublicBlockComment(
+    docId: string,
+    blockId: string,
+    payload: { content: string; quote?: string; guestName?: string }
+  ): Promise<{ comment: any; comments: any[] }> {
+    const res = await fetch(
+      `${API_BASE}/public/docs/${encodeURIComponent(docId)}/blocks/${encodeURIComponent(blockId)}/comments`,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      const err: any = new Error(errJson.error || '發表評論失敗');
+      err.status = res.status;
+      throw err;
+    }
+    const json = await res.json();
+    return json.data || { comment: null, comments: [] };
+  }
+
+  public static async togglePublicBlockReaction(
+    docId: string,
+    blockId: string,
+    payload: { emoji: string; action?: 'add' | 'remove' | 'toggle' }
+  ): Promise<{ emoji: string; added: boolean; reactions: string[] }> {
+    const res = await fetch(
+      `${API_BASE}/public/docs/${encodeURIComponent(docId)}/blocks/${encodeURIComponent(blockId)}/reactions`,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      const err: any = new Error(errJson.error || '更新表情回應失敗');
+      err.status = res.status;
+      throw err;
+    }
+    const json = await res.json();
+    return json.data || { emoji: payload.emoji, added: false, reactions: [] };
   }
 
   public static async saveDoc(workspaceId: string, doc: Document): Promise<Document> {
@@ -1129,6 +1175,162 @@ export class ApiService {
     return {
       unreadCount: typeof json?.data?.unreadCount === 'number' ? json.data.unreadCount : 0,
     };
+  }
+
+  // 站內通知中心：刪除通知（若為評論類型則同步刪除文件區塊內的評論）
+  public static async deleteNotification(
+    workspaceId: string,
+    notificationId: string
+  ): Promise<{
+    deletedId: string;
+    unreadCount: number;
+    deletedComment?: { docId: string; blockId: string; commentId: string };
+  }> {
+    const wsTarget = workspaceId || 'ws-default';
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/notifications/${encodeURIComponent(notificationId)}`;
+    const json = await this.requestJSON<{
+      code?: number;
+      data?: {
+        deletedId?: string;
+        unreadCount?: number;
+        deletedComment?: { docId: string; blockId: string; commentId: string };
+      };
+    }>(
+      url,
+      {
+        method: 'DELETE',
+        headers: this.getHeaders(),
+      },
+      { fallbackMsg: '刪除通知失敗', skipUnauthorizedRedirect: true }
+    );
+    return {
+      deletedId: json?.data?.deletedId || notificationId,
+      unreadCount: typeof json?.data?.unreadCount === 'number' ? json.data.unreadCount : 0,
+      deletedComment: json?.data?.deletedComment,
+    };
+  }
+
+  // 站內通知中心：於通知內直接回覆／新增指定文件區塊之評論
+  public static async createBlockComment(
+    workspaceId: string,
+    payload: { docId: string; blockId: string; content: string; quote?: string }
+  ): Promise<{ comment?: BlockCommentItem; notification?: NotificationItem }> {
+    const wsTarget = workspaceId || 'ws-default';
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/comments`;
+    const json = await this.requestJSON<{
+      code?: number;
+      data?: { comment?: BlockCommentItem; notification?: NotificationItem };
+    }>(
+      url,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+      },
+      { fallbackMsg: '送出評論失敗', skipUnauthorizedRedirect: true }
+    );
+    return {
+      comment: json?.data?.comment,
+      notification: json?.data?.notification,
+    };
+  }
+
+  // 站內通知中心「提醒事項」：取得工作區所有提醒（含待辦與已解決）
+  public static async getReminders(
+    workspaceId: string,
+    params?: { includeResolved?: boolean }
+  ): Promise<{ reminders: ReminderItem[]; activeCount: number; resolvedCount: number }> {
+    const wsTarget = workspaceId || 'ws-default';
+    const qs = new URLSearchParams();
+    if (params?.includeResolved !== undefined) {
+      qs.set('includeResolved', String(params.includeResolved));
+    }
+    const queryStr = qs.toString();
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/reminders${queryStr ? `?${queryStr}` : ''}`;
+    const json = await this.requestJSON<{
+      code?: number;
+      data?: { reminders?: ReminderItem[]; activeCount?: number; resolvedCount?: number };
+    }>(
+      url,
+      { headers: this.getHeaders() },
+      { fallbackMsg: '載入提醒事項失敗', skipUnauthorizedRedirect: true }
+    );
+    const data = json?.data;
+    return {
+      reminders: Array.isArray(data?.reminders) ? data.reminders : [],
+      activeCount: typeof data?.activeCount === 'number' ? data.activeCount : 0,
+      resolvedCount: typeof data?.resolvedCount === 'number' ? data.resolvedCount : 0,
+    };
+  }
+
+  // 站內通知中心「建立提醒」：新增獨立提醒事項
+  public static async createReminder(
+    workspaceId: string,
+    payload: {
+      title: string;
+      preset?: string;
+      reminderAt: number;
+      docId?: string;
+      blockId?: string;
+      docTitle?: string;
+    }
+  ): Promise<{ reminder: ReminderItem }> {
+    const wsTarget = workspaceId || 'ws-default';
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/reminders`;
+    const json = await this.requestJSON<{ code?: number; data?: { reminder?: ReminderItem } }>(
+      url,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+      },
+      { fallbackMsg: '建立提醒失敗', skipUnauthorizedRedirect: true }
+    );
+    if (!json?.data?.reminder) {
+      throw new Error('伺服器未回傳建立後的提醒資料');
+    }
+    return { reminder: json.data.reminder };
+  }
+
+  // 站內通知中心「提醒事項」：更新提醒（標記已解決／還原未解決、調整時間或標題）
+  public static async patchReminder(
+    workspaceId: string,
+    reminderId: string,
+    patch: { title?: string; preset?: string; reminderAt?: number; resolved?: boolean }
+  ): Promise<{ reminder: ReminderItem }> {
+    const wsTarget = workspaceId || 'ws-default';
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/reminders/${encodeURIComponent(reminderId)}`;
+    const json = await this.requestJSON<{ code?: number; data?: { reminder?: ReminderItem } }>(
+      url,
+      {
+        method: 'PATCH',
+        headers: this.getHeaders(),
+        body: JSON.stringify(patch),
+      },
+      { fallbackMsg: '更新提醒失敗', skipUnauthorizedRedirect: true }
+    );
+    if (!json?.data?.reminder) {
+      throw new Error('伺服器未回傳更新後的提醒資料');
+    }
+    return { reminder: json.data.reminder };
+  }
+
+  // 站內通知中心「提醒事項」：刪除獨立提醒
+  public static async deleteReminder(
+    workspaceId: string,
+    reminderId: string
+  ): Promise<{ deletedId: string }> {
+    const wsTarget = workspaceId || 'ws-default';
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/reminders/${encodeURIComponent(reminderId)}`;
+    const json = await this.requestJSON<{ code?: number; data?: { deletedId?: string } }>(
+      url,
+      {
+        method: 'DELETE',
+        headers: this.getHeaders(),
+      },
+      { fallbackMsg: '刪除提醒失敗', skipUnauthorizedRedirect: true }
+    );
+    return { deletedId: json?.data?.deletedId || reminderId };
   }
 
   // 網頁連結卡片：透過後端安全抓取目標網頁 Metadata（含 SSRF 防護）

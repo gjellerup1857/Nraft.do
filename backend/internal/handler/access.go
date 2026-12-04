@@ -411,6 +411,22 @@ func WorkspaceAccessMiddleware(dataDir string) func(http.Handler) http.Handler {
 				return
 			}
 
+			// 0.75 區塊評論發表／回覆 (POST /comments)：允許具檢視權限的成員（含 viewer 與受邀單篇檢視者）進入 handler，
+			// 由 CreateComment 依目標 docId 嚴格檢核文件可見權限（絕不允許修改文件正文）
+			if subPath == "/comments" && method == http.MethodPost {
+				if wsRole == "" {
+					_, hasAnyDoc := FilterMetaForUser(dataDir, wsID, wsRole, userEmail, meta)
+					if !hasAnyDoc {
+						http.Error(w, `{"error":"Forbidden: 您沒有此工作區的評論權限"}`, http.StatusForbidden)
+						return
+					}
+				}
+				ctx := context.WithValue(r.Context(), WorkspaceRoleKey, wsRole)
+				ctx = context.WithValue(ctx, UserEmailKey, userEmail)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
 			// 1. 若為單篇文檔路由 (/docs/{id} 及其子動作 /move, /publish, /unpublish, /restore, /export)
 			if docID != "" && strings.HasPrefix(subPath, "/docs/") {
 				if !isSafeDocID(docID) {

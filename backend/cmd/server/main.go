@@ -140,6 +140,8 @@ func main() {
 	// 1.5 公開協作/分享文檔存取與更新 (支援 link_edit 與 link_view，免登入或跨工作區存取)
 	r.Get("/api/v1/public/docs/{id}", docHandler.GetPublicSharedDoc)
 	r.Put("/api/v1/public/docs/{id}", docHandler.SavePublicSharedDoc)
+	r.Post("/api/v1/public/docs/{id}/blocks/{blockId}/comments", taskHandler.CreatePublicBlockComment)
+	r.Post("/api/v1/public/docs/{id}/blocks/{blockId}/reactions", taskHandler.TogglePublicBlockReaction)
 	r.Post("/api/v1/ai/chat", aiHandler.StreamChat)
 	r.Post("/api/v1/ai/models", aiHandler.FetchModels)
 
@@ -196,6 +198,12 @@ func main() {
 			ws.Post("/tasks/batch-create", taskHandler.BatchCreateTasks)
 			ws.Get("/notifications", taskHandler.ListNotifications)
 			ws.Post("/notifications/read", taskHandler.MarkNotificationsRead)
+			ws.Delete("/notifications/{id}", taskHandler.DeleteNotification)
+			ws.Post("/comments", taskHandler.CreateComment)
+			ws.Get("/reminders", taskHandler.ListReminders)
+			ws.Post("/reminders", taskHandler.CreateReminder)
+			ws.Patch("/reminders/{id}", taskHandler.PatchReminder)
+			ws.Delete("/reminders/{id}", taskHandler.DeleteReminder)
 
 			// 垃圾桶生命週期管理
 			ws.Get("/trash", docHandler.GetTrash)
