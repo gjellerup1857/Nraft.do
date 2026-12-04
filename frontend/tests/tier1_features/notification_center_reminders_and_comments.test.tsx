@@ -1061,4 +1061,85 @@ describe('通知中心 UI（圖片 1-4）與評論訊息遷移至通知中心（
     );
     expect(guestSidebar.textContent).toContain('側欄直接回覆成功');
   });
+
+  it('TC-BLOCK-CONTEXT-MENU-SOCIAL: 右鍵段落選單點「表情回應」立即顯示表情膠囊、點「新增評論」直接展開浮動評論輸入框並落盤', async () => {
+    activeView.value = 'editor';
+    isSharedDocView.value = false;
+    currentDocRole.value = 'owner';
+    showFormatPanel.value = true;
+    editorRightSidebarMode.value = 'inspector';
+
+    const docWithPlainPara: Document = createMockDocument({
+      id: 'doc-ctx-social',
+      workspaceId: 'ws-notif-ui',
+      title: '自然語言查詢',
+      blocks: [
+        {
+          id: 'blk-scope-1',
+          type: 'paragraph',
+          content: '第一期支援範圍：',
+          meta: {},
+        },
+      ],
+    });
+    currentDoc.value = docWithPlainPara;
+
+    function CtxHarness() {
+      const [doc, setDoc] = useState<Document>(docWithPlainPara);
+      return h(BlockEditor, {
+        document: doc,
+        allDocs: [],
+        backlinks: [],
+        onSave: (next) => {
+          setDoc(next);
+          currentDoc.value = next;
+        },
+        onDocLinkClick: vi.fn(),
+        onQuickCreateDoc: vi.fn(async () => docWithPlainPara),
+      });
+    }
+
+    const { container, unmount } = mountComponent(h(CtxHarness, null));
+    unmountFn = unmount;
+    await waitNextTick(25);
+
+    const blockItemEl = container.querySelector('#block-blk-scope-1 .nraft-block-item') as HTMLElement;
+    expect(blockItemEl).not.toBeNull();
+
+    // 1. 對段落按右鍵開啟 BlockContextMenu -> 點擊「表情回應」展開子選單 -> 點擊 😄 -> 立即顯示 😄 1 膠囊
+    blockItemEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));
+    await waitNextTick();
+    const reactMenuRow = container.querySelector('[data-testid="block-context-add-reaction"]') as HTMLElement;
+    expect(reactMenuRow).not.toBeNull();
+    reactMenuRow.click();
+    await waitNextTick();
+    const reactSub = container.querySelector('[data-testid="block-context-reaction-sub"]')!;
+    expect(reactSub).not.toBeNull();
+    (Array.from(reactSub.querySelectorAll('button')).find((b) => b.textContent === '😄') as HTMLButtonElement).click();
+    await waitNextTick(25);
+
+    const smilePill = container.querySelector('[data-testid="block-reaction-pill-blk-scope-1-😄"]')!;
+    expect(smilePill).not.toBeNull();
+    expect(smilePill.textContent).toContain('1');
+
+    // 2. 再次按右鍵 -> 點擊「新增評論」-> 直接淡紫高亮段落並開啟浮動「評論」討論串 Popover，輸入送出立即顯示 1 則評論
+    blockItemEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));
+    await waitNextTick();
+    (container.querySelector('[data-testid="block-context-add-comment"]') as HTMLElement).click();
+    await waitNextTick(25);
+
+    const popover = container.querySelector('[data-testid="block-comment-popover-blk-scope-1"]')!;
+    expect(popover).not.toBeNull();
+    const input = popover.querySelector('[data-testid="block-comment-input"]') as HTMLInputElement;
+    input.value = '確認第一期指標範圍';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitNextTick();
+    (popover.querySelector('form') as HTMLFormElement).dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true })
+    );
+    await waitNextTick(25);
+
+    expect(container.querySelector('[data-testid="block-comment-summary-btn-blk-scope-1"]')?.textContent).toContain('1 則評論');
+    expect(popover.textContent).toContain('確認第一期指標範圍');
+  });
 });

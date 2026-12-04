@@ -1086,16 +1086,27 @@ function BlockItemImpl({
         </div>
       )}
       <div class="nraft-block-item__content">
-        {/* 唯讀／未登入訪客快捷懸浮按鈕（對任意區塊新增第一個表情或開啟評論討論串） */}
-        {readOnly && allowSocial && block.type !== 'link' && block.type !== 'page_break' && block.type !== 'divider' && (
-          <BlockSocialHoverActions
-            blockId={block.id}
-            blockIndex={index}
-            isCommentPopoverOpen={isCommentPopoverOpen}
-            onToggleReaction={onToggleLinkReaction}
-            onOpenCommentPopover={onOpenCommentPopover}
-          />
-        )}
+        {/* 快捷懸浮社群按鈕（編輯模式對文字類區塊＋唯讀／未登入模式對任意區塊，皆可一鍵加表情或開啟評論） */}
+        {allowSocial &&
+          block.type !== 'link' &&
+          block.type !== 'page_break' &&
+          block.type !== 'divider' &&
+          (readOnly ||
+            block.type === 'paragraph' ||
+            block.type === 'heading' ||
+            block.type === 'todo' ||
+            block.type === 'list' ||
+            block.type === 'quote' ||
+            block.type === 'callout' ||
+            block.type === 'toggle') && (
+            <BlockSocialHoverActions
+              blockId={block.id}
+              blockIndex={index}
+              isCommentPopoverOpen={isCommentPopoverOpen}
+              onToggleReaction={onToggleLinkReaction}
+              onOpenCommentPopover={onOpenCommentPopover}
+            />
+          )}
         {/* 1. 標題區塊 (H1, H2, H3) */}
         {block.type === 'heading' && (
           <div

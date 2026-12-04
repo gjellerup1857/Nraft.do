@@ -19,7 +19,7 @@ export interface BlockContextMenuProps {
   onDelete?: (index: number) => void;
 }
 
-const QUICK_REACTIONS = ['👍', '❤️', '🎉', '💡', '🔥'];
+const QUICK_REACTIONS = ['😄', '👍', '❤️', '🎉', '💡', '🔥', '👀', '🚀'];
 const REMINDER_OPTIONS = [
   { id: 'today', label: '今天稍後 (18:00)' },
   { id: 'tomorrow', label: '明天上午 (09:00)' },
@@ -44,13 +44,33 @@ export function BlockContextMenu({
   onDelete,
 }: BlockContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const subCloseTimerRef = useRef<number | null>(null);
   const [showReactionSub, setShowReactionSub] = useState(false);
   const [showReminderSub, setShowReminderSub] = useState(false);
+  const [openSubLeft, setOpenSubLeft] = useState(false);
   const [coords, setCoords] = useState({ left: x, top: y });
+
+  const cancelSubClose = () => {
+    if (subCloseTimerRef.current !== null) {
+      window.clearTimeout(subCloseTimerRef.current);
+      subCloseTimerRef.current = null;
+    }
+  };
+
+  const scheduleSubClose = (target: 'reaction' | 'reminder') => {
+    cancelSubClose();
+    subCloseTimerRef.current = window.setTimeout(() => {
+      if (target === 'reaction') setShowReactionSub(false);
+      else setShowReminderSub(false);
+      subCloseTimerRef.current = null;
+    }, 160);
+  };
+
+  useEffect(() => () => cancelSubClose(), []);
 
   const isCard = block.type === 'card' || block.meta?.group === 'card';
 
-  // 視窗邊界防溢出定位
+  // 視窗邊界防溢出定位（並計算子選單是否應向左展開避免超出右側邊界）
   useEffect(() => {
     if (menuRef.current) {
       const rect = menuRef.current.getBoundingClientRect();
@@ -68,6 +88,7 @@ export function BlockContextMenu({
       }
 
       setCoords({ left: nextLeft, top: nextTop });
+      setOpenSubLeft(nextLeft + rect.width + 260 > viewportWidth - 12);
     }
   }, [x, y]);
 
@@ -165,7 +186,10 @@ export function BlockContextMenu({
       {/* 3. 新增評論 */}
       <div
         class="nui-block-context-menu__item"
-        onClick={() => {
+        data-testid="block-context-add-comment"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
           onClose();
           onAddComment?.(index);
         }}
@@ -181,9 +205,20 @@ export function BlockContextMenu({
       {/* 4. 表情回應 */}
       <div
         class="nui-block-context-menu__item nui-block-context-menu__item--has-sub"
-        onMouseEnter={() => setShowReactionSub(true)}
-        onMouseLeave={() => setShowReactionSub(false)}
-        onClick={() => setShowReactionSub(!showReactionSub)}
+        data-testid="block-context-add-reaction"
+        onMouseDown={(e) => e.stopPropagation()}
+        onMouseEnter={() => {
+          cancelSubClose();
+          setShowReminderSub(false);
+          setShowReactionSub(true);
+        }}
+        onMouseLeave={() => scheduleSubClose('reaction')}
+        onClick={(e) => {
+          e.stopPropagation();
+          cancelSubClose();
+          setShowReminderSub(false);
+          setShowReactionSub(true);
+        }}
       >
         <span class="nui-block-context-menu__icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -197,14 +232,21 @@ export function BlockContextMenu({
         <span class="nui-block-context-menu__arrow">›</span>
 
         {showReactionSub && (
-          <div class="nui-block-context-menu__sub nui-block-context-menu__sub--reactions">
+          <div
+            class={`nui-block-context-menu__sub nui-block-context-menu__sub--reactions ${openSubLeft ? 'nui-block-context-menu__sub--left' : ''}`}
+            data-testid="block-context-reaction-sub"
+            onMouseEnter={cancelSubClose}
+            onMouseLeave={() => scheduleSubClose('reaction')}
+          >
             {QUICK_REACTIONS.map((em) => (
               <button
                 key={em}
                 type="button"
                 class="reaction-pick-btn"
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
+                  cancelSubClose();
                   onClose();
                   onAddReaction?.(index, em);
                 }}
@@ -219,9 +261,19 @@ export function BlockContextMenu({
       {/* 5. 提醒我... */}
       <div
         class="nui-block-context-menu__item nui-block-context-menu__item--has-sub"
-        onMouseEnter={() => setShowReminderSub(true)}
-        onMouseLeave={() => setShowReminderSub(false)}
-        onClick={() => setShowReminderSub(!showReminderSub)}
+        onMouseDown={(e) => e.stopPropagation()}
+        onMouseEnter={() => {
+          cancelSubClose();
+          setShowReactionSub(false);
+          setShowReminderSub(true);
+        }}
+        onMouseLeave={() => scheduleSubClose('reminder')}
+        onClick={(e) => {
+          e.stopPropagation();
+          cancelSubClose();
+          setShowReactionSub(false);
+          setShowReminderSub(true);
+        }}
       >
         <span class="nui-block-context-menu__icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -233,13 +285,19 @@ export function BlockContextMenu({
         <span class="nui-block-context-menu__arrow">›</span>
 
         {showReminderSub && (
-          <div class="nui-block-context-menu__sub nui-block-context-menu__sub--reminder">
+          <div
+            class={`nui-block-context-menu__sub nui-block-context-menu__sub--reminder ${openSubLeft ? 'nui-block-context-menu__sub--left' : ''}`}
+            onMouseEnter={cancelSubClose}
+            onMouseLeave={() => scheduleSubClose('reminder')}
+          >
             {REMINDER_OPTIONS.map((opt) => (
               <div
                 key={opt.id}
                 class="nui-block-context-menu__item"
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
+                  cancelSubClose();
                   onClose();
                   onSetReminder?.(index, opt.id === 'clear' ? '' : opt.label);
                 }}
