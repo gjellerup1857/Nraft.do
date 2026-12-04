@@ -1,6 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { Block, BlockType, Document } from '../../types';
+import { Block, BlockType, Document, LinkCardLayout } from '../../types';
 import {
   inspectorSidebarWidth,
   DEFAULT_INSPECTOR_WIDTH,
@@ -37,6 +37,7 @@ export type FormatApplyUpdates = {
     indent?: number;
     imageSize?: 'auto' | 'large';
     imageFit?: 'fill' | 'fit';
+    linkLayout?: LinkCardLayout;
   };
 };
 
@@ -45,6 +46,7 @@ const NON_BODY_CONTENT_TYPES = new Set([
   'divider',
   'page_break',
   'image',
+  'link',
   'table',
   'kanban',
   'math',
@@ -86,10 +88,13 @@ export function deriveBlockFormatState(currentBlock?: Block) {
   const isTodo = blockType === 'todo';
   const isQuote = blockType === 'quote';
   const isImage = blockType === 'image';
+  const isLink = blockType === 'link';
   const isBulletList = blockType === 'list' && !meta?.ordered;
   const isOrderedList = blockType === 'list' && !!meta?.ordered;
   const activeImageSize: 'auto' | 'large' = meta?.imageSize === 'large' ? 'large' : 'auto';
   const activeImageFit: 'fill' | 'fit' = meta?.imageFit === 'fill' ? 'fill' : 'fit';
+  const activeLinkLayout: LinkCardLayout =
+    meta?.linkLayout === 'small' || meta?.linkLayout === 'card' ? meta.linkLayout : 'regular';
 
   return {
     blockType,
@@ -103,10 +108,12 @@ export function deriveBlockFormatState(currentBlock?: Block) {
     isTodo,
     isQuote,
     isImage,
+    isLink,
     isBulletList,
     isOrderedList,
     activeImageSize,
     activeImageFit,
+    activeLinkLayout,
   };
 }
 
@@ -273,10 +280,12 @@ export function InspectorPanel({
     isTodo,
     isQuote,
     isImage,
+    isLink,
     isBulletList,
     isOrderedList,
     activeImageSize,
     activeImageFit,
+    activeLinkLayout,
   } = formatState;
 
   const [selectedColor, setSelectedColor] = useState<string>('#18181b');
@@ -462,6 +471,14 @@ export function InspectorPanel({
     onApplyFormat({
       style: {
         imageFit: fit,
+      },
+    });
+  };
+
+  const handleLinkLayout = (layout: LinkCardLayout) => {
+    onApplyFormat({
+      style: {
+        linkLayout: layout,
       },
     });
   };
@@ -1047,8 +1064,8 @@ export function InspectorPanel({
               </div>
             )}
 
-            {/* 1. 主題標題組 (非圖片區塊時顯示，完全對齊圖 7: 主題) */}
-            {!isImage && (
+            {/* 1. 主題標題組 (非圖片/連結卡片區塊時顯示，完全對齊圖 7: 主題) */}
+            {!isImage && !isLink && (
             <div class="format-section">
               <div class="format-section-title">主題</div>
               <div class="capsule-button-row">
@@ -1081,7 +1098,7 @@ export function InspectorPanel({
             )}
 
             {/* 2. 內容層級組 */}
-            {!isImage && (
+            {!isImage && !isLink && (
             <div class="format-section">
               <div class="format-section-title">內容</div>
               <div class="capsule-button-row">
@@ -1114,7 +1131,7 @@ export function InspectorPanel({
             )}
 
             {/* 3. 群組 (完全對齊圖 7: 頁面 / 卡片) */}
-            {!isImage && (
+            {!isImage && !isLink && (
             <div class="format-section">
               <div class="format-section-title">群組</div>
               <div class="capsule-button-row">
@@ -1218,6 +1235,55 @@ export function InspectorPanel({
                 </div>
               </div>
             </div>
+
+            {/* 4.5 選中連結卡片時：1:1 對標附圖 3~5 右側「佈局（小 / 標準 / 卡片）」三種外觀切換 */}
+            {isLink && (
+              <div class="format-section" data-testid="inspector-link-layout-controls">
+                <div class="format-section-title">佈局</div>
+                <div class="nui-link-layout-grid">
+                  <button
+                    type="button"
+                    data-testid="inspector-link-layout-small"
+                    class={`nui-link-layout-btn ${activeLinkLayout === 'small' ? 'active' : ''}`}
+                    aria-pressed={activeLinkLayout === 'small'}
+                    title="小（精簡單行）"
+                    onClick={() => handleLinkLayout('small')}
+                  >
+                    <svg width="26" height="18" viewBox="0 0 26 18" fill="none" aria-hidden="true">
+                      <rect x="2" y="5" width="7" height="8" rx="1.5" fill="#4f46e5" opacity="0.85" />
+                      <line x1="12" y1="9" x2="23" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inspector-link-layout-regular"
+                    class={`nui-link-layout-btn ${activeLinkLayout === 'regular' ? 'active' : ''}`}
+                    aria-pressed={activeLinkLayout === 'regular'}
+                    title="標準（縮圖＋摘要）"
+                    onClick={() => handleLinkLayout('regular')}
+                  >
+                    <svg width="26" height="18" viewBox="0 0 26 18" fill="none" aria-hidden="true">
+                      <rect x="2" y="3" width="8" height="12" rx="1.5" fill="#4f46e5" opacity="0.85" />
+                      <line x1="13" y1="6.5" x2="23" y2="6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                      <line x1="13" y1="11.5" x2="20" y2="11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.65" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inspector-link-layout-card"
+                    class={`nui-link-layout-btn ${activeLinkLayout === 'card' ? 'active' : ''}`}
+                    aria-pressed={activeLinkLayout === 'card'}
+                    title="卡片（頂部封面大圖）"
+                    onClick={() => handleLinkLayout('card')}
+                  >
+                    <svg width="26" height="18" viewBox="0 0 26 18" fill="none" aria-hidden="true">
+                      <rect x="4" y="2" width="18" height="8.5" rx="1.5" fill="#4f46e5" opacity="0.85" />
+                      <line x1="4" y1="14" x2="18" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 5. 裝飾 (完全對齊圖 7: ▎焦點 / ⬚ 區塊) */}
             <div class="format-section">

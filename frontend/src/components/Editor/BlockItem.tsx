@@ -3,6 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'preac
 import { Block, BlockType } from '../../types';
 import { CardBlockItem } from './CardBlockItem';
 import { PageBlockItem } from './PageBlockItem';
+import { LinkBlockItem } from './LinkBlockItem';
 import { TableBlockItem } from './TableBlockItem';
 import { KanbanBlockItem } from './KanbanBlockItem';
 import { CodeBlockItem } from './CodeBlockItem';
@@ -44,6 +45,12 @@ interface BlockItemProps {
   onDragStart?: (e: DragEvent, index: number) => void;
   onDragEnd?: (e: DragEvent) => void;
   onOpenImageLightbox?: (blockId: string) => void;
+  isLinkMenuOpen?: boolean;
+  onOpenLinkMenu?: (anchor: { x: number; y: number }, block: Block, index: number) => void;
+  onToggleLinkReaction?: (index: number, emoji: string) => void;
+  onAddLinkComment?: (index: number, commentText: string) => void;
+  onRemoveBlockComment?: (index: number, commentId: string) => void;
+  onClearBlockReminder?: (index: number) => void;
 }
 
 /**
@@ -327,6 +334,12 @@ function BlockItemImpl({
   onDragStart,
   onDragEnd,
   onOpenImageLightbox,
+  isLinkMenuOpen = false,
+  onOpenLinkMenu,
+  onToggleLinkReaction,
+  onAddLinkComment,
+  onRemoveBlockComment,
+  onClearBlockReminder,
 }: BlockItemProps) {
   const readOnly =
     rawReadOnly ||
@@ -956,6 +969,10 @@ function BlockItemImpl({
       onContextMenu={readOnly ? undefined : (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (block.type === 'link' && onOpenLinkMenu) {
+          onOpenLinkMenu({ x: e.clientX, y: e.clientY }, block, index);
+          return;
+        }
         // 普通區塊右鍵亦可呼叫通用選單
         onOpenContextMenu?.(e, block, index);
       }}
@@ -1275,6 +1292,24 @@ function BlockItemImpl({
             </div>
           );
         })()}
+
+        {/* 7.5 網頁連結卡片區塊 (Link Card - 支援小 / 標準 / 卡片三種佈局與完整 Hover 選單) */}
+        {block.type === 'link' && (
+          <LinkBlockItem
+            block={block}
+            index={index}
+            readOnly={readOnly}
+            isMenuOpen={isLinkMenuOpen}
+            onFocusSelect={onFocusSelect}
+            onEnter={(idx) => onEnter(idx)}
+            onDeleteBlock={doDeleteBlock}
+            onOpenLinkMenu={onOpenLinkMenu}
+            onToggleReaction={onToggleLinkReaction}
+            onAddComment={onAddLinkComment}
+            onRemoveComment={onRemoveBlockComment}
+            onClearReminder={onClearBlockReminder}
+          />
+        )}
 
         {/* 8. 分隔線 (Divider：優先套用單一區塊 dividerVariant 4 種樣式，否則向下相容文檔全域 dividerStyle) */}
         {block.type === 'divider' && (() => {
@@ -1625,7 +1660,13 @@ function areBlockItemPropsEqual(prev: BlockItemProps, next: BlockItemProps): boo
     prev.onOpenContextMenu === next.onOpenContextMenu &&
     prev.onDragStart === next.onDragStart &&
     prev.onDragEnd === next.onDragEnd &&
-    prev.onOpenImageLightbox === next.onOpenImageLightbox
+    prev.onOpenImageLightbox === next.onOpenImageLightbox &&
+    prev.isLinkMenuOpen === next.isLinkMenuOpen &&
+    prev.onOpenLinkMenu === next.onOpenLinkMenu &&
+    prev.onToggleLinkReaction === next.onToggleLinkReaction &&
+    prev.onAddLinkComment === next.onAddLinkComment &&
+    prev.onRemoveBlockComment === next.onRemoveBlockComment &&
+    prev.onClearBlockReminder === next.onClearBlockReminder
   );
 }
 

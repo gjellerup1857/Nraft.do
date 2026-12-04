@@ -3,6 +3,7 @@ import {
   cleanCopiedPlainText,
   escapeHtml,
   formatDocumentAsMarkdown,
+  isSafeInlineUrl,
   isSafeMediaUrl,
   renderInlineMarkdown,
   stripInlineMarkdown,
@@ -539,6 +540,25 @@ export function formatDocumentAsWordHtml(doc: Document): string {
         bodyParts.push(
           `<div class="subpage-card"><div class="subpage-title">${cardTitle}</div>${
             excerpt ? `<div class="subpage-excerpt">${excerpt}</div>` : ''
+          }</div>`
+        );
+        break;
+      }
+
+      case 'link': {
+        const rawUrl = String(b.meta?.url || b.content || '').trim();
+        const linkTitle = escapeHtml(
+          cleanCopiedPlainText(String(b.meta?.linkTitle || '')) || rawUrl
+        );
+        const linkDesc = escapeHtml(
+          cleanCopiedPlainText(String(b.meta?.linkDescription || ''))
+        );
+        const safeHref = isSafeInlineUrl(rawUrl) ? escapeHtml(rawUrl) : '';
+        bodyParts.push(
+          `<div class="subpage-card"><div class="subpage-title">${
+            safeHref ? `<a href="${safeHref}">${linkTitle}</a>` : linkTitle
+          }</div>${linkDesc ? `<div class="subpage-excerpt">${linkDesc}</div>` : ''}${
+            rawUrl ? `<div class="subpage-excerpt">${escapeHtml(rawUrl)}</div>` : ''
           }</div>`
         );
         break;
@@ -1454,6 +1474,20 @@ function computeDocumentImageLayout(
           : [];
         const height = 46 + excerptLines.length * 20;
         commands.push({ kind: 'card', title: cardTitle, excerptLines, y: cursorY, height });
+        cursorY += height + 12;
+        break;
+      }
+
+      case 'link': {
+        const rawUrl = String(b.meta?.url || b.content || '').trim();
+        const linkTitle = cleanCopiedPlainText(String(b.meta?.linkTitle || '')) || rawUrl || '網頁連結';
+        const linkDesc = cleanCopiedPlainText(String(b.meta?.linkDescription || ''));
+        const subText = [linkDesc, rawUrl].filter(Boolean).join(' — ');
+        const excerptLines = subText
+          ? wrapTextLines(subText, contentWidth - 36, measureWithFont(`400 13.5px ${FONT_SANS}`, 13.5)).slice(0, 3)
+          : [];
+        const height = 46 + excerptLines.length * 20;
+        commands.push({ kind: 'card', title: linkTitle, excerptLines, y: cursorY, height });
         cursorY += height + 12;
         break;
       }

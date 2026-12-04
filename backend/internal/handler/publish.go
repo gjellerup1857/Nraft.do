@@ -1500,6 +1500,81 @@ func renderBlockWithContext(blk model.Block, orderedLabel string, docDividerStyl
 			titleHTML = fmt.Sprintf(`<a href="%s.html" style="font-weight: 600; font-size: 1.05rem; color: #1e293b; text-decoration: none;">🪪 %s</a>`, html.EscapeString(subID), title)
 		}
 		return fmt.Sprintf(`<div class="card-subpage" style="margin: 16px 0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.05);"><div style="background: linear-gradient(135deg, #4f46e5 0%%, #06b6d4 100%%); height: 28px;"></div><div style="padding: 12px 16px;">%s<div style="font-size: 0.88rem; color: #64748b; margin-top: 4px;">%s</div></div></div>`+"\n", titleHTML, excerpt)
+	case "link":
+		rawURL := strings.TrimSpace(blk.Content)
+		title := ""
+		desc := ""
+		imgURL := ""
+		faviconURL := ""
+		layout := "regular"
+		if blk.Meta != nil {
+			if u, ok := blk.Meta["url"].(string); ok && strings.TrimSpace(u) != "" {
+				rawURL = strings.TrimSpace(u)
+			}
+			if t, ok := blk.Meta["linkTitle"].(string); ok && strings.TrimSpace(t) != "" {
+				title = strings.TrimSpace(t)
+			}
+			if d, ok := blk.Meta["linkDescription"].(string); ok && strings.TrimSpace(d) != "" {
+				desc = strings.TrimSpace(d)
+			}
+			if im, ok := blk.Meta["linkImage"].(string); ok && strings.TrimSpace(im) != "" {
+				imgURL = strings.TrimSpace(im)
+			}
+			if fv, ok := blk.Meta["linkFavicon"].(string); ok && strings.TrimSpace(fv) != "" {
+				faviconURL = strings.TrimSpace(fv)
+			}
+			if ly, ok := blk.Meta["linkLayout"].(string); ok && (ly == "small" || ly == "regular" || ly == "card") {
+				layout = ly
+			}
+		}
+		if !isSafePublishHrefURL(rawURL) {
+			return fmt.Sprintf("<p>%s</p>\n", html.EscapeString(rawURL))
+		}
+		if title == "" {
+			title = rawURL
+		}
+		displayURL := strings.TrimPrefix(strings.TrimPrefix(rawURL, "https://"), "http://")
+		escURL := html.EscapeString(rawURL)
+		escTitle := html.EscapeString(title)
+		escDesc := html.EscapeString(desc)
+		escDisplayURL := html.EscapeString(displayURL)
+		safeImg := ""
+		if isSafePublishMediaURL(imgURL) {
+			safeImg = html.EscapeString(imgURL)
+		}
+		safeFav := ""
+		if isSafePublishMediaURL(faviconURL) {
+			safeFav = html.EscapeString(faviconURL)
+		}
+		favImg := ""
+		if safeFav != "" {
+			favImg = fmt.Sprintf(`<img src="%s" alt="" style="width:14px;height:14px;border-radius:3px;object-fit:contain;flex-shrink:0;" />`, safeFav)
+		}
+		if layout == "small" {
+			return fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;gap:10px;margin:12px 0;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;text-decoration:none;color:#18181b;">%s<span style="font-weight:600;font-size:0.94rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</span><span style="font-size:0.82rem;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto;">%s</span></a>`+"\n", escURL, favImg, escTitle, escDisplayURL)
+		}
+		if layout == "card" {
+			coverHTML := ""
+			if safeImg != "" {
+				coverHTML = fmt.Sprintf(`<div style="width:100%%;height:180px;overflow:hidden;background:#f8fafc;"><img src="%s" alt="%s" style="width:100%%;height:100%%;object-fit:cover;display:block;" /></div>`, safeImg, escTitle)
+			}
+			descHTML := ""
+			if escDesc != "" {
+				descHTML = fmt.Sprintf(`<div style="font-size:0.86rem;color:#64748b;margin-top:4px;line-height:1.5;">%s</div>`, escDesc)
+			}
+			return fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer" style="display:block;margin:14px 0;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff;text-decoration:none;color:#18181b;">%s<div style="padding:12px 14px;"><div style="font-weight:600;font-size:0.98rem;">%s</div>%s</div><div style="display:flex;align-items:center;gap:6px;padding:7px 14px;background:#f4f4f6;border-top:1px solid rgba(0,0,0,0.04);font-size:0.78rem;color:#64748b;">%s<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</span></div></a>`+"\n", escURL, coverHTML, escTitle, descHTML, favImg, escDisplayURL)
+		}
+		thumbHTML := ""
+		if safeImg != "" {
+			thumbHTML = fmt.Sprintf(`<img src="%s" alt="%s" style="width:104px;height:62px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#f1f5f9;" />`, safeImg, escTitle)
+		} else if safeFav != "" {
+			thumbHTML = fmt.Sprintf(`<div style="width:44px;height:44px;border-radius:10px;background:#f8fafc;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><img src="%s" alt="" style="width:24px;height:24px;object-fit:contain;" /></div>`, safeFav)
+		}
+		descHTML := ""
+		if escDesc != "" {
+			descHTML = fmt.Sprintf(`<div style="font-size:0.84rem;color:#64748b;margin-top:3px;line-height:1.45;">%s</div>`, escDesc)
+		}
+		return fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer" style="display:block;margin:14px 0;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff;text-decoration:none;color:#18181b;"><div style="display:flex;align-items:center;gap:12px;padding:10px 12px;">%s<div style="min-width:0;flex:1;"><div style="font-weight:600;font-size:0.95rem;color:#18181b;">%s</div>%s</div></div><div style="display:flex;align-items:center;gap:6px;padding:6px 12px;background:#f4f4f6;border-top:1px solid rgba(0,0,0,0.04);font-size:0.78rem;color:#64748b;">%s<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</span></div></a>`+"\n", escURL, thumbHTML, escTitle, descHTML, favImg, escDisplayURL)
 	default:
 		attrs := buildTextBlockAttrs(blk.Meta)
 		return fmt.Sprintf("<p%s>%s</p>\n", attrs, content)

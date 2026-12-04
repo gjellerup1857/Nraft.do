@@ -10,6 +10,7 @@ export type BlockType =
   | 'page_break'
   | 'card'
   | 'page'
+  | 'link'
   | 'table'
   | 'kanban'
   | 'math'
@@ -18,6 +19,19 @@ export type BlockType =
   | 'attachment'
   | 'toggle'
   | 'callout';
+
+export type LinkCardLayout = 'small' | 'regular' | 'card';
+
+export interface LinkPreviewData {
+  url: string;
+  title: string;
+  description: string;
+  image?: string;
+  favicon?: string;
+  siteName?: string;
+  fetched: boolean;
+  error?: string;
+}
 
 export type KanbanColumnColor = 'slate' | 'blue' | 'emerald' | 'amber' | 'rose' | 'purple';
 
@@ -87,6 +101,15 @@ export interface Block {
     reactions?: string[];
     isExpanded?: boolean;
     alt?: string;
+    // 網頁連結卡片專屬屬性 (小 / 標準 / 卡片三種佈局與 Metadata)
+    linkLayout?: LinkCardLayout;
+    linkTitle?: string;
+    linkDescription?: string;
+    linkImage?: string;
+    linkFavicon?: string;
+    linkSiteName?: string;
+    linkLoading?: boolean;
+    linkCustomRenamed?: boolean;
     // 圖片區塊顯示尺寸與適應方式 (Nraft.do 規格：默認 auto + fit)
     imageSize?: 'auto' | 'large';
     imageFit?: 'fill' | 'fit';

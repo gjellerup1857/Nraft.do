@@ -251,6 +251,293 @@ describe('TableBlockItem - 單擊選取 / 再點進入編輯 互動回歸測試'
     expect(cell.classList.contains('nui-mini-table__cell--selected')).toBe(true);
     expect(container.querySelector('.nui-table-editing-card-input')).toBeNull();
   });
+
+  it('TC-TBL-EDIT-INLINE-01: 點開儲存格採用原地自適應 textarea 編輯並高亮儲存格本體（不再浮動卡片），Shift+Enter 不退出編輯', async () => {
+    const block = createMockBlock({
+      type: 'table',
+      meta: {
+        tableHeaders: ['類別', '支援內容'],
+        tableRows: [
+          ['指標', '筆數、成功率、完成時間、\n交易金額、樣本量、手續費'],
+          ['維度', '商戶、通道、銀行、時段'],
+        ],
+      },
+    });
+
+    const { container, unmount } = mountComponent(
+      h(TableBlockItem, {
+        block,
+        index: 0,
+        onUpdate: vi.fn(),
+        onDeleteBlock: vi.fn(),
+      })
+    );
+    unmountFn = unmount;
+
+    const targetCell = getDataCell(container, 0, 1);
+
+    // 雙擊進入編輯態
+    targetCell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await waitNextTick();
+
+    // 1. 儲存格本體掛載 --editing 高亮類名且不顯示填滿控點
+    expect(targetCell.classList.contains('nui-mini-table__cell--editing')).toBe(true);
+    expect(targetCell.querySelector('.nui-table-fill-handle')).toBeNull();
+
+    // 2. 編輯控點為原地 textarea + 鏡像撐高層，保留多行文字與游標尾端定位
+    const editor = targetCell.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement | null;
+    expect(editor).not.toBeNull();
+    expect(editor!.tagName).toBe('TEXTAREA');
+    expect(editor!.value).toBe('筆數、成功率、完成時間、\n交易金額、樣本量、手續費');
+    expect(targetCell.querySelector('.nui-table-cell-editor-mirror')).not.toBeNull();
+    expect(document.activeElement).toBe(editor);
+
+    // 3. 按 Shift+Enter 留在原儲存格內換行，不退出編輯
+    editor!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+    await waitNextTick();
+    expect(targetCell.classList.contains('nui-mini-table__cell--editing')).toBe(true);
+    expect(targetCell.querySelector('.nui-table-editing-card-input')).not.toBeNull();
+
+    // 4. 點擊編輯中儲存格本身的留白區（td）仍維持編輯狀態
+    targetCell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    await waitNextTick();
+    expect(targetCell.classList.contains('nui-mini-table__cell--editing')).toBe(true);
+
+    // 5. 驗證 SCSS 契約：移除圓角浮動陰影卡片，改採原地透明零內距 textarea 與儲存格高亮
+    const scssContent = readFileSync(resolve(__dirname, '../../src/styles/main.scss'), 'utf-8');
+    const editingSectionStart = scssContent.indexOf('.nui-table-cell-editor-wrap,');
+    expect(editingSectionStart).toBeGreaterThan(-1);
+    const editingSection = scssContent.slice(editingSectionStart, editingSectionStart + 1200);
+    expect(editingSection).toContain('border-radius: 0;');
+    expect(editingSection).toContain('box-shadow: none;');
+    expect(editingSection).toContain('background: transparent;');
+    expect(editingSection).not.toContain('border-radius: 12px');
+    expect(scssContent).toContain('&--editing');
+    expect(scssContent).toContain('td.nui-mini-table__cell--editing');
+  });
+
+  it('TC-TBL-EDIT-STUCK-01: 編輯格按 Enter 跳往下一列後再點擊其他儲存格，前格必須正常保存並退出編輯樣式（不卡死）', async () => {
+    const onUpdate = vi.fn();
+    const block = createMockBlock({
+      type: 'table',
+      meta: {
+        tableHeaders: ['類別', '支援內容'],
+        tableRows: [
+          ['指標', '筆數、成功率'],
+          ['維度', '商戶、通道、銀行、時段'],
+        ],
+      },
+    });
+
+    const { container, unmount } = mountComponent(
+      h(TableBlockItem, {
+        block,
+        index: 0,
+        onUpdate,
+        onDeleteBlock: vi.fn(),
+      })
+    );
+    unmountFn = unmount;
+
+    const cellRow0 = getDataCell(container, 0, 1);
+    const cellRow1 = getDataCell(container, 1, 1);
+
+    // 1. 進入第 1 列編輯，修改後按 Enter 跳至第 2 列（此路徑原會殘留 editSessionHandledRef=true）
+    cellRow0.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await waitNextTick();
+    const input0 = cellRow0.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement;
+    expect(input0).not.toBeNull();
+    input0.value = '筆數、成功率、完成時間';
+    input0.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitNextTick();
+
+    input0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await waitNextTick();
+
+    // 確認已切至第 2 列進入編輯態，第 1 列不再處於編輯態
+    expect(cellRow0.classList.contains('nui-mini-table__cell--editing')).toBe(false);
+    expect(cellRow1.classList.contains('nui-mini-table__cell--editing')).toBe(true);
+    const input1 = cellRow1.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement | null;
+    expect(input1).not.toBeNull();
+    expect(input1!.value).toBe('商戶、通道、銀行、時段');
+
+    // 2. 在第 2 列編輯後，直接點擊回第 1 列（截圖 2 的觸發情境）
+    input1!.value = '商戶、通道、銀行、時段、幣別';
+    input1!.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitNextTick();
+
+    dispatchPointerClick(cellRow0);
+    await waitNextTick();
+
+    // 3. 驗證第 2 列已完全退出編輯態並寫入新值，絕不殘留任何編輯框或 --editing 樣式
+    expect(container.querySelector('.nui-table-editing-card-input')).toBeNull();
+    expect(container.querySelector('.nui-mini-table__cell--editing')).toBeNull();
+    expect(cellRow1.classList.contains('nui-mini-table__cell--editing')).toBe(false);
+    expect(cellRow0.classList.contains('nui-mini-table__cell--selected')).toBe(true);
+    expect(cellRow1.textContent?.trim()).toBe('商戶、通道、銀行、時段、幣別');
+
+    const lastCallMeta = onUpdate.mock.calls[onUpdate.mock.calls.length - 1][2];
+    expect(lastCallMeta.tableRows[0][1]).toBe('筆數、成功率、完成時間');
+    expect(lastCallMeta.tableRows[1][1]).toBe('商戶、通道、銀行、時段、幣別');
+  });
+
+  it('TC-TBL-EDIT-STUCK-02: Tab 連續編輯後點擊外部被 preventDefault 攔截 blur 的元素，全域安全網仍能提交並清除編輯態', async () => {
+    const onUpdate = vi.fn();
+    const block = createMockBlock({
+      type: 'table',
+      meta: {
+        tableHeaders: ['A', 'B'],
+        tableRows: [['舊A', '舊B']],
+      },
+    });
+
+    const outsidePreventBtn = document.createElement('button');
+    outsidePreventBtn.textContent = 'prevent-blur-outside';
+    outsidePreventBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    document.body.appendChild(outsidePreventBtn);
+    extraCleanup = () => outsidePreventBtn.remove();
+
+    const { container, unmount } = mountComponent(
+      h(TableBlockItem, {
+        block,
+        index: 0,
+        onUpdate,
+        onDeleteBlock: vi.fn(),
+      })
+    );
+    unmountFn = unmount;
+
+    const cellA = getDataCell(container, 0, 0);
+    const cellB = getDataCell(container, 0, 1);
+
+    cellA.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await waitNextTick();
+
+    const inputA = cellA.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement;
+    inputA.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await waitNextTick();
+
+    const inputB = cellB.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement;
+    expect(inputB).not.toBeNull();
+    inputB.value = '新B';
+    inputB.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitNextTick();
+
+    // 點擊會阻止 blur 與冒泡的外部按鈕
+    outsidePreventBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    await waitNextTick();
+
+    expect(container.querySelector('.nui-table-editing-card-input')).toBeNull();
+    expect(container.querySelector('.nui-mini-table__cell--editing')).toBeNull();
+    expect(container.querySelector('.nui-mini-table__cell--selected')).toBeNull();
+    expect(cellB.textContent?.trim()).toBe('新B');
+    const lastMeta = onUpdate.mock.calls[onUpdate.mock.calls.length - 1][2];
+    expect(lastMeta.tableRows[0][1]).toBe('新B');
+  });
+
+  it('TC-TBL-EDIT-STUCK-03: 正常結束或 Escape 取消後，選中儲存格直接鍵盤打字進入編輯再失焦不會卡死且完整保存', async () => {
+    const onUpdate = vi.fn();
+    const block = createMockBlock({
+      type: 'table',
+      meta: {
+        tableHeaders: ['A', 'B'],
+        tableRows: [['1', '2']],
+      },
+    });
+
+    const { container, unmount } = mountComponent(
+      h(TableBlockItem, {
+        block,
+        index: 0,
+        onUpdate,
+        onDeleteBlock: vi.fn(),
+      })
+    );
+    unmountFn = unmount;
+
+    const cellA = getDataCell(container, 0, 0);
+    const cellB = getDataCell(container, 0, 1);
+    const tableWrap = container.querySelector('.nraft-block-item__table-wrap') as HTMLElement;
+
+    // 1. 先編輯 A 格並按 Escape 取消
+    cellA.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await waitNextTick();
+    const inputA = cellA.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement;
+    inputA.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await waitNextTick();
+    expect(container.querySelector('.nui-table-editing-card-input')).toBeNull();
+
+    // 2. 單擊選中 B 格，再直接鍵盤打字 'K' 進入編輯
+    dispatchPointerClick(cellB);
+    await waitNextTick();
+    tableWrap.dispatchEvent(new KeyboardEvent('keydown', { key: 'K', bubbles: true, cancelable: true }));
+    await waitNextTick();
+
+    const inputB = cellB.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement | null;
+    expect(inputB).not.toBeNull();
+    expect(inputB!.value).toBe('K');
+    inputB!.value = 'KPI';
+    inputB!.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitNextTick();
+
+    // 3. 失焦（或點 A 格）後應正確儲存並退出編輯態
+    inputB!.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    await waitNextTick();
+
+    expect(container.querySelector('.nui-table-editing-card-input')).toBeNull();
+    expect(cellB.classList.contains('nui-mini-table__cell--editing')).toBe(false);
+    expect(cellB.textContent?.trim()).toBe('KPI');
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate.mock.calls[0][2].tableRows[0][1]).toBe('KPI');
+  });
+
+  it('TC-TBL-EDIT-STUCK-04: 編輯中按住 Shift 點擊其他儲存格時，先保存退出編輯再擴展範圍選取', async () => {
+    const onUpdate = vi.fn();
+    const block = createMockBlock({
+      type: 'table',
+      meta: {
+        tableHeaders: ['A', 'B'],
+        tableRows: [
+          ['甲', '乙'],
+          ['丙', '丁'],
+        ],
+      },
+    });
+
+    const { container, unmount } = mountComponent(
+      h(TableBlockItem, {
+        block,
+        index: 0,
+        onUpdate,
+        onDeleteBlock: vi.fn(),
+      })
+    );
+    unmountFn = unmount;
+
+    const cell00 = getDataCell(container, 0, 0);
+    const cell11 = getDataCell(container, 1, 1);
+
+    cell00.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await waitNextTick();
+    const input = cell00.querySelector('.nui-table-editing-card-input') as HTMLTextAreaElement;
+    input.value = '甲-改';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitNextTick();
+
+    // 按住 Shift 點擊 (1, 1)
+    cell11.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, shiftKey: true }));
+    await waitNextTick();
+
+    expect(container.querySelector('.nui-table-editing-card-input')).toBeNull();
+    expect(container.querySelector('.nui-mini-table__cell--editing')).toBeNull();
+    expect(cell00.classList.contains('nui-mini-table__cell--in-range')).toBe(true);
+    expect(cell11.classList.contains('nui-mini-table__cell--in-range')).toBe(true);
+    expect(onUpdate).toHaveBeenCalled();
+    expect(onUpdate.mock.calls[0][2].tableRows[0][0]).toBe('甲-改');
+  });
 });
 
 describe('OutlineSidebar - 視窗區塊 ScrollSpy 高亮與側邊欄自動位移測試', () => {

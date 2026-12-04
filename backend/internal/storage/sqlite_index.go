@@ -192,6 +192,7 @@ func (idx *WorkspaceIndex) openOrRebuildLocked() error {
 				removeSQLiteFiles(idx.dbPath)
 				needRebuild = true
 			} else {
+				_ = ensureOptionalSQLiteTables(db)
 				idx.db = db
 				idx.fileInfo, _ = os.Stat(idx.dbPath)
 				return nil
@@ -347,11 +348,38 @@ func initSQLiteSchema(db *sql.DB) error {
 			return err
 		}
 	}
+	if err := ensureOptionalSQLiteTables(db); err != nil {
+		return err
+	}
 	_, err := db.Exec(
 		`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('schema_version', ?);`,
 		strconv.Itoa(CurrentIndexSchemaVersion),
 	)
 	return err
+}
+
+func ensureOptionalSQLiteTables(db *sql.DB) error {
+	optionalStmts := []string{
+		`CREATE TABLE IF NOT EXISTS block_reminders_idx (
+			reminder_key TEXT PRIMARY KEY,
+			doc_id       TEXT NOT NULL,
+			block_id     TEXT NOT NULL,
+			doc_title    TEXT NOT NULL,
+			label        TEXT NOT NULL,
+			reminder_at  INTEGER NOT NULL DEFAULT 0,
+			reminded_at  INTEGER NOT NULL DEFAULT 0,
+			owner_email  TEXT NOT NULL DEFAULT '',
+			updated_at   INTEGER NOT NULL DEFAULT 0
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_block_rem_due ON block_reminders_idx(reminder_at, reminded_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_block_rem_doc ON block_reminders_idx(doc_id);`,
+	}
+	for _, stmt := range optionalStmts {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (idx *WorkspaceIndex) rebuildFromDiskLocked() error {
@@ -693,6 +721,18 @@ func upsertDocTx(tx *sql.Tx, doc model.Document, fallbackOwnerEmail string) erro
 	if _, err := tx.Exec(`DELETE FROM tasks_idx WHERE doc_id = ?;`, doc.ID); err != nil {
 		return err
 	}
+	prevBlockReminders := make(map[string]existingReminderState)
+	if bRows, bErr := tx.Query(`SELECT reminder_key, reminder_at, reminded_at FROM block_reminders_idx WHERE doc_id = ?;`, doc.ID); bErr == nil {
+		for bRows.Next() {
+			var rk string
+			var rAt, rdAt int64
+			if scanErr := bRows.Scan(&rk, &rAt, &rdAt); scanErr == nil {
+				prevBlockReminders[rk] = existingReminderState{reminderAt: rAt, remindedAt: rdAt}
+			}
+		}
+		_ = bRows.Close()
+	}
+	_, _ = tx.Exec(`DELETE FROM block_reminders_idx WHERE doc_id = ?;`, doc.ID)
 	if _, err := tx.Exec(`DELETE FROM daily_notes_idx WHERE doc_id = ?;`, doc.ID); err != nil {
 		return err
 	}
@@ -703,6 +743,49 @@ func upsertDocTx(tx *sql.Tx, doc model.Document, fallbackOwnerEmail string) erro
 	// 軟刪除文件不進活躍任務/每日筆記/日期提及索引
 	if doc.DeletedAt > 0 {
 		return nil
+	}
+
+	// 3.5 寫入非 todo 區塊（連結卡片、子頁卡片等）的到期提醒索引
+	docTitle := strings.TrimSpace(doc.Title)
+	if docTitle == "" {
+		docTitle = "無標題頁面"
+	}
+	blockOwner := strings.ToLower(strings.TrimSpace(doc.OwnerEmail))
+	if blockOwner == "" {
+		blockOwner = strings.ToLower(strings.TrimSpace(fallbackOwnerEmail))
+	}
+	docUpdatedAt := NormalizeTimestampMs(doc.UpdatedAt, 0)
+	for _, blk := range doc.Blocks {
+		if blk.Type == "todo" || strings.TrimSpace(blk.ID) == "" || blk.Meta == nil {
+			continue
+		}
+		remAt := extractMetaInt64(blk.Meta, "reminderAt", "taskReminderAt")
+		if remAt > 0 {
+			remAt = NormalizeTimestampMs(remAt, 0)
+		} else if remStr := extractMetaString(blk.Meta, "reminder", "taskReminder"); remStr != "" {
+			remAt = ParseReminderTimestampMs(remStr)
+		}
+		if remAt <= 0 {
+			continue
+		}
+		label := extractMetaString(blk.Meta, "linkTitle", "cardTitle")
+		if label == "" {
+			label = strings.TrimSpace(blk.Content)
+		}
+		if label == "" {
+			label = docTitle
+		}
+		rk := doc.ID + "::" + blk.ID
+		var remindedAt int64
+		if prev, ok := prevBlockReminders[rk]; ok && prev.reminderAt == remAt {
+			remindedAt = prev.remindedAt
+		}
+		_, _ = tx.Exec(
+			`INSERT OR REPLACE INTO block_reminders_idx(
+				reminder_key, doc_id, block_id, doc_title, label, reminder_at, reminded_at, owner_email, updated_at
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+			rk, doc.ID, blk.ID, docTitle, label, remAt, remindedAt, blockOwner, docUpdatedAt,
+		)
 	}
 
 	// 3. 寫入 tasks_idx
@@ -812,6 +895,7 @@ func (idx *WorkspaceIndex) DeleteDocsBatch(docIDs []string) error {
 			_ = tx.Rollback()
 			return err
 		}
+		_, _ = tx.Exec(`DELETE FROM block_reminders_idx WHERE doc_id = ?;`, id)
 		if _, err := tx.Exec(`DELETE FROM daily_notes_idx WHERE doc_id = ?;`, id); err != nil {
 			_ = tx.Rollback()
 			return err
@@ -1028,7 +1112,32 @@ func (idx *WorkspaceIndex) ProcessDueReminders(nowMs int64, fallbackOwnerEmail s
 		err = closeErr
 		return 0, err
 	}
-	if len(dueList) == 0 {
+	type dueBlockRow struct {
+		reminderKey string
+		docID       string
+		blockID     string
+		docTitle    string
+		label       string
+		ownerEmail  string
+	}
+	var dueBlockList []dueBlockRow
+	if bRows, bErr := tx.Query(
+		`SELECT reminder_key, doc_id, block_id, doc_title, label, owner_email
+		 FROM block_reminders_idx
+		 WHERE reminder_at > 0 AND reminder_at <= ? AND reminded_at = 0
+		 ORDER BY reminder_at ASC, reminder_key ASC;`,
+		nowMs,
+	); bErr == nil {
+		for bRows.Next() {
+			var b dueBlockRow
+			if scanErr := bRows.Scan(&b.reminderKey, &b.docID, &b.blockID, &b.docTitle, &b.label, &b.ownerEmail); scanErr == nil {
+				dueBlockList = append(dueBlockList, b)
+			}
+		}
+		_ = bRows.Close()
+	}
+
+	if len(dueList) == 0 && len(dueBlockList) == 0 {
 		_ = tx.Rollback()
 		return 0, nil
 	}
@@ -1064,6 +1173,39 @@ func (idx *WorkspaceIndex) ProcessDueReminders(nowMs int64, fallbackOwnerEmail s
 		if _, err = tx.Exec(
 			`UPDATE tasks_idx SET reminded_at = ? WHERE task_key = ?;`,
 			nowMs, d.taskKey,
+		); err != nil {
+			return 0, err
+		}
+		created++
+	}
+
+	for _, b := range dueBlockList {
+		targetEmail := strings.ToLower(strings.TrimSpace(b.ownerEmail))
+		if targetEmail == "" {
+			targetEmail = fallbackOwner
+		}
+		displayTitle := strings.TrimSpace(b.label)
+		if displayTitle == "" {
+			displayTitle = strings.TrimSpace(b.docTitle)
+		}
+		payloadObj := map[string]interface{}{
+			"title":   b.docTitle,
+			"content": b.label,
+			"message": fmt.Sprintf("連結與區塊提醒：%s", displayTitle),
+		}
+		payloadBytes, _ := json.Marshal(payloadObj)
+		notifID := "notif-" + uuid.New().String()[:12]
+
+		if _, err = tx.Exec(
+			`INSERT INTO notifications(id, user_email, kind, doc_id, block_id, actor, payload, read_at, created_at)
+			 VALUES(?, ?, 'task_reminder', ?, ?, 'system', ?, 0, ?);`,
+			notifID, targetEmail, b.docID, b.blockID, string(payloadBytes), nowMs,
+		); err != nil {
+			return 0, err
+		}
+		if _, err = tx.Exec(
+			`UPDATE block_reminders_idx SET reminded_at = ? WHERE reminder_key = ?;`,
+			nowMs, b.reminderKey,
 		); err != nil {
 			return 0, err
 		}

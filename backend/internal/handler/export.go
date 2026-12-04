@@ -426,6 +426,32 @@ func BlocksToMarkdown(title string, blocks []model.Block) string {
 			}
 			sb.WriteString(fmt.Sprintf("[📄 %s](%s)\n\n", cardTitle, subDocID))
 
+		case "link":
+			linkURL := strings.TrimSpace(blk.Content)
+			linkTitle := ""
+			linkDesc := ""
+			if blk.Meta != nil {
+				if u, ok := blk.Meta["url"].(string); ok && strings.TrimSpace(u) != "" {
+					linkURL = strings.TrimSpace(u)
+				}
+				if t, ok := blk.Meta["linkTitle"].(string); ok && strings.TrimSpace(t) != "" {
+					linkTitle = strings.TrimSpace(t)
+				}
+				if d, ok := blk.Meta["linkDescription"].(string); ok && strings.TrimSpace(d) != "" {
+					linkDesc = strings.TrimSpace(d)
+				}
+			}
+			if linkURL != "" {
+				if linkTitle == "" {
+					linkTitle = linkURL
+				}
+				if linkDesc != "" {
+					sb.WriteString(fmt.Sprintf("[%s](%s) — %s\n\n", linkTitle, linkURL, linkDesc))
+				} else {
+					sb.WriteString(fmt.Sprintf("[%s](%s)\n\n", linkTitle, linkURL))
+				}
+			}
+
 		case "callout":
 			sb.WriteString("> 💡 " + blk.Content + "\n\n")
 

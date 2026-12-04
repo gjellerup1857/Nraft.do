@@ -2144,6 +2144,17 @@ export function formatBlocksForClipboard(
         }
         break;
       }
+      case 'link': {
+        const linkUrl = (b.meta?.url || b.content || '').trim();
+        const linkTitle = cleanCopiedPlainText(b.meta?.linkTitle || '') || linkUrl;
+        const linkDesc = cleanCopiedPlainText(b.meta?.linkDescription || '');
+        if (linkUrl) {
+          line = linkDesc
+            ? `[${linkTitle}](${linkUrl}) — ${linkDesc}`
+            : `[${linkTitle}](${linkUrl})`;
+        }
+        break;
+      }
       default: {
         // 空白段落直接跳過，防止與其他區塊組合後生出連續空行
         if (!cleanedContent) break;

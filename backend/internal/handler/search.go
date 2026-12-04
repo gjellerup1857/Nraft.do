@@ -129,6 +129,22 @@ func (h *DocHandler) SearchDocs(w http.ResponseWriter, r *http.Request) {
 				if kbLines := extractKanbanTextLines(blk); len(kbLines) > 0 {
 					content = strings.Join(kbLines, " ")
 				}
+			} else if blk.Type == "link" && blk.Meta != nil {
+				parts := make([]string, 0, 3)
+				if t, ok := blk.Meta["linkTitle"].(string); ok && strings.TrimSpace(t) != "" {
+					parts = append(parts, strings.TrimSpace(t))
+				}
+				if d, ok := blk.Meta["linkDescription"].(string); ok && strings.TrimSpace(d) != "" {
+					parts = append(parts, strings.TrimSpace(d))
+				}
+				if u, ok := blk.Meta["url"].(string); ok && strings.TrimSpace(u) != "" {
+					parts = append(parts, strings.TrimSpace(u))
+				} else if strings.TrimSpace(blk.Content) != "" {
+					parts = append(parts, strings.TrimSpace(blk.Content))
+				}
+				if len(parts) > 0 {
+					content = strings.Join(parts, " ")
+				}
 			}
 			runes := []rune(content)
 			lowerRunes := []rune(strings.ToLower(content))

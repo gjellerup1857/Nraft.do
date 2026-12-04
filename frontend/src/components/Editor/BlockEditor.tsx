@@ -1,6 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'preact/hooks';
-import { Document, DocSummary, Block, BlockType, DocSnapshot } from '../../types';
+import { Document, DocSummary, Block, BlockType, DocSnapshot, LinkCardLayout } from '../../types';
 import { parseMarkdownToBlocks } from '../../utils/markdownParser';
 import {
   extractImageFilesFromDataTransfer,
@@ -54,11 +54,21 @@ import { BubbleToolbar, BubblePopoverType } from './BubbleToolbar';
 import { HistorySidebar } from './HistorySidebar';
 import { ExportModal } from './ExportModal';
 import { BlockContextMenu } from './BlockContextMenu';
+import { LinkBlockMenu } from './LinkBlockMenu';
+import { LinkRenameModal } from './LinkRenameModal';
 import { CardStyleModal, CardStyleConfig } from './CardStyleModal';
 import { EditorPluginWidgetsBar } from './EditorPluginWidgetsBar';
 import { SlidesPresentationModal } from './SlidesPresentationModal';
 import { activeSlidesDoc, pendingAISkillPrompt } from '../../state/plugins';
 import { LocalDocStore } from '../../services/idb';
+import { ApiService } from '../../services/api';
+import {
+  extractStandaloneHttpUrl,
+  createLinkCardBlock,
+  mergeLinkPreviewIntoBlock,
+  convertLinkBlockToTextMarkdown,
+  computeBlockReminder,
+} from '../../utils/linkCardHelper';
 import { currentUser, token, clearAuthSession } from '../../state/auth';
 import {
   showFormatPanel,
@@ -304,6 +314,9 @@ function cloneBlocksForUndo(list: Block[]): Block[] {
     if (Array.isArray(b.meta.reactions)) {
       nextMeta.reactions = [...b.meta.reactions];
     }
+    if (Array.isArray(b.meta.comments)) {
+      nextMeta.comments = b.meta.comments.map((c: any) => ({ ...c }));
+    }
     return {
       ...b,
       meta: nextMeta,
@@ -409,6 +422,16 @@ export function BlockEditor({
 
   // 頁面與卡片 9 大功能選單與樣式設定彈窗狀態 (TRANSFER_REQUESTS #3)
   const [blockContextMenu, setBlockContextMenu] = useState<{ x: number; y: number; block: Block; index: number } | null>(null);
+  const [linkBlockMenu, setLinkBlockMenu] = useState<{ x: number; y: number; blockId: string; index: number } | null>(null);
+  const [linkRenameTarget, setLinkRenameTarget] = useState<{
+    blockId: string;
+    index: number;
+    initialTitle: string;
+    initialDescription: string;
+  } | null>(null);
+  const [reloadingLinkIds, setReloadingLinkIds] = useState<Set<string>>(new Set());
+  const activeDocIdRef = useRef<string>(document.id);
+  activeDocIdRef.current = document.id;
   const [cardStyleModalTarget, setCardStyleModalTarget] = useState<{ block: Block; index: number } | null>(null);
   const [showNewCardModal, setShowNewCardModal] = useState(false);
   const isDraggingBlocksRef = useRef<boolean>(false);
@@ -2026,7 +2049,7 @@ export function BlockEditor({
         setTimeout(() => focusBlockStart(0), 30);
       } else {
         const firstBlock = blocks[0];
-        const isNonText = firstBlock.type === 'divider' || firstBlock.type === 'image';
+        const isNonText = firstBlock.type === 'divider' || firstBlock.type === 'image' || firstBlock.type === 'link';
         if (isNonText) {
           const newBlock: Block = {
             id: 'blk-' + Math.random().toString(36).substring(2, 9),
@@ -2503,7 +2526,74 @@ export function BlockEditor({
     toastMessage.value = { text: safeUrls.length > 1 ? `已貼上 ${safeUrls.length} 張圖片` : '已貼上圖片' };
   };
 
-  // 支援貼上圖片（剪貼簿檔案 / HTML 內嵌圖）與 Markdown 格式文字 (自動解析多行/區塊語法為 Block 陣列，或轉換單行行內語法)
+  // 向後端抓取真實網頁 Metadata（OG title / description / image / favicon）並安全回填至指定連結卡片區塊
+  const fetchAndApplyLinkPreview = async (
+    blockId: string,
+    targetUrl: string,
+    forceOverwrite = false
+  ) => {
+    const requestDocId = activeDocIdRef.current;
+    setReloadingLinkIds((prev) => {
+      const next = new Set(prev);
+      next.add(blockId);
+      return next;
+    });
+
+    try {
+      const preview = await ApiService.fetchLinkPreview(targetUrl);
+      if (activeDocIdRef.current !== requestDocId) return;
+
+      const latest = blocksRef.current;
+      const idx = latest.findIndex((b) => b.id === blockId && b.type === 'link');
+      if (idx === -1) return;
+
+      const updated = [...latest];
+      updated[idx] = mergeLinkPreviewIntoBlock(latest[idx], preview, forceOverwrite);
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+
+      if (forceOverwrite) {
+        toastMessage.value = {
+          text: preview.fetched
+            ? '已重新載入連結資訊'
+            : preview.error || '目標網頁無法讀取，已使用網址預設資訊',
+        };
+      }
+    } catch (err: any) {
+      if (activeDocIdRef.current !== requestDocId) return;
+      const latest = blocksRef.current;
+      const idx = latest.findIndex((b) => b.id === blockId && b.type === 'link');
+      if (idx !== -1 && latest[idx].meta?.linkLoading) {
+        const updated = [...latest];
+        updated[idx] = {
+          ...latest[idx],
+          meta: {
+            ...(latest[idx].meta || {}),
+            linkLoading: false,
+          },
+        };
+        blocksRef.current = updated;
+        setBlocks(updated);
+        triggerAutoSave(docTitleRef.current, updated);
+      }
+      if (forceOverwrite) {
+        toastMessage.value = { text: err?.message || '重新載入連結資訊失敗' };
+      }
+    } finally {
+      setReloadingLinkIds((prev) => {
+        if (!prev.has(blockId)) return prev;
+        const next = new Set(prev);
+        next.delete(blockId);
+        return next;
+      });
+    }
+  };
+
+  // 支援貼上圖片（剪貼簿檔案 / HTML 內嵌圖）、貼上網頁連結轉為連結卡片與 Markdown 格式文字
   const handlePaste = (e: ClipboardEvent) => {
     if (previewSnapshot.value || isReadOnly) return;
 
@@ -2554,6 +2644,110 @@ export function BlockEditor({
     }
 
     if (!text) return;
+
+    // 0.8 貼上單一合法 HTTP/HTTPS 網頁連結時，預設轉為可點擊在新視窗開啟的網頁連結卡片（手動輸入網址不受影響保留純文字）
+    const standaloneUrl = extractStandaloneHttpUrl(text);
+    if (standaloneUrl) {
+      const editableHost =
+        (pasteOrigin?.closest?.('[contenteditable="true"]') as HTMLElement | null) ||
+        (activeEl?.isContentEditable ? activeEl : null);
+      const sel = window.getSelection();
+      const hasNonEmptySelection = Boolean(
+        editableHost &&
+          sel &&
+          sel.rangeCount > 0 &&
+          !sel.isCollapsed &&
+          sel.toString().trim().length > 0 &&
+          editableHost.contains(sel.getRangeAt(0).commonAncestorContainer)
+      );
+
+      // 若使用者先反白選中文字再貼上連結，為該選取文字套用行內超連結而非覆蓋為卡片
+      if (hasNonEmptySelection && editableHost) {
+        const applied = applyInlineLinkSelection(standaloneUrl);
+        if (applied) {
+          e.preventDefault();
+          e.stopPropagation();
+          const ownerRow = editableHost.closest('.nraft-block-row') as HTMLElement | null;
+          const attrIdx = ownerRow?.getAttribute('data-block-index');
+          const parsedIdx = attrIdx !== null && attrIdx !== undefined ? parseInt(attrIdx, 10) : currentSelectedBlockIdx;
+          const targetIdx = Number.isFinite(parsedIdx) && parsedIdx >= 0 && parsedIdx < blocksRef.current.length
+            ? parsedIdx
+            : currentSelectedBlockIdx;
+          const curBlk = blocksRef.current[targetIdx];
+          if (curBlk) {
+            pushUndoState();
+            const serialized = serializeDomToMarkdown(editableHost);
+            const updated = [...blocksRef.current];
+            updated[targetIdx] = { ...curBlk, content: serialized };
+            blocksRef.current = updated;
+            setBlocks(updated);
+            triggerAutoSave(docTitleRef.current, updated);
+            toastMessage.value = { text: '已為選取文字套用超連結' };
+            return;
+          }
+        }
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndoState();
+
+      const ownerRow = pasteOrigin?.closest?.('.nraft-block-row') as HTMLElement | null;
+      const attrIdx = ownerRow?.getAttribute('data-block-index');
+      const parsedIdx = attrIdx !== null && attrIdx !== undefined ? parseInt(attrIdx, 10) : -1;
+      const latestBlocks = blocksRef.current;
+      const insertIdx =
+        Number.isFinite(parsedIdx) && parsedIdx >= 0 && parsedIdx < latestBlocks.length
+          ? parsedIdx
+          : currentSelectedBlockIdx >= 0 && currentSelectedBlockIdx < latestBlocks.length
+            ? currentSelectedBlockIdx
+            : Math.max(0, latestBlocks.length - 1);
+
+      const curBlock = latestBlocks[insertIdx];
+      const updated = [...latestBlocks];
+
+      // 先同步目前聚焦區塊未失焦的最新 DOM 文字，避免剛輸入的前綴文字遺失
+      let effectiveCurContent = curBlock?.content || '';
+      if (curBlock && editableHost && isRichInlineBlockType(curBlock.type)) {
+        effectiveCurContent = serializeDomToMarkdown(editableHost);
+        if (effectiveCurContent !== curBlock.content) {
+          updated[insertIdx] = { ...curBlock, content: effectiveCurContent };
+        }
+      }
+
+      const newLinkBlock = createLinkCardBlock(standaloneUrl, 'regular');
+      const isCurEmptyParagraph =
+        curBlock &&
+        curBlock.type === 'paragraph' &&
+        effectiveCurContent.replace(/[\r\n\u200b\u00a0]/g, '').trim() === '';
+
+      let insertedIndex = insertIdx;
+      if (isCurEmptyParagraph) {
+        updated.splice(insertIdx, 1, newLinkBlock);
+        insertedIndex = insertIdx;
+      } else if (updated.length === 0) {
+        updated.push(newLinkBlock);
+        insertedIndex = 0;
+      } else {
+        updated.splice(insertIdx + 1, 0, newLinkBlock);
+        insertedIndex = insertIdx + 1;
+      }
+
+      const synced = normalizeAndSyncBlocks(updated);
+      blocksRef.current = synced;
+      setBlocks(synced);
+      setCurrentSelectedBlockIdx(insertedIndex);
+      activeSelectionBlockIdxRef.current = insertedIndex;
+      activeBlockIndex.value = insertedIndex;
+      triggerAutoSave(docTitleRef.current, synced, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+
+      // 非同步從後端安全抓取網頁標題、描述、縮圖與 Favicon 並回填卡片
+      void fetchAndApplyLinkPreview(newLinkBlock.id, standaloneUrl, false);
+      return;
+    }
 
     // 1. 檢查是否為多行或具有區塊級 Markdown 特徵語法
     const hasBlockMarkdownFeatures =
@@ -3221,6 +3415,251 @@ export function BlockEditor({
       handleDeleteBlock(index);
     };
 
+    // ──────────────────────────────────────────
+    // 網頁連結卡片（Link Card）完整功能處理器
+    // ──────────────────────────────────────────
+    const handleChangeLinkLayout = (index: number, layout: LinkCardLayout) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target || target.type !== 'link') return;
+      pushUndoState();
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        meta: {
+          ...(target.meta || {}),
+          linkLayout: layout,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+    };
+
+    const handleOpenLinkRename = (block: Block, index: number) => {
+      setLinkRenameTarget({
+        blockId: block.id,
+        index,
+        initialTitle: (block.meta?.linkTitle || block.content || '').trim(),
+        initialDescription: (block.meta?.linkDescription || '').trim(),
+      });
+    };
+
+    const handleConfirmLinkRename = (newTitle: string, newDescription: string) => {
+      if (!linkRenameTarget) return;
+      const latest = blocksRef.current;
+      const idx = latest.findIndex((b) => b.id === linkRenameTarget.blockId);
+      const targetIdx = idx >= 0 ? idx : linkRenameTarget.index;
+      const target = latest[targetIdx];
+      if (!target || target.type !== 'link') {
+        setLinkRenameTarget(null);
+        return;
+      }
+      pushUndoState();
+      const updated = [...latest];
+      updated[targetIdx] = {
+        ...target,
+        meta: {
+          ...(target.meta || {}),
+          linkTitle: newTitle || target.meta?.url || target.content,
+          linkDescription: newDescription,
+          linkCustomRenamed: true,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      setLinkRenameTarget(null);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      toastMessage.value = { text: '已重新命名連結' };
+    };
+
+    const handleReloadLinkInfo = (block: Block, index: number) => {
+      const targetUrl = (block.meta?.url || block.content || '').trim();
+      if (!targetUrl || !isSafeInlineUrl(targetUrl)) {
+        toastMessage.value = { text: '無效的連結網址，無法重新載入' };
+        return;
+      }
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (target && target.type === 'link') {
+        const updated = [...latest];
+        updated[index] = {
+          ...target,
+          meta: {
+            ...(target.meta || {}),
+            linkLoading: true,
+          },
+        };
+        blocksRef.current = updated;
+        setBlocks(updated);
+      }
+      void fetchAndApplyLinkPreview(block.id, targetUrl, true);
+    };
+
+    const handleConvertLinkToText = (block: Block, index: number) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target || target.type !== 'link') return;
+      pushUndoState();
+      const markdownText = convertLinkBlockToTextMarkdown(target);
+      const {
+        url: _u,
+        linkLayout: _ll,
+        linkTitle: _lt,
+        linkDescription: _ld,
+        linkImage: _li,
+        linkFavicon: _lf,
+        linkSiteName: _ls,
+        linkLoading: _lload,
+        linkCustomRenamed: _lcr,
+        ...restMeta
+      } = target.meta || {};
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        type: 'paragraph',
+        content: markdownText,
+        meta: Object.keys(restMeta).length > 0 ? restMeta : undefined,
+      };
+      const synced = normalizeAndSyncBlocks(updated);
+      blocksRef.current = synced;
+      setBlocks(synced);
+      triggerAutoSave(docTitleRef.current, synced, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      toastMessage.value = { text: '已轉換為文字連結' };
+    };
+
+    const handleSetLinkReminder = (
+      index: number,
+      preset: 'today' | 'tomorrow' | 'next_week' | 'clear' | 'custom',
+      customDateTimeLocal?: string
+    ) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target) return;
+      const { reminder, reminderAt } = computeBlockReminder(preset, customDateTimeLocal);
+      pushUndoState();
+      const nextMeta = { ...(target.meta || {}) };
+      if (!reminder || !reminderAt) {
+        delete nextMeta.reminder;
+        delete nextMeta.reminderAt;
+      } else {
+        nextMeta.reminder = reminder;
+        nextMeta.reminderAt = reminderAt;
+      }
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        meta: nextMeta,
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      toastMessage.value = { text: reminder ? `已設定提醒：${reminder}` : '已清除提醒' };
+    };
+
+    const handleClearBlockReminder = (index: number) => {
+      handleSetLinkReminder(index, 'clear');
+    };
+
+    const handleToggleLinkReaction = (index: number, emoji: string) => {
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target) return;
+      pushUndoState();
+      const currentReactions = Array.isArray(target.meta?.reactions) ? [...target.meta!.reactions!] : [];
+      const existingIdx = currentReactions.indexOf(emoji);
+      let removed = false;
+      if (existingIdx >= 0) {
+        currentReactions.splice(existingIdx, 1);
+        removed = true;
+      } else {
+        currentReactions.push(emoji);
+      }
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        meta: {
+          ...(target.meta || {}),
+          reactions: currentReactions,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      toastMessage.value = { text: removed ? `已移除表情回應 ${emoji}` : `已新增表情回應 ${emoji}` };
+    };
+
+    const handleAddLinkComment = (index: number, commentText: string) => {
+      const cleaned = commentText.trim();
+      if (!cleaned) return;
+      const latest = blocksRef.current;
+      const target = latest[index];
+      if (!target) return;
+      pushUndoState();
+      const quoteLabel = (target.meta?.linkTitle || target.meta?.url || target.content || '網頁連結').trim();
+      const nextComments = [
+        ...(target.meta?.comments || []),
+        {
+          id: 'cmt-' + Math.random().toString(36).substring(2, 9),
+          quote: quoteLabel,
+          content: cleaned,
+          author: currentUser.value?.displayName || currentUser.value?.email || '使用者',
+          createdAt: Date.now(),
+        },
+      ];
+      const updated = [...latest];
+      updated[index] = {
+        ...target,
+        meta: {
+          ...(target.meta || {}),
+          comments: nextComments,
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      toastMessage.value = { text: '已新增連結評論' };
+    };
+
+    const handleOpenLinkInNewTab = (block: Block) => {
+      const targetUrl = (block.meta?.url || block.content || '').trim();
+      if (!targetUrl || !isSafeInlineUrl(targetUrl)) {
+        toastMessage.value = { text: '無效或不安全的連結網址' };
+        return;
+      }
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    };
+
+    const handleCopyLinkUrl = (block: Block) => {
+      const targetUrl = (block.meta?.url || block.content || '').trim();
+      if (!targetUrl) return;
+      void copyTextWithFallback(targetUrl).then((ok) => {
+        if (ok) {
+          toastMessage.value = { text: '已複製連結至剪貼簿', url: targetUrl };
+        } else {
+          toastMessage.value = { text: '複製連結失敗，請手動複製' };
+        }
+      });
+    };
+
     const handleApplyCardStyle = (config: CardStyleConfig) => {
       if (!cardStyleModalTarget) return;
       const { index } = cardStyleModalTarget;
@@ -3453,6 +3892,7 @@ export function BlockEditor({
       indent?: number;
       imageSize?: 'auto' | 'large';
       imageFit?: 'fill' | 'fit';
+      linkLayout?: LinkCardLayout;
     };
   }) => {
     const latestBlocks = blocksRef.current;
@@ -3516,6 +3956,9 @@ export function BlockEditor({
     if (updates.style?.imageFit !== undefined) {
       newMeta.imageFit = updates.style.imageFit;
     }
+    if (updates.style?.linkLayout !== undefined) {
+      newMeta.linkLayout = updates.style.linkLayout;
+    }
 
     if (targetType === 'heading') {
       delete newMeta.group;
@@ -3568,7 +4011,9 @@ export function BlockEditor({
     setBlocks(normalized);
     activeBlockIndex.value = targetIdx;
     const isImageFormatMutation =
-      updates.style?.imageSize !== undefined || updates.style?.imageFit !== undefined;
+      updates.style?.imageSize !== undefined ||
+      updates.style?.imageFit !== undefined ||
+      updates.style?.linkLayout !== undefined;
     triggerAutoSave(docTitleRef.current, normalized, undefined, undefined, {
       immediateCurrentDocSync: true,
       immediateSave: isImageFormatMutation,
@@ -4249,6 +4694,10 @@ export function BlockEditor({
     handleInsertKanbanBlockBelow,
     handleSelectBlockFromHandle,
     openImageFormatInspector,
+    handleToggleLinkReaction,
+    handleAddLinkComment,
+    handleRemoveInlineComment,
+    handleClearBlockReminder,
   });
   blockItemHandlersRef.current = {
     handleUpdateBlock,
@@ -4265,6 +4714,10 @@ export function BlockEditor({
     handleInsertKanbanBlockBelow,
     handleSelectBlockFromHandle,
     openImageFormatInspector,
+    handleToggleLinkReaction,
+    handleAddLinkComment,
+    handleRemoveInlineComment,
+    handleClearBlockReminder,
   };
 
   const stableOnUpdate = useCallback(
@@ -4356,6 +4809,31 @@ export function BlockEditor({
   const stableOnOpenImageLightbox = useCallback((blockId: string) => {
     setLightboxImageBlockId(blockId);
   }, []);
+  const stableOnOpenLinkMenu = useCallback(
+    (anchor: { x: number; y: number }, blk: Block, idx: number) => {
+      setBlockContextMenu(null);
+      setLinkBlockMenu({ x: anchor.x, y: anchor.y, blockId: blk.id, index: idx });
+    },
+    []
+  );
+  const stableOnToggleLinkReaction = useCallback(
+    (idx: number, emoji: string) => blockItemHandlersRef.current.handleToggleLinkReaction(idx, emoji),
+    []
+  );
+  const stableOnAddLinkComment = useCallback(
+    (idx: number, commentText: string) =>
+      blockItemHandlersRef.current.handleAddLinkComment(idx, commentText),
+    []
+  );
+  const stableOnRemoveBlockComment = useCallback(
+    (idx: number, commentId: string) =>
+      blockItemHandlersRef.current.handleRemoveInlineComment(idx, commentId),
+    []
+  );
+  const stableOnClearBlockReminder = useCallback(
+    (idx: number) => blockItemHandlersRef.current.handleClearBlockReminder(idx),
+    []
+  );
 
   // 彙整目前文件中所有合法圖片供全畫面黑底燈箱瀏覽（編輯、唯讀與歷史快照預覽皆支援）
   const lightboxImages = useMemo(
@@ -4410,9 +4888,12 @@ export function BlockEditor({
     }
   }, [activeLightboxImage]);
 
-  // 切換文件時自動關閉圖片全畫面檢視器
+  // 切換文件時自動關閉圖片全畫面檢視器、連結卡片選單與重新命名彈窗
   useEffect(() => {
     setLightboxImageBlockId(null);
+    setLinkBlockMenu(null);
+    setLinkRenameTarget(null);
+    setReloadingLinkIds(new Set());
   }, [document.id]);
 
   // 多圖左右鍵瀏覽（原生 <dialog> 已內建 Esc 關閉，不重複攔截 Esc）
@@ -5304,6 +5785,12 @@ export function BlockEditor({
                         onDragStart={stableOnDragStart}
                         onDragEnd={stableOnDragEnd}
                         onOpenImageLightbox={stableOnOpenImageLightbox}
+                        isLinkMenuOpen={linkBlockMenu?.blockId === blk.id}
+                        onOpenLinkMenu={stableOnOpenLinkMenu}
+                        onToggleLinkReaction={stableOnToggleLinkReaction}
+                        onAddLinkComment={stableOnAddLinkComment}
+                        onRemoveBlockComment={stableOnRemoveBlockComment}
+                        onClearBlockReminder={stableOnClearBlockReminder}
                       />
                     </div>
                   );
@@ -5762,6 +6249,46 @@ export function BlockEditor({
           onInsertBelow={handleInsertBlockBelowFromMenu}
           onCopyLink={handleCopyBlockLink}
           onDelete={handleDeleteBlockByIndex}
+        />
+      )}
+
+      {/* 網頁連結卡片完整操作選單（對標附圖 3 + 附圖 4） */}
+      {linkBlockMenu && !isReadOnly && (() => {
+        const liveIdx = blocks.findIndex((b) => b.id === linkBlockMenu.blockId);
+        const resolvedIdx = liveIdx >= 0 ? liveIdx : linkBlockMenu.index;
+        const liveBlock = blocks[resolvedIdx];
+        if (!liveBlock || liveBlock.type !== 'link') return null;
+        return (
+          <LinkBlockMenu
+            x={linkBlockMenu.x}
+            y={linkBlockMenu.y}
+            block={liveBlock}
+            index={resolvedIdx}
+            isReloading={reloadingLinkIds.has(liveBlock.id)}
+            onClose={() => setLinkBlockMenu(null)}
+            onChangeLayout={handleChangeLinkLayout}
+            onRenameLink={handleOpenLinkRename}
+            onReloadLinkInfo={handleReloadLinkInfo}
+            onConvertToTextLink={handleConvertLinkToText}
+            onSetReminder={handleSetLinkReminder}
+            onInsertAbove={handleInsertBlockAbove}
+            onInsertBelow={handleInsertBlockBelowFromMenu}
+            onOpenInNewTab={handleOpenLinkInNewTab}
+            onCopyUrl={handleCopyLinkUrl}
+            onCopyBlockLink={handleCopyBlockLink}
+            onDelete={handleDeleteBlockByIndex}
+          />
+        );
+      })()}
+
+      {/* 網頁連結卡片「重新命名」原生 <dialog> 彈窗（對標附圖 5） */}
+      {!isReadOnly && (
+        <LinkRenameModal
+          open={Boolean(linkRenameTarget)}
+          initialTitle={linkRenameTarget?.initialTitle || ''}
+          initialDescription={linkRenameTarget?.initialDescription || ''}
+          onConfirm={handleConfirmLinkRename}
+          onClose={() => setLinkRenameTarget(null)}
         />
       )}
 

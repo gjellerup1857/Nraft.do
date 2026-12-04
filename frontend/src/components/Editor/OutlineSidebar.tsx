@@ -618,7 +618,12 @@ export function OutlineSidebar({
 
     const matches: FlatSearchMatch[] = [];
     blocks.forEach((b, blockIdx) => {
-      const raw = b.content || '';
+      const raw =
+        b.type === 'link'
+          ? [b.meta?.linkTitle, b.meta?.linkDescription, b.meta?.url || b.content]
+              .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+              .join(' ')
+          : b.content || '';
       if (!raw.trim()) return;
 
       const hasHtml = /<[a-z/][\s\S]*>/i.test(raw);
@@ -791,6 +796,8 @@ export function OutlineSidebar({
 
     const targetBlock = blocks[current.blockIdx];
     if (!targetBlock) return;
+    // 保護連結卡片與圖片的原始 URL，避免取代破壞超連結位址
+    if (targetBlock.type === 'link' || targetBlock.type === 'image') return;
 
     const raw = targetBlock.content || '';
     const regex = buildSearchRegex(
@@ -833,10 +840,13 @@ export function OutlineSidebar({
     );
     if (!regex) return;
 
-    const newBlocks = blocks.map((b) => ({
-      ...b,
-      content: b.content ? replaceAllMatches(b.content, regex, replaceQuery, effectiveIgnoreDiacritics) : b.content,
-    }));
+    const newBlocks = blocks.map((b) => {
+      if (b.type === 'link' || b.type === 'image') return b;
+      return {
+        ...b,
+        content: b.content ? replaceAllMatches(b.content, regex, replaceQuery, effectiveIgnoreDiacritics) : b.content,
+      };
+    });
     if (onUpdateBlocks) onUpdateBlocks(newBlocks);
     if (onUpdateDocument && document) onUpdateDocument({ ...document, blocks: newBlocks });
   };

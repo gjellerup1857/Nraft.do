@@ -106,6 +106,7 @@ func main() {
 	pluginHandler := &handler.PluginHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue}
 	mcpHandler := &handler.MCPHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue}
 	taskHandler := &handler.TaskHandler{DataDir: absDataDir, DocHandler: docHandler, R2Publisher: r2Publisher, R2Queue: r2Queue}
+	linkPreviewHandler := &handler.LinkPreviewHandler{}
 
 	// 若配置了 Cloudflare R2，將 R2 作為唯一持久化雲端儲存中心，開機即從 R2 恢復全域資料
 	if r2Publisher != nil {
@@ -151,6 +152,9 @@ func main() {
 
 		// 開源 MCP (Model Context Protocol) JSON-RPC 2.0 服務端點（強制 JWT 認證與工作區權限授權）
 		protected.Handle("/api/v1/mcp", mcpHandler)
+
+		// 網頁連結卡片 Metadata 安全預覽抓取（含 SSRF 防護）
+		protected.Post("/api/v1/link-preview", linkPreviewHandler.FetchPreview)
 
 		// 工作區全域列表、建立與切換空間
 		protected.Get("/api/v1/workspaces", workspaceHandler.ListWorkspaces)

@@ -172,6 +172,9 @@ const BLOCK_TEXT_HOST_SELECTOR = [
   '.nui-kanban-col__title-text',
   '.nui-kanban-card__title',
   '.nui-kanban-card__desc',
+  '.nui-link-card__title',
+  '.nui-link-card__desc',
+  '.nui-link-card__url',
 ].join(', ');
 
 const EXCLUDED_ANCESTOR_SELECTOR = [

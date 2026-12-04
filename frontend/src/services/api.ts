@@ -1,4 +1,4 @@
-import { Document, WorkspaceMeta, GraphData, MindmapNode, DocSummary, WorkspaceSettings, WorkspaceItem, WorkspaceMember, SharedDocItem, AIModelOption, AIConversation, InstalledPluginState, CustomPluginManifest, Block, UnifiedTaskItem, UnifiedTaskCounts, UnifiedTaskStatus, NotificationItem } from '../types';
+import { Document, WorkspaceMeta, GraphData, MindmapNode, DocSummary, WorkspaceSettings, WorkspaceItem, WorkspaceMember, SharedDocItem, AIModelOption, AIConversation, InstalledPluginState, CustomPluginManifest, Block, UnifiedTaskItem, UnifiedTaskCounts, UnifiedTaskStatus, NotificationItem, LinkPreviewData } from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -1129,5 +1129,22 @@ export class ApiService {
     return {
       unreadCount: typeof json?.data?.unreadCount === 'number' ? json.data.unreadCount : 0,
     };
+  }
+
+  // 網頁連結卡片：透過後端安全抓取目標網頁 Metadata（含 SSRF 防護）
+  public static async fetchLinkPreview(url: string): Promise<LinkPreviewData> {
+    const json = await this.requestJSON<{ code?: number; data?: LinkPreviewData }>(
+      `${API_BASE}/link-preview`,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify({ url }),
+      },
+      { fallbackMsg: '無法載入連結預覽資訊', skipUnauthorizedRedirect: true }
+    );
+    if (!json?.data) {
+      throw new Error('伺服器未回傳連結預覽資料');
+    }
+    return json.data;
   }
 }
