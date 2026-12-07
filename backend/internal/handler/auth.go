@@ -196,7 +196,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	// 初始化使用者專屬工作區目錄與元資料並同步至 R2（無預設「根目錄」資料夾）
 	h.initUserWorkspaceAndSyncR2(r, &newUser, workspaceID, "個人空間", []model.Folder{})
 
-	token, err := auth.GenerateToken(userID, workspaceID)
+	token, err := auth.GenerateTokenWithVersion(userID, workspaceID, newUser.TokenVersion)
 	if err != nil {
 		writeAuthErrorJSON(w, http.StatusInternalServerError, "Failed to generate token")
 		return
@@ -238,7 +238,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		wsID = user.Workspaces[0]
 	}
 
-	token, err := auth.GenerateToken(user.ID, wsID)
+	token, err := auth.GenerateTokenWithVersion(user.ID, wsID, user.TokenVersion)
 	if err != nil {
 		writeAuthErrorJSON(w, http.StatusInternalServerError, "Failed to generate token")
 		return
@@ -734,7 +734,7 @@ func (h *AuthHandler) completeVerifiedOAuthLogin(w http.ResponseWriter, r *http.
 		h.initUserWorkspaceAndSyncR2(r, &finalUser, finalWsID, "個人空間", []model.Folder{})
 	}
 
-	token, err := auth.GenerateToken(finalUser.ID, finalWsID)
+	token, err := auth.GenerateTokenWithVersion(finalUser.ID, finalWsID, finalUser.TokenVersion)
 	if err != nil {
 		writeAuthErrorJSON(w, http.StatusInternalServerError, "簽發 Token 失敗")
 		return
@@ -888,7 +888,7 @@ func (h *AuthHandler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 	// 僅為全新且無任何既有工作區關聯的帳號建立全新隔離空白工作區，絕不重連他人既有工作區
 	h.initUserWorkspaceAndSyncR2(r, &newUser, workspaceID, "個人空間", []model.Folder{})
 
-	token, err := auth.GenerateToken(userID, workspaceID)
+	token, err := auth.GenerateTokenWithVersion(userID, workspaceID, newUser.TokenVersion)
 	if err != nil {
 		writeAuthErrorJSON(w, http.StatusInternalServerError, "Failed to generate token")
 		return
@@ -902,5 +902,76 @@ func (h *AuthHandler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 			"user":        newUser.ToPublic(),
 			"workspaceId": workspaceID,
 		},
+	})
+}
+
+type RevokeSessionsRequest struct {
+	KeepCurrentSession bool `json:"keepCurrentSession,omitempty"`
+}
+
+var errAuthUserNotFound = errors.New("auth user not found")
+
+// RevokeSessions 撤銷當前登入帳號所有已簽發的工作階段 JWT（遞增該帳號 TokenVersion，不動任何筆記、資料夾或他人工作階段）
+func (h *AuthHandler) RevokeSessions(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(auth.GetUserID(r))
+	if userID == "" {
+		writeAuthErrorJSON(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	var req RevokeSessionsRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req)
+	}
+
+	var newVersion int64
+	var updatedUser model.User
+	err := updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
+		for emailKey, u := range users {
+			if u.ID == userID {
+				u.TokenVersion++
+				users[emailKey] = u
+				newVersion = u.TokenVersion
+				updatedUser = u
+				return true, nil
+			}
+		}
+		return false, errAuthUserNotFound
+	})
+	if errors.Is(err, errAuthUserNotFound) {
+		writeAuthErrorJSON(w, http.StatusNotFound, "User not found")
+		return
+	}
+	if err != nil {
+		writeAuthErrorJSON(w, http.StatusInternalServerError, "Failed to revoke sessions")
+		return
+	}
+
+	respData := map[string]interface{}{
+		"revoked":      true,
+		"tokenVersion": newVersion,
+	}
+
+	if req.KeepCurrentSession {
+		wsID := strings.TrimSpace(auth.GetWorkspaceID(r))
+		if wsID == "" && len(updatedUser.Workspaces) > 0 {
+			wsID = updatedUser.Workspaces[0]
+		}
+		if wsID == "" {
+			wsID = "default"
+		}
+		newToken, tokErr := auth.GenerateTokenWithVersion(userID, wsID, newVersion)
+		if tokErr != nil {
+			writeAuthErrorJSON(w, http.StatusInternalServerError, "Failed to reissue token")
+			return
+		}
+		respData["token"] = newToken
+		respData["workspaceId"] = wsID
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"code": 0,
+		"data": respData,
 	})
 }

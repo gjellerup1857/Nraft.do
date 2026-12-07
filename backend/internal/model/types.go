@@ -310,6 +310,7 @@ type User struct {
 	Provider     string   `json:"provider,omitempty"`
 	DisplayName  string   `json:"displayName,omitempty"`
 	AvatarURL    string   `json:"avatarUrl,omitempty"`
+	TokenVersion int64    `json:"tokenVersion,omitempty"`
 }
 
 // PublicUser 對外 API 回應專用的使用者 DTO，嚴格剝除 PasswordHash
@@ -342,8 +343,9 @@ func (u User) ToPublic() PublicUser {
 
 // AuthClaims JWT 載荷
 type AuthClaims struct {
-	UserID      string `json:"userId"`
-	WorkspaceID string `json:"workspaceId"`
+	UserID       string `json:"userId"`
+	WorkspaceID  string `json:"workspaceId"`
+	TokenVersion int64  `json:"tv,omitempty"`
 	jwt.RegisteredClaims
 }
 

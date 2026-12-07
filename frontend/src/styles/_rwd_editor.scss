@@ -131,7 +131,7 @@
   }
 
   @include desktop {
-    padding: 32px 48px;
+    padding: 32px 32px;
   }
 }
 
@@ -145,12 +145,12 @@
   }
 
   @include tablet {
-    max-width: 720px;
+    max-width: 880px;
     margin: 0 auto;
   }
 
   @include desktop {
-    max-width: 780px;
+    max-width: 1040px;
     margin: 0 auto;
   }
 

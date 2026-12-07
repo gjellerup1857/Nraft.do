@@ -148,9 +148,12 @@ func main() {
 	// 2. 公開靜態發布頁面存取 (提供 HTML 渲染與安全防護)
 	r.Handle("/public/*", handler.NewPublicHandler(absDataDir))
 
-	// 3. 需要 JWT 身分認證的工作區端點
+	// 3. 需要 JWT 身分認證的工作區端點（含單帳號 TokenVersion 工作階段撤銷檢核，向後相容既有工作階段）
 	r.Group(func(protected chi.Router) {
-		protected.Use(auth.AuthMiddleware)
+		protected.Use(auth.AuthMiddlewareWithRevocation(handler.NewTokenVersionChecker(absDataDir)))
+
+		// 單帳號撤銷所有裝置工作階段（遞增該帳號 TokenVersion，不動筆記與其他帳號）
+		protected.Post("/api/v1/auth/revoke-sessions", authHandler.RevokeSessions)
 
 		// 開源 MCP (Model Context Protocol) JSON-RPC 2.0 服務端點（強制 JWT 認證與工作區權限授權）
 		protected.Handle("/api/v1/mcp", mcpHandler)

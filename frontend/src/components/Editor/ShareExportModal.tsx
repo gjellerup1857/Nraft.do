@@ -1,9 +1,12 @@
 import { h } from 'preact';
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useMemo } from 'preact/hooks';
 import { Document, WorkspaceMember } from '../../types';
 import { toastMessage } from '../../state/ui';
 import { currentUser } from '../../state/auth';
+import { currentDoc, workspaceMeta } from '../../state/docs';
 import { ApiService } from '../../services/api';
+import { LocalDocStore } from '../../services/idb';
+import { detectDocumentSecrets } from '../../utils/secretDetector';
 import {
   formatDocumentAsMarkdown,
   copyTextWithFallback,
@@ -32,6 +35,7 @@ interface ShareExportModalProps {
   readOnly?: boolean;
   onClose: () => void;
   onDocUpdated?: (doc: Document) => void;
+  onDocUnpublished?: (docId: string) => void;
 }
 
 export function ShareExportModal({
@@ -40,6 +44,7 @@ export function ShareExportModal({
   readOnly = false,
   onClose,
   onDocUpdated,
+  onDocUnpublished,
 }: ShareExportModalProps) {
   const [activeTab, setActiveTab] = useState<'share' | 'export'>(
     initialTab === ('publish' as any) ? 'share' : initialTab
@@ -61,12 +66,31 @@ export function ShareExportModal({
   const [permission, setPermission] = useState<'collaborators_edit' | 'link_edit' | 'link_view'>(
     document.collaborationMode || 'collaborators_edit'
   );
+  const [isPublicState, setIsPublicState] = useState<boolean>(Boolean(document.isPublic));
+  const [publicUrlState, setPublicUrlState] = useState<string>(document.publicUrl || '');
+  const [isUnpublishing, setIsUnpublishing] = useState(false);
+  const [showStillPublicNotice, setShowStillPublicNotice] = useState(false);
+  const [pendingPublicMode, setPendingPublicMode] = useState<'link_edit' | 'link_view' | null>(null);
   const [showPermissionMenu, setShowPermissionMenu] = useState(false);
   const [isExportingImage, setIsExportingImage] = useState(false);
 
-  const isPubliclyPublished = Boolean(document.isPublic && document.publicUrl);
+  useEffect(() => {
+    setPermission(document.collaborationMode || 'collaborators_edit');
+    setIsPublicState(Boolean(document.isPublic));
+    setPublicUrlState(document.publicUrl || '');
+    setShowStillPublicNotice(false);
+    setPendingPublicMode(null);
+  }, [document.id, document.isPublic, document.publicUrl, document.collaborationMode]);
+
+  const secretFindings = useMemo(
+    () => (readOnly ? [] : detectDocumentSecrets(document)),
+    [document, readOnly]
+  );
+
+  const isPublicDoc = Boolean(isPublicState);
+  const isPubliclyPublished = Boolean(isPublicState && publicUrlState);
   const isLinkShared = permission === 'link_edit' || permission === 'link_view';
-  const isPrivateDoc = !isPubliclyPublished && !isLinkShared;
+  const isPrivateDoc = !isPublicDoc && !isLinkShared;
 
   // 載入當前空間真實成員清單 (唯讀/訪客分享檢視無須查詢受保護成員清單)
   useEffect(() => {
@@ -101,14 +125,67 @@ export function ShareExportModal({
   };
 
   const handleCopyPublicUrl = () => {
-    if (!isPubliclyPublished || !document.publicUrl) return;
-    void copyTextWithFallback(document.publicUrl).then((ok) => {
+    if (!isPubliclyPublished || !publicUrlState) return;
+    void copyTextWithFallback(publicUrlState).then((ok) => {
       if (ok) {
-        toastMessage.value = { text: '已複製公開連結至剪貼簿！', url: document.publicUrl };
+        toastMessage.value = { text: '已複製公開連結至剪貼簿！', url: publicUrlState };
       } else {
         toastMessage.value = { text: '複製公開連結失敗' };
       }
     });
+  };
+
+  // 取消對外公開存取（僅撤除公開頁面與未登入存取，文件本體完整保留）
+  const handleUnpublishPublicAccess = async (): Promise<boolean> => {
+    if (isUnpublishing || !isPublicDoc) return !isPublicDoc;
+    const wsId = document.workspaceId || localStorage.getItem('nraft_ws') || 'default';
+    setIsUnpublishing(true);
+    try {
+      const res = await ApiService.unpublishDoc(wsId, document.id);
+      if (res && res.code !== undefined && res.code !== 0) {
+        throw new Error(res.error || '取消公開失敗');
+      }
+      setIsPublicState(false);
+      setPublicUrlState('');
+      setShowStillPublicNotice(false);
+
+      if (currentDoc.value?.id === document.id) {
+        const nextDoc: Document = {
+          ...currentDoc.value,
+          isPublic: false,
+          publicUrl: '',
+          publicSlug: '',
+        };
+        currentDoc.value = nextDoc;
+        LocalDocStore.putDoc(nextDoc).catch(() => {});
+      }
+      if (workspaceMeta.value?.docMeta?.[document.id]) {
+        workspaceMeta.value = {
+          ...workspaceMeta.value,
+          docMeta: {
+            ...workspaceMeta.value.docMeta,
+            [document.id]: {
+              ...workspaceMeta.value.docMeta[document.id],
+              isPublic: false,
+              publicUrl: '',
+              publicSlug: '',
+            },
+          },
+        };
+      }
+      onDocUnpublished?.(document.id);
+      toastMessage.value = {
+        text: '已取消公開存取，文件本體完整保留於工作區中',
+      };
+      return true;
+    } catch (err: any) {
+      toastMessage.value = {
+        text: `取消公開失敗：${err?.message || '請稍後再試'}`,
+      };
+      return false;
+    } finally {
+      setIsUnpublishing(false);
+    }
   };
 
   // 2. 邀請協作者 (支援直接賦予編輯內文權限)
@@ -132,7 +209,14 @@ export function ShareExportModal({
     };
     const updated = [...collaborators, newCollab];
     setCollaborators(updated);
-    const updatedDoc = { ...document, collaborators: updated, collaborationMode: permission };
+    const updatedDoc = {
+      ...document,
+      isPublic: isPublicState,
+      publicUrl: publicUrlState,
+      publicSlug: isPublicState ? document.publicSlug : '',
+      collaborators: updated,
+      collaborationMode: permission,
+    };
     if (onDocUpdated) {
       onDocUpdated(updatedDoc);
     } else {
@@ -143,11 +227,30 @@ export function ShareExportModal({
     setInviteEmail('');
   };
 
-  // 3. 切換全域存取權限模式 (即時持久化至後端)
-  const handleSetPermission = (mode: 'collaborators_edit' | 'link_edit' | 'link_view') => {
+  const commitPermissionMode = (
+    mode: 'collaborators_edit' | 'link_edit' | 'link_view',
+    publicOverride?: { isPublic: boolean; publicUrl: string; publicSlug: string }
+  ) => {
+    const effectiveIsPublic = publicOverride ? publicOverride.isPublic : isPublicState;
+    const effectivePublicUrl = publicOverride ? publicOverride.publicUrl : publicUrlState;
+    const effectivePublicSlug = publicOverride
+      ? publicOverride.publicSlug
+      : effectiveIsPublic
+      ? document.publicSlug
+      : '';
+
     setPermission(mode);
     setShowPermissionMenu(false);
-    const updatedDoc = { ...document, collaborationMode: mode, collaborators };
+    setPendingPublicMode(null);
+    setShowStillPublicNotice(mode === 'collaborators_edit' && effectiveIsPublic);
+    const updatedDoc = {
+      ...document,
+      isPublic: effectiveIsPublic,
+      publicUrl: effectivePublicUrl,
+      publicSlug: effectivePublicSlug,
+      collaborationMode: mode,
+      collaborators,
+    };
     if (onDocUpdated) {
       onDocUpdated(updatedDoc);
     } else {
@@ -155,12 +258,48 @@ export function ShareExportModal({
       ApiService.saveDoc(wsId, updatedDoc).catch((err) => console.error('保存權限模式失敗', err));
     }
     toastMessage.value = {
-      text: mode === 'collaborators_edit'
-        ? '已設定：僅限有存取權限的合作者可編輯內文'
-        : mode === 'link_edit'
-        ? '已設定：任何知道連結的人皆可編輯內文 (多人協作)'
-        : '已設定：任何知道連結的人皆僅供檢視 (唯讀)',
+      text:
+        mode === 'collaborators_edit'
+          ? effectiveIsPublic
+            ? '已改為僅限受邀合作者；請再點「取消公開」以完全關閉外部存取'
+            : '已設定：僅限有存取權限的合作者可編輯內文'
+          : mode === 'link_edit'
+          ? '已設定：任何知道連結的人皆可編輯內文 (多人協作)'
+          : '已設定：任何知道連結的人皆僅供檢視 (唯讀)',
     };
+  };
+
+  // 3. 切換全域存取權限模式 (開啟公開連結前若偵測到疑似憑證，先彈出內嵌風險確認)
+  const handleSetPermission = (mode: 'collaborators_edit' | 'link_edit' | 'link_view') => {
+    if (
+      (mode === 'link_edit' || mode === 'link_view') &&
+      mode !== permission &&
+      secretFindings.length > 0
+    ) {
+      setShowPermissionMenu(false);
+      setPendingPublicMode(mode);
+      return;
+    }
+    commitPermissionMode(mode);
+  };
+
+  // 一鍵收斂為完全私有（先完成 Unpublish 再以 isPublic=false 更新協作模式，杜絕亂序倒蓋回公開；絕不刪除文件）
+  const handleMakeCompletelyPrivate = async () => {
+    let stillPublic = isPublicDoc;
+    if (isPublicDoc) {
+      const unpublished = await handleUnpublishPublicAccess();
+      if (!unpublished) {
+        return;
+      }
+      stillPublic = false;
+    }
+    if (permission !== 'collaborators_edit') {
+      commitPermissionMode('collaborators_edit', {
+        isPublic: stillPublic,
+        publicUrl: stillPublic ? publicUrlState : '',
+        publicSlug: stillPublic ? document.publicSlug || '' : '',
+      });
+    }
   };
 
 
@@ -347,37 +486,145 @@ export function ShareExportModal({
             <div
               class={`nui-share-privacy-status ${isPrivateDoc ? 'nui-share-privacy-status--private' : 'nui-share-privacy-status--shared'}`}
               data-testid="share-privacy-status"
-              data-privacy-state={isPrivateDoc ? 'private' : isPubliclyPublished ? 'public' : 'link'}
+              data-privacy-state={isPrivateDoc ? 'private' : isPublicDoc ? 'public' : 'link'}
             >
               <span class="privacy-dot" aria-hidden="true" />
               <span class="privacy-label">
                 {isPrivateDoc
                   ? '私有狀態：未公開，外部訪客無法存取'
-                  : isPubliclyPublished
-                  ? '已開放公開存取'
+                  : isPublicDoc
+                  ? '已開放公開存取（未登入訪客可檢視）'
                   : permission === 'link_edit'
                   ? '連結協作中：任何知道連結的人皆可編輯'
                   : '連結唯讀中：任何知道連結的人皆可檢視'}
               </span>
+              {isPublicDoc && !isPubliclyPublished && (
+                <button
+                  type="button"
+                  class="nui-share-unpublish-btn"
+                  data-testid="share-unpublish-btn"
+                  disabled={isUnpublishing}
+                  onClick={() => {
+                    void handleUnpublishPublicAccess();
+                  }}
+                >
+                  {isUnpublishing ? '處理中...' : '取消公開'}
+                </button>
+              )}
             </div>
 
-            {isPubliclyPublished && document.publicUrl && (
+            {isPubliclyPublished && publicUrlState && (
               <div class="nui-share-public-url-box" data-testid="share-public-url-box">
                 <a
-                  href={document.publicUrl}
+                  href={publicUrlState}
                   target="_blank"
                   rel="noreferrer"
                   class="public-url-link"
                 >
-                  {document.publicUrl}
+                  {publicUrlState}
                 </a>
+                <div class="public-url-actions">
+                  <button
+                    type="button"
+                    class="public-url-copy-btn"
+                    onClick={handleCopyPublicUrl}
+                  >
+                    複製公開連結
+                  </button>
+                  <button
+                    type="button"
+                    class="nui-share-unpublish-btn"
+                    data-testid="share-unpublish-btn"
+                    disabled={isUnpublishing}
+                    onClick={() => {
+                      void handleUnpublishPublicAccess();
+                    }}
+                  >
+                    {isUnpublishing ? '處理中...' : '取消公開'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {showStillPublicNotice && isPublicDoc && (
+              <div class="nui-share-still-public-notice" data-testid="share-still-public-notice" role="status">
+                <span>
+                  此文件仍處於公開存取狀態，未登入訪客仍可閱讀。點右側按鈕即可完全轉為私有（<strong>文件本體會完整保留，不會消失</strong>）。
+                </span>
                 <button
                   type="button"
-                  class="public-url-copy-btn"
-                  onClick={handleCopyPublicUrl}
+                  class="nui-share-unpublish-btn"
+                  disabled={isUnpublishing}
+                  onClick={() => {
+                    void handleUnpublishPublicAccess();
+                  }}
                 >
-                  複製公開連結
+                  {isUnpublishing ? '處理中...' : '立即取消公開'}
                 </button>
+              </div>
+            )}
+
+            {secretFindings.length > 0 && !isPrivateDoc && (
+              <div class="nui-share-secret-warning" data-testid="share-secret-warning" role="alert">
+                <div class="nui-share-secret-warning__header">
+                  <strong>⚠️ 偵測到疑似憑證或工作階段設定指令（{secretFindings.length} 處）</strong>
+                  <button
+                    type="button"
+                    class="nui-share-unpublish-btn"
+                    data-testid="share-secret-make-private-btn"
+                    disabled={isUnpublishing}
+                    onClick={() => {
+                      void handleMakeCompletelyPrivate();
+                    }}
+                  >
+                    {isUnpublishing ? '處理中...' : '立即轉回私有'}
+                  </button>
+                </div>
+                <div class="nui-share-secret-warning__desc">
+                  此文件目前對外公開。若為真實憑證，請先轉回私有（文件不會刪除）、移除內容並至「工作區設定 ＞ 帳號」撤銷工作階段憑證。
+                </div>
+                <ul class="nui-share-secret-warning__list">
+                  {secretFindings.slice(0, 3).map((item, i) => (
+                    <li key={`${item.ruleId}-${item.blockIndex}-${i}`}>
+                      <span class="secret-badge">{item.label}</span>
+                      <code>{item.maskedSnippet}</code>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {pendingPublicMode && secretFindings.length > 0 && (
+              <div class="nui-share-secret-confirm" data-testid="share-secret-confirm" role="alertdialog" aria-label="開放公開連結前安全確認">
+                <div class="nui-share-secret-confirm__title">
+                  ⚠️ 文件疑似包含敏感憑證指令，確定要開放給任何持連結者嗎？
+                </div>
+                <ul class="nui-share-secret-warning__list">
+                  {secretFindings.slice(0, 3).map((item, i) => (
+                    <li key={`pending-${item.ruleId}-${item.blockIndex}-${i}`}>
+                      <span class="secret-badge">{item.label}</span>
+                      <code>{item.maskedSnippet}</code>
+                    </li>
+                  ))}
+                </ul>
+                <div class="nui-share-secret-confirm__actions">
+                  <button
+                    type="button"
+                    class="nui-share-secret-cancel-btn"
+                    data-testid="share-secret-confirm-cancel"
+                    onClick={() => setPendingPublicMode(null)}
+                  >
+                    取消（保持私有）
+                  </button>
+                  <button
+                    type="button"
+                    class="nui-share-secret-proceed-btn"
+                    data-testid="share-secret-confirm-proceed"
+                    onClick={() => commitPermissionMode(pendingPublicMode)}
+                  >
+                    確認為範例，仍要開放
+                  </button>
+                </div>
               </div>
             )}
 
@@ -537,7 +784,13 @@ export function ShareExportModal({
                           const updated = [...collaborators];
                           updated[idx].role = newRole;
                           setCollaborators(updated);
-                          const updatedDoc = { ...document, collaborators: updated };
+                          const updatedDoc = {
+                            ...document,
+                            isPublic: isPublicState,
+                            publicUrl: publicUrlState,
+                            publicSlug: isPublicState ? document.publicSlug : '',
+                            collaborators: updated,
+                          };
                           if (onDocUpdated) {
                             onDocUpdated(updatedDoc);
                           } else {
@@ -557,7 +810,13 @@ export function ShareExportModal({
                         onClick={() => {
                           const updated = collaborators.filter((_, i) => i !== idx);
                           setCollaborators(updated);
-                          const updatedDoc = { ...document, collaborators: updated };
+                          const updatedDoc = {
+                            ...document,
+                            isPublic: isPublicState,
+                            publicUrl: publicUrlState,
+                            publicSlug: isPublicState ? document.publicSlug : '',
+                            collaborators: updated,
+                          };
                           if (onDocUpdated) {
                             onDocUpdated(updatedDoc);
                           } else {

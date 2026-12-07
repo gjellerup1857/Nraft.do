@@ -309,8 +309,8 @@ func (h *WorkspaceHandler) CreateWorkspace(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	// 為新工作區簽發 JWT Token
-	token, _ := auth.GenerateToken(userID, newWsID)
+	// 為新工作區簽發 JWT Token（帶入最新工作階段版本號）
+	token, _ := auth.GenerateTokenWithVersion(userID, newWsID, updatedUser.TokenVersion)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -653,8 +653,8 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// 簽發有效登入 Token，目標空間精確指向 wsID
-	token, err := auth.GenerateToken(user.ID, wsID)
+	// 簽發有效登入 Token，目標空間精確指向 wsID（帶入最新工作階段版本號）
+	token, err := auth.GenerateTokenWithVersion(user.ID, wsID, user.TokenVersion)
 	if err != nil {
 		http.Error(w, `{"error":"簽發登入憑證失敗"}`, http.StatusInternalServerError)
 		return
@@ -841,7 +841,7 @@ func (h *WorkspaceHandler) SwitchWorkspace(w http.ResponseWriter, r *http.Reques
 		wsRole = "viewer"
 	}
 
-	token, err := auth.GenerateToken(userID, req.WorkspaceID)
+	token, err := auth.GenerateTokenWithVersion(userID, req.WorkspaceID, user.TokenVersion)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to sign token"}`, http.StatusInternalServerError)
 		return

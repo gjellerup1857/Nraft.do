@@ -1692,8 +1692,13 @@ func (h *DocHandler) RefreshStalePublicDocs(ctx context.Context) int {
 	return refreshed
 }
 
-func sanitizeDocForPublicView(d model.Document) model.Document {
+// sanitizeDocForPublicView 對外回傳公開檢視副本時剝除敏感元資料（不動磁碟原始文件）
+// 始終移除 Collaborators；若請求者非工作區成員或擁有者，亦剝除 OwnerEmail
+func sanitizeDocForPublicView(d model.Document, stripOwnerEmail bool) model.Document {
 	d.Collaborators = nil
+	if stripOwnerEmail {
+		d.OwnerEmail = ""
+	}
 	return d
 }
 
@@ -1761,7 +1766,7 @@ func (h *DocHandler) resolvePublicAncestorChain(wsID string, targetDoc model.Doc
 
 // collectPublicSubDocs 收集授權公開主文件內嵌 card/page 所指涉的子文件預覽資料（最多 2 層、上限 50 篇）
 // 嚴格校驗 isSafeDocID 與子母歸屬或公開權限，防範以任意 subDocId 讀取同工作區私密頂層文件。
-func (h *DocHandler) collectPublicSubDocs(wsID string, rootDoc model.Document, meta model.WorkspaceMeta, reqWsRole, reqUserEmail string) map[string]model.Document {
+func (h *DocHandler) collectPublicSubDocs(wsID string, rootDoc model.Document, meta model.WorkspaceMeta, reqWsRole, reqUserEmail string, stripOwnerEmail bool) map[string]model.Document {
 	subDocs := make(map[string]model.Document)
 	type queueItem struct {
 		doc   model.Document
@@ -1833,7 +1838,7 @@ func (h *DocHandler) collectPublicSubDocs(wsID string, rootDoc model.Document, m
 				continue
 			}
 
-			cleanChild := sanitizeDocForPublicView(child)
+			cleanChild := sanitizeDocForPublicView(child, stripOwnerEmail)
 			subDocs[subID] = cleanChild
 			if len(subDocs) >= 50 {
 				break
@@ -1858,13 +1863,13 @@ func (h *DocHandler) GetPublicSharedDoc(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// 嘗試從 Authorization Header 取得使用者資訊 (選用)
+	// 嘗試從 Authorization Header 取得使用者資訊 (選用；嚴格檢核工作階段撤銷版本)
 	var reqUserEmail string
 	var reqWsRole string
 	authHeader := r.Header.Get("Authorization")
 	if strings.HasPrefix(authHeader, "Bearer ") {
 		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-		if claims, err := auth.ValidateToken(tokenStr); err == nil && claims != nil {
+		if claims, err := ValidateActiveToken(h.DataDir, tokenStr); err == nil && claims != nil {
 			reqWsRole, reqUserEmail, _ = GetWorkspaceUserRole(h.DataDir, claims.UserID, wsID)
 		}
 	}
@@ -1900,8 +1905,12 @@ func (h *DocHandler) GetPublicSharedDoc(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	subDocs := h.collectPublicSubDocs(wsID, doc, pubMeta, reqWsRole, reqUserEmail)
-	cleanDoc := sanitizeDocForPublicView(doc)
+	isPrivilegedViewer := reqWsRole == "owner" || reqWsRole == "editor" || reqWsRole == "viewer" ||
+		(reqUserEmail != "" && doc.OwnerEmail != "" && strings.EqualFold(doc.OwnerEmail, reqUserEmail))
+	stripOwnerEmail := !isPrivilegedViewer
+
+	subDocs := h.collectPublicSubDocs(wsID, doc, pubMeta, reqWsRole, reqUserEmail, stripOwnerEmail)
+	cleanDoc := sanitizeDocForPublicView(doc, stripOwnerEmail)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1930,13 +1939,13 @@ func (h *DocHandler) SavePublicSharedDoc(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 嘗試從 Authorization Header 取得使用者資訊 (選用)
+	// 嘗試從 Authorization Header 取得使用者資訊 (選用；嚴格檢核工作階段撤銷版本)
 	var reqUserEmail string
 	var reqWsRole string
 	authHeader := r.Header.Get("Authorization")
 	if strings.HasPrefix(authHeader, "Bearer ") {
 		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-		if claims, err := auth.ValidateToken(tokenStr); err == nil && claims != nil {
+		if claims, err := ValidateActiveToken(h.DataDir, tokenStr); err == nil && claims != nil {
 			reqWsRole, reqUserEmail, _ = GetWorkspaceUserRole(h.DataDir, claims.UserID, wsID)
 		}
 	}

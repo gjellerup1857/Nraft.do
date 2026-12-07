@@ -383,6 +383,24 @@ export class ApiService {
     );
   }
 
+  public static async revokeAllSessions(keepCurrentSession = false): Promise<{
+    revoked: boolean;
+    tokenVersion: number;
+    token?: string;
+    workspaceId?: string;
+  }> {
+    const json = await this.requestJSON(
+      `${API_BASE}/auth/revoke-sessions`,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify({ keepCurrentSession }),
+      },
+      { fallbackMsg: '撤銷工作階段憑證失敗' }
+    );
+    return json.data;
+  }
+
   public static async publishFolder(workspaceId: string, folderId: string) {
     return this.requestJSON(
       `${API_BASE}/workspaces/${workspaceId}/folders/${folderId}/publish`,

@@ -841,7 +841,7 @@ func (h *TaskHandler) resolvePublicDocActor(r *http.Request, wsID string) (wsRol
 	if tokenStr == "" {
 		return "", "", ""
 	}
-	claims, err := auth.ValidateToken(tokenStr)
+	claims, err := ValidateActiveToken(h.DataDir, tokenStr)
 	if err != nil || claims == nil {
 		return "", "", ""
 	}

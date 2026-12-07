@@ -153,8 +153,8 @@
         }
 
         svg {
-          width: 13px;
-          height: 13px;
+          width: 16px;
+          height: 16px;
         }
       }
 
@@ -296,6 +296,13 @@
 
     .nraft-breadcrumb-nav {
       max-width: 100%;
+
+      &.nraft-breadcrumb-nav--centered {
+        max-width: min(
+          calc(100% - var(--nraft-doc-left-offset, 0px) - var(--nraft-doc-right-offset, 0px) - 20px),
+          calc(100% - 310px)
+        );
+      }
 
       .nraft-breadcrumb-item {
         max-width: 140px;

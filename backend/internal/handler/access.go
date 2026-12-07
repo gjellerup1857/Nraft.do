@@ -25,6 +25,36 @@ const (
 	 UserEmailKey     accessCtxKey = "userEmail"
 )
 
+// LookupUserTokenVersion 純唯讀查詢指定 userID 的工作階段版本號（絕不建立孤兒帳號或寫入磁碟）
+func LookupUserTokenVersion(dataDir, userID string) (int64, bool) {
+	uid := strings.TrimSpace(userID)
+	if dataDir == "" || uid == "" {
+		return 0, false
+	}
+	users, err := readUsersSnapshot(dataDir)
+	if err != nil {
+		return 0, false
+	}
+	for _, u := range users {
+		if u.ID == uid {
+			return u.TokenVersion, true
+		}
+	}
+	return 0, false
+}
+
+// NewTokenVersionChecker 建立綁定指定 dataDir 的 JWT 工作階段版本檢核器
+func NewTokenVersionChecker(dataDir string) auth.TokenVersionChecker {
+	return func(userID string) (int64, bool) {
+		return LookupUserTokenVersion(dataDir, userID)
+	}
+}
+
+// ValidateActiveToken 驗證 JWT 簽章、過期時間與單帳號工作階段撤銷狀態
+func ValidateActiveToken(dataDir, tokenString string) (*model.AuthClaims, error) {
+	return auth.ValidateTokenWithVersion(tokenString, NewTokenVersionChecker(dataDir))
+}
+
 // ResolveUserByID 根據 userID 查找 User 與其正規化 Email（若伺服器清理資料後舊有效 JWT 仍在使用，自動重建基礎用戶記錄）
 func ResolveUserByID(dataDir, userID string) (*model.User, string) {
 	if userID == "" {

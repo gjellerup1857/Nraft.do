@@ -1660,11 +1660,14 @@ export function App() {
         setPublishResultURL('');
         setIsCloudflareDeployed(false);
         const docId = currentDoc.value.id;
-        currentDoc.value = {
+        const nextDoc: Document = {
           ...currentDoc.value,
           isPublic: false,
           publicUrl: '',
+          publicSlug: '',
         };
+        currentDoc.value = nextDoc;
+        LocalDocStore.putDoc(nextDoc).catch(() => {});
         if (workspaceMeta.value?.docMeta?.[docId]) {
           workspaceMeta.value = {
             ...workspaceMeta.value,
@@ -1674,11 +1677,12 @@ export function App() {
                 ...workspaceMeta.value.docMeta[docId],
                 isPublic: false,
                 publicUrl: '',
+                publicSlug: '',
               },
             },
           };
         }
-        toastMessage.value = { text: '已取消公開，文件已轉為私有狀態' };
+        toastMessage.value = { text: '已取消公開，文件本體完整保留於工作區中' };
       } else {
         toastMessage.value = { text: '取消公開失敗：' + (res.error || '請稍後再試') };
       }

@@ -137,6 +137,27 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
   const [wsColorIdx, setWsColorIdx] = useState(0);
   const [showWsMenu, setShowWsMenu] = useState(false);
   const [workspaceList, setWorkspaceList] = useState<any[]>([]);
+  const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
+  const [isRevokingSessions, setIsRevokingSessions] = useState(false);
+
+  const handleRevokeAllSessions = async () => {
+    if (isRevokingSessions) return;
+    setIsRevokingSessions(true);
+    try {
+      await ApiService.revokeAllSessions(false);
+      setShowRevokeConfirm(false);
+      clearAuthSession({
+        notice: '已撤銷此帳號的所有裝置工作階段憑證，請重新登入（您的筆記與資料皆已完整保留）',
+      });
+      onClose();
+    } catch (err: any) {
+      toastMessage.value = {
+        text: `撤銷工作階段失敗：${err?.message || '請稍後再試'}`,
+      };
+    } finally {
+      setIsRevokingSessions(false);
+    }
+  };
 
   useEffect(() => {
     // 載入當前使用者的所有工作區列表供下拉切換 (對齊圖 5)
@@ -2043,6 +2064,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   <div class="nraft-settings-list-row">
                     <span class="nraft-settings-list-row__title">登出帳戶</span>
                     <button
+                      type="button"
                       style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600 }}
                       onClick={() => {
                         clearAuthSession();
@@ -2051,6 +2073,64 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     >
                       登出
                     </button>
+                  </div>
+
+                  <div
+                    class="nraft-settings-list-row"
+                    style={{ borderTop: '1px solid rgba(148, 163, 184, 0.16)', paddingTop: '14px', marginTop: '12px', alignItems: 'flex-start', flexDirection: 'column', gap: '10px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '12px' }}>
+                      <div>
+                        <div class="nraft-settings-list-row__title">撤銷所有裝置工作階段</div>
+                        <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '4px', lineHeight: 1.5 }}>
+                          懷疑登入憑證外洩時，可立即使此帳號在所有裝置上的 JWT 失效並重新登入。<strong>您的所有筆記與工作區資料會完整保留，不會消失</strong>，亦不影響其他帳號。
+                        </div>
+                      </div>
+                      {!showRevokeConfirm && (
+                        <button
+                          type="button"
+                          data-testid="revoke-all-sessions-btn"
+                          style={{ background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.5)', color: '#f87171', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, flexShrink: 0 }}
+                          onClick={() => setShowRevokeConfirm(true)}
+                        >
+                          撤銷所有登入
+                        </button>
+                      )}
+                    </div>
+
+                    {showRevokeConfirm && (
+                      <div
+                        data-testid="revoke-all-sessions-confirm"
+                        role="alertdialog"
+                        aria-label="確認撤銷所有裝置工作階段"
+                        style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.35)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+                      >
+                        <span style={{ fontSize: '0.8rem', color: '#fca5a5' }}>
+                          確定要撤銷此帳號所有裝置的工作階段憑證？所有筆記資料均會完整保留。
+                        </span>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            disabled={isRevokingSessions}
+                            style={{ background: 'transparent', border: '1px solid #52525b', color: '#e4e4e7', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}
+                            onClick={() => setShowRevokeConfirm(false)}
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="revoke-all-sessions-confirm-btn"
+                            disabled={isRevokingSessions}
+                            style={{ background: '#dc2626', border: 'none', color: '#ffffff', padding: '5px 12px', borderRadius: '6px', cursor: isRevokingSessions ? 'not-allowed' : 'pointer', fontSize: '0.78rem', fontWeight: 600, opacity: isRevokingSessions ? 0.65 : 1 }}
+                            onClick={() => {
+                              void handleRevokeAllSessions();
+                            }}
+                          >
+                            {isRevokingSessions ? '撤銷中...' : '確認全部登出'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

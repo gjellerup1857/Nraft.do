@@ -17,11 +17,23 @@ func SetSecret(secret string) {
 	}
 }
 
-// GenerateToken 為使用者簽發 7 天有效期的 JWT
+// ErrTokenRevoked 表示該 JWT 對應的帳號工作階段版本已撤銷
+var ErrTokenRevoked = errors.New("token has been revoked")
+
+// TokenVersionChecker 查詢指定使用者目前的權威工作階段版本號
+type TokenVersionChecker func(userID string) (currentVersion int64, found bool)
+
+// GenerateToken 為使用者簽發 7 天有效期的 JWT（預設版本 0，向後相容既有呼叫）
 func GenerateToken(userID, workspaceID string) (string, error) {
+	return GenerateTokenWithVersion(userID, workspaceID, 0)
+}
+
+// GenerateTokenWithVersion 為使用者簽發攜帶工作階段版本號的 7 天有效期 JWT
+func GenerateTokenWithVersion(userID, workspaceID string, tokenVersion int64) (string, error) {
 	claims := model.AuthClaims{
-		UserID:      userID,
-		WorkspaceID: workspaceID,
+		UserID:       userID,
+		WorkspaceID:  workspaceID,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -51,6 +63,25 @@ func ValidateToken(tokenString string) (*model.AuthClaims, error) {
 	}
 
 	return nil, errors.New("invalid token claims")
+}
+
+// ValidateTokenWithVersion 驗證 JWT 簽章、有效期與單帳號工作階段撤銷版本（舊版 tokenVersion=0 與無版本欄位之舊資料完全向後相容）
+func ValidateTokenWithVersion(tokenString string, checker TokenVersionChecker) (*model.AuthClaims, error) {
+	claims, err := ValidateToken(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	if checker != nil {
+		currentVersion, found := checker(claims.UserID)
+		if found {
+			if claims.TokenVersion != currentVersion {
+				return nil, ErrTokenRevoked
+			}
+		} else if claims.TokenVersion > 0 {
+			return nil, ErrTokenRevoked
+		}
+	}
+	return claims, nil
 }
 
 // InviteClaims 工作區邀請 Magic Link 專屬憑證

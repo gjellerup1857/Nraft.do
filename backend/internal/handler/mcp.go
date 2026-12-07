@@ -45,7 +45,7 @@ type ToolDefinition struct {
 	InputSchema interface{} `json:"inputSchema"`
 }
 
-func resolveMCPAuth(r *http.Request) (userID, tokenWsID string, ok bool) {
+func resolveMCPAuth(dataDir string, r *http.Request) (userID, tokenWsID string, ok bool) {
 	if uid := strings.TrimSpace(auth.GetUserID(r)); uid != "" {
 		return uid, strings.TrimSpace(auth.GetWorkspaceID(r)), true
 	}
@@ -57,7 +57,7 @@ func resolveMCPAuth(r *http.Request) (userID, tokenWsID string, ok bool) {
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
 		return "", "", false
 	}
-	claims, err := auth.ValidateToken(strings.TrimSpace(parts[1]))
+	claims, err := ValidateActiveToken(dataDir, strings.TrimSpace(parts[1]))
 	if err != nil || claims == nil || strings.TrimSpace(claims.UserID) == "" {
 		return "", "", false
 	}
@@ -83,7 +83,7 @@ func (h *MCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, tokenWsID, authed := resolveMCPAuth(r)
+	userID, tokenWsID, authed := resolveMCPAuth(h.DataDir, r)
 	if !authed {
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return

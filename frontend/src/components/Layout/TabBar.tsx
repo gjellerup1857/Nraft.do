@@ -13,12 +13,17 @@ import {
   appAccentColor,
   applyThemeAndAccent,
   sidebarCollapsed,
+  leftSidebarWidth,
+  inspectorSidebarWidth,
+  showAISidebar,
+  aiSidebarWidth,
   showFormatPanel,
   editorRightSidebarMode,
   editorLeftSidebarMode,
   isSharedDocView,
   searchQuery,
   isMobile,
+  isDesktop,
   mobileExplorerView,
 } from '../../state/ui';
 import { currentUser, currentWorkspaceId } from '../../state/auth';
@@ -215,6 +220,156 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
         );
     }
   };
+
+  // 計算桌面／平板編輯模式下，下方文件內容區塊 (.nraft-editor-workspace) 相對於全寬頂欄的左右佔位偏移
+  // 讓頂部麵包屑精準水平置中對齊於下方文件內容區塊中軸，並隨左右側邊欄展開／收起／拖曳即時同步
+  const leftDocCanvasOffset = isDesktop.value
+    ? (sidebarCollapsed.value ? 12 : leftSidebarWidth.value + 6)
+    : 12;
+  const isRightDocPanelOpen = showFormatPanel.value && !isSharedDocView.value && !isMobile.value;
+  const isAiDocPanelOpen = showAISidebar.value && !isSharedDocView.value && !isMobile.value;
+  const rightDocCanvasOffset =
+    12 +
+    (isRightDocPanelOpen ? inspectorSidebarWidth.value : 0) +
+    (isAiDocPanelOpen ? aiSidebarWidth.value : 0);
+
+  const renderBreadcrumbNav = (centered: boolean) => (
+    <nav
+      aria-label="Breadcrumbs"
+      class={`nraft-breadcrumb-nav nraft-breadcrumb-trail ${centered ? 'nraft-breadcrumb-nav--centered' : ''}`}
+      data-centered-to-doc={centered ? 'true' : undefined}
+      style={
+        centered
+          ? ({
+              '--nraft-doc-left-offset': `${leftDocCanvasOffset}px`,
+              '--nraft-doc-right-offset': `${rightDocCanvasOffset}px`,
+            } as any)
+          : undefined
+      }
+    >
+      {/* 1. 根層級：所有文件 */}
+      <div
+        class="nraft-breadcrumb-item"
+        onClick={() => {
+          onSelectTab({ id: 'tab-all', title: '所有文件', type: 'all' });
+          activeView.value = 'explorer';
+          activeFolderId.value = 'all';
+          clearBreadcrumbNavTarget();
+          docBreadcrumbs.value = [];
+          if (typeof window !== 'undefined') {
+            window.location.hash = '';
+            localStorage.setItem('nraft_last_view', 'explorer');
+            localStorage.setItem('nraft_active_folder_id', 'all');
+            localStorage.removeItem('nraft_active_doc_id');
+          }
+        }}
+        title="所有文件"
+      >
+        <span class="nraft-breadcrumb-item__icon">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+          </svg>
+        </span>
+        <span class="nraft-breadcrumb-item__text">所有文件</span>
+      </div>
+
+      {/* 1.5 若隸屬於特定資料夾，顯示所屬資料夾節點 */}
+      {currentFolder && (
+        <Fragment>
+          <BreadcrumbChevron />
+          <div
+            class="nraft-breadcrumb-item"
+            onClick={() => {
+              activeView.value = 'explorer';
+              activeFolderId.value = currentFolder.id;
+              clearBreadcrumbNavTarget();
+              docBreadcrumbs.value = [];
+              if (typeof window !== 'undefined') {
+                window.location.hash = `#folder=${currentFolder.id}`;
+                localStorage.setItem('nraft_last_view', 'explorer');
+                localStorage.setItem('nraft_active_folder_id', currentFolder.id);
+                localStorage.removeItem('nraft_active_doc_id');
+              }
+            }}
+            title={`資料夾: ${currentFolder.name}`}
+          >
+            <span class="nraft-breadcrumb-item__icon">
+              <FolderIcon icon={currentFolder.icon} color={currentFolder.color} size={15} />
+            </span>
+            <span class="nraft-breadcrumb-item__text">{currentFolder.name}</span>
+          </div>
+        </Fragment>
+      )}
+
+      {/* 2. 父卡片下鑽階層 (渲染前嚴格去重並過濾當前文檔，防止重複同階層顯示) */}
+      {dedupeBreadcrumbs(
+        docBreadcrumbs.value,
+        currentDoc.value?.id,
+        workspaceMeta.value?.docMeta
+      ).map((crumb) => (
+        <Fragment key={crumb.id}>
+          <BreadcrumbChevron />
+          <div
+            class="nraft-breadcrumb-item"
+            title={crumb.title}
+            onClick={() => {
+              const targetDocId = crumb.id;
+              const cutIdx = docBreadcrumbs.value.findIndex((c) => c.id === targetDocId);
+              docBreadcrumbs.value =
+                cutIdx >= 0
+                  ? dedupeBreadcrumbs(
+                      docBreadcrumbs.value.slice(0, cutIdx),
+                      targetDocId,
+                      workspaceMeta.value?.docMeta
+                    )
+                  : [];
+              markBreadcrumbNavTarget(targetDocId);
+              onSelectDoc?.(targetDocId);
+            }}
+          >
+            <span class="nraft-breadcrumb-item__icon">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+            </span>
+            <span class="nraft-breadcrumb-item__text">{crumb.title}</span>
+          </div>
+        </Fragment>
+      ))}
+
+      {/* 3. 當前開啟的文件：左邊是「>」線段樣式 UI Icon，無 X 按鈕 */}
+      <BreadcrumbChevron />
+      {(() => {
+        const rawTitle = currentDoc.value?.title || activeTab?.title || '';
+        const cleanTitle = (!rawTitle || !rawTitle.trim() || rawTitle.trim() === '未命名筆記') ? '未命名頁面' : rawTitle.trim();
+        return (
+          <div
+            aria-current="page"
+            class="nraft-breadcrumb-item nraft-breadcrumb-item--current"
+            title={cleanTitle}
+            onClick={() => {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              const editorEl = document.querySelector('.nraft-editor');
+              if (editorEl) editorEl.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            style={{ cursor: 'pointer' }}
+          >
+            <span class="nraft-breadcrumb-item__icon">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+            </span>
+            <span class="nraft-breadcrumb-item__text">
+              {cleanTitle}
+            </span>
+          </div>
+        );
+      })()}
+    </nav>
+  );
 
   return (
     <div class="nraft-tabbar">
@@ -547,130 +702,8 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
             )}
           </div>
         ) : isEditorMode ? (
-          /* ──────── 2. 文件模式：呈現真實檔案路徑（Breadcrumbs 導航） ──────── */
-          <nav aria-label="Breadcrumbs" class="nraft-breadcrumb-nav">
-            {/* 1. 根層級：所有文件 */}
-            <div
-              class="nraft-breadcrumb-item"
-              onClick={() => {
-                onSelectTab({ id: 'tab-all', title: '所有文件', type: 'all' });
-                activeView.value = 'explorer';
-                activeFolderId.value = 'all';
-                clearBreadcrumbNavTarget();
-                docBreadcrumbs.value = [];
-                if (typeof window !== 'undefined') {
-                  window.location.hash = '';
-                  localStorage.setItem('nraft_last_view', 'explorer');
-                  localStorage.setItem('nraft_active_folder_id', 'all');
-                  localStorage.removeItem('nraft_active_doc_id');
-                }
-              }}
-              title="所有文件"
-            >
-              <span class="nraft-breadcrumb-item__icon">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                </svg>
-              </span>
-              <span class="nraft-breadcrumb-item__text">所有文件</span>
-            </div>
-
-            {/* 1.5 若隸屬於特定資料夾，顯示所屬資料夾節點 */}
-            {currentFolder && (
-              <Fragment>
-                <BreadcrumbChevron />
-                <div
-                  class="nraft-breadcrumb-item"
-                  onClick={() => {
-                    activeView.value = 'explorer';
-                    activeFolderId.value = currentFolder.id;
-                    clearBreadcrumbNavTarget();
-                    docBreadcrumbs.value = [];
-                    if (typeof window !== 'undefined') {
-                      window.location.hash = `#folder=${currentFolder.id}`;
-                      localStorage.setItem('nraft_last_view', 'explorer');
-                      localStorage.setItem('nraft_active_folder_id', currentFolder.id);
-                      localStorage.removeItem('nraft_active_doc_id');
-                    }
-                  }}
-                  title={`資料夾: ${currentFolder.name}`}
-                >
-                  <span class="nraft-breadcrumb-item__icon">
-                    <FolderIcon icon={currentFolder.icon} color={currentFolder.color} size={15} />
-                  </span>
-                  <span class="nraft-breadcrumb-item__text">{currentFolder.name}</span>
-                </div>
-              </Fragment>
-            )}
-
-            {/* 2. 父卡片下鑽階層 (渲染前嚴格去重並過濾當前文檔，防止重複同階層顯示) */}
-            {dedupeBreadcrumbs(
-              docBreadcrumbs.value,
-              currentDoc.value?.id,
-              workspaceMeta.value?.docMeta
-            ).map((crumb) => (
-              <Fragment key={crumb.id}>
-                <BreadcrumbChevron />
-                <div
-                  class="nraft-breadcrumb-item"
-                  title={crumb.title}
-                  onClick={() => {
-                    const targetDocId = crumb.id;
-                    const cutIdx = docBreadcrumbs.value.findIndex((c) => c.id === targetDocId);
-                    docBreadcrumbs.value =
-                      cutIdx >= 0
-                        ? dedupeBreadcrumbs(
-                            docBreadcrumbs.value.slice(0, cutIdx),
-                            targetDocId,
-                            workspaceMeta.value?.docMeta
-                          )
-                        : [];
-                    markBreadcrumbNavTarget(targetDocId);
-                    onSelectDoc?.(targetDocId);
-                  }}
-                >
-                  <span class="nraft-breadcrumb-item__icon">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                  </span>
-                  <span class="nraft-breadcrumb-item__text">{crumb.title}</span>
-                </div>
-              </Fragment>
-            ))}
-
-            {/* 3. 當前開啟的文件：左邊是「>」線段樣式 UI Icon，無 X 按鈕 */}
-            <BreadcrumbChevron />
-            {(() => {
-              const rawTitle = currentDoc.value?.title || activeTab?.title || '';
-              const cleanTitle = (!rawTitle || !rawTitle.trim() || rawTitle.trim() === '未命名筆記') ? '未命名頁面' : rawTitle.trim();
-              return (
-                <div
-                  aria-current="page"
-                  class="nraft-breadcrumb-item nraft-breadcrumb-item--current"
-                  title={cleanTitle}
-                  onClick={() => {
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                    const editorEl = document.querySelector('.nraft-editor');
-                    if (editorEl) editorEl.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <span class="nraft-breadcrumb-item__icon">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                  </span>
-                  <span class="nraft-breadcrumb-item__text">
-                    {cleanTitle}
-                  </span>
-                </div>
-              );
-            })()}
-          </nav>
+          /* ──────── 2. 文件模式：手機端保留於左側流式區域，桌面／平板改於頂欄主層置中對齊下方文件內容區塊 ──────── */
+          isMobile.value ? renderBreadcrumbNav(false) : null
         ) : (
           /* ──────── 一般 Tab 模式：關閉按鈕移至右側且僅在 hover 時顯示，左側絕無 X ──────── */
           <div class="nraft-tabbar__list">
@@ -718,6 +751,9 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
         )}
       </div>
 
+      {/* 桌面／平板文件模式：麵包屑獨立置中對齊下方文件內容區塊 */}
+      {isEditorMode && !isMobile.value && renderBreadcrumbNav(true)}
+
       <div class="nraft-tabbar__right">
         {(() => {
           const getResolvedIsDark = (): boolean => {
@@ -745,7 +781,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
           };
           const renderThemeIcon = () =>
             resolvedIsDark ? (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="5" />
                 <line x1="12" y1="1" x2="12" y2="3" />
                 <line x1="12" y1="21" x2="12" y2="23" />
@@ -757,7 +793,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                 <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
               </svg>
             ) : (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
               </svg>
             );
@@ -820,7 +856,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                     }
                   }}
                 >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
                     <line x1="15" y1="3" x2="15" y2="21" />
                   </svg>
@@ -902,7 +938,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                   }}
                   title="分享、發佈與協作"
                 >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
                     <polyline points="16 6 12 2 8 6" />
                     <line x1="12" y1="2" x2="12" y2="15" />
@@ -935,7 +971,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                   toastMessage.value = { text: '歡迎使用 Nraft.do 知識庫！' };
                 }}
               >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="10" />
                   <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
                   <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -988,7 +1024,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                           : '展開右側面板'
                     }
                   >
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                       <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
                       <line x1="15" y1="3" x2="15" y2="21" />
                     </svg>
@@ -1007,7 +1043,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                       setShowRightPanelMenu((prev) => !prev);
                     }}
                   >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <polyline points="6 9 12 15 18 9" />
                     </svg>
                   </button>

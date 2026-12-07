@@ -6432,7 +6432,12 @@ export function BlockEditor({
               }}
               title="文字與段落格式"
             >
-              <span style={{ fontWeight: 600, fontSize: '13px' }}>Aa</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 18L7.5 6L12 18" />
+                <line x1="4.7" y1="14" x2="10.3" y2="14" />
+                <path d="M15.2 12.2c.7-.8 1.7-1.2 2.9-1.2 1.8 0 2.9 1 2.9 2.7V18" />
+                <path d="M21 14.8c-1.8-.3-5.8-.1-5.8 1.8 0 1 1 1.6 2.3 1.6 1.6 0 2.9-.8 3.5-2" />
+              </svg>
             </button>
             <button
               class="strip-icon-btn"
@@ -6564,6 +6569,7 @@ export function BlockEditor({
             tags: docTags,
             isPublic: document.isPublic,
             publicUrl: document.publicUrl,
+            publicSlug: document.publicSlug,
             collaborators: document.collaborators,
             collaborationMode: document.collaborationMode,
             ownerEmail: document.ownerEmail,
@@ -6580,6 +6586,16 @@ export function BlockEditor({
               ...updated,
               folderId: resolveLatestFolderId(updated),
             });
+          }}
+          onDocUnpublished={(docId) => {
+            if (latestDocRef.current?.id === docId) {
+              latestDocRef.current = {
+                ...latestDocRef.current,
+                isPublic: false,
+                publicUrl: '',
+                publicSlug: '',
+              };
+            }
           }}
         />
       )}

@@ -360,6 +360,11 @@ h1, h2, h3, h4, .headline, .nraft-modal__title {
   }
 }
 
+.nraft-tabbar__right .nui-right-sidebar-toggle-btn svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
 // ==========================================
 // 1. 頂部多頁籤列 (TabBar - 圖 1~4 全局標配，置頂橫跨 100% 寬度)
 // ==========================================
@@ -513,6 +518,13 @@ h1, h2, h3, h4, .headline, .nraft-modal__title {
       cursor: pointer;
       transition: all 0.15s;
 
+      svg {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        display: block;
+      }
+
       &:hover {
         background: #27272a;
         border-color: rgba(255, 255, 255, 0.22);
@@ -531,6 +543,13 @@ h1, h2, h3, h4, .headline, .nraft-modal__title {
       justify-content: center;
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
+
+      > svg {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        display: block;
+      }
 
       &:hover {
         background: $bg-hover;
@@ -718,6 +737,27 @@ h1, h2, h3, h4, .headline, .nraft-modal__title {
 
   &::-webkit-scrollbar {
     display: none;
+  }
+
+  &--centered {
+    position: absolute;
+    top: 50%;
+    left: calc(50% + (var(--nraft-doc-left-offset, 0px) - var(--nraft-doc-right-offset, 0px)) / 2);
+    transform: translate(-50%, -50%);
+    width: max-content;
+    max-width: min(
+      calc(100% - var(--nraft-doc-left-offset, 0px) - var(--nraft-doc-right-offset, 0px) - 24px),
+      calc(100% - 340px)
+    );
+    z-index: 12;
+    transition: left 0.2s ease, max-width 0.2s ease;
+
+    @media screen and (max-width: 1023.98px) {
+      max-width: min(
+        calc(100% - var(--nraft-doc-left-offset, 0px) - var(--nraft-doc-right-offset, 0px) - 20px),
+        calc(100% - 310px)
+      );
+    }
   }
 }
 
@@ -2822,11 +2862,22 @@ body.dark-theme {
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(100, 116, 139, 0.36) transparent;
-  padding: 32px 48px;
+  padding: 32px 32px;
 
   @media screen and (min-width: 1024px) and (max-width: 1360px) {
-    padding: 28px 28px;
+    padding: 28px 24px;
   }
+}
+
+// 當右側面板收起並顯示懸浮工具條 (right: 16px, width: 36px = 52px) 時，給予對稱安全水平內距以防文件內容與膠囊重疊且維持中軸置中
+@media screen and (min-width: 768px) {
+  .nraft-editor-workspace:has(> .nui-inspector-collapsed-strip) > .nraft-editor-scroll {
+    padding-left: 58px;
+    padding-right: 58px;
+  }
+}
+
+.nraft-editor-scroll {
 
   @supports not (scrollbar-color: auto) {
     scrollbar-width: auto;
@@ -2854,7 +2905,7 @@ body.dark-theme {
 .nraft-editor {
   width: 100%;
   min-width: 0;
-  max-width: 780px;
+  max-width: 1040px;
   margin: 0 auto;
 
   img {
@@ -10113,9 +10164,9 @@ body.dark-theme {
 }
 
 .nraft-editor--paginated {
-  --nraft-page-pad-x: 48px;
+  --nraft-page-pad-x: 40px;
   --nraft-page-radius: 16px;
-  max-width: 876px;
+  max-width: 1040px;
   background: var(--nraft-page-card-bg, #ffffff);
   border: 1px solid var(--nraft-page-card-border, rgba(15, 23, 42, 0.07));
   border-radius: var(--nraft-page-radius);
@@ -10124,7 +10175,7 @@ body.dark-theme {
   overflow: visible;
 
   &.nraft-editor--fullwidth {
-    max-width: min(1160px, 100%);
+    max-width: min(1280px, 100%);
   }
 
   @media screen and (max-width: 1023px) {
@@ -14184,6 +14235,13 @@ body.dark-theme {
     font-weight: 500;
     color: #52525b;
     transition: all 0.15s;
+
+    svg {
+      width: 16px !important;
+      height: 16px !important;
+      display: block;
+      flex-shrink: 0;
+    }
 
     &:hover {
       background: #f4f4f5;
@@ -28041,6 +28099,13 @@ html.dark-theme body {
     min-width: 0;
   }
 
+  .public-url-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
   .public-url-copy-btn {
     border: none;
     border-radius: 6px;
@@ -28051,6 +28116,177 @@ html.dark-theme body {
     color: #ffffff;
     cursor: pointer;
     flex-shrink: 0;
+  }
+}
+
+.nui-share-unpublish-btn {
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(220, 38, 38, 0.7);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.nui-share-still-public-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.nui-share-secret-warning,
+.nui-share-secret-confirm {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #991b1b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.nui-share-secret-warning__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.nui-share-secret-warning__desc {
+  margin-bottom: 6px;
+  color: #7f1d1d;
+}
+
+.nui-share-secret-warning__list {
+  margin: 6px 0 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .secret-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(220, 38, 38, 0.14);
+    color: #991b1b;
+    font-weight: 600;
+    font-size: 11px;
+  }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.06);
+    color: #450a0a;
+    word-break: break-all;
+  }
+}
+
+.nui-share-secret-confirm__title {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.nui-share-secret-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.nui-share-secret-cancel-btn {
+  border: 1px solid rgba(113, 113, 122, 0.35);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #ffffff;
+  color: #27272a;
+  cursor: pointer;
+}
+
+.nui-share-secret-proceed-btn {
+  border: 1px solid rgba(220, 38, 38, 0.65);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #dc2626;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+html.dark-theme {
+  .nui-share-unpublish-btn {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.5);
+  }
+
+  .nui-share-still-public-notice {
+    color: #fcd34d;
+  }
+
+  .nui-share-secret-warning,
+  .nui-share-secret-confirm {
+    color: #fecaca;
+  }
+
+  .nui-share-secret-warning__desc {
+    color: #fca5a5;
+  }
+
+  .nui-share-secret-warning__list {
+    .secret-badge {
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.25);
+    }
+
+    code {
+      color: #fee2e2;
+      background: rgba(255, 255, 255, 0.08);
+    }
+  }
+
+  .nui-share-secret-cancel-btn {
+    background: #27272a;
+    color: #e4e4e7;
+    border-color: #52525b;
   }
 }
 
@@ -30361,16 +30597,23 @@ html[data-theme='dark'] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: 22px;
   height: 28px;
   padding: 0;
-  margin-left: -4px;
+  margin-left: -2px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: #71717a;
   cursor: pointer;
   transition: color 0.14s ease, background 0.14s ease;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    display: block;
+  }
 
   &:hover,
   &.is-active {
