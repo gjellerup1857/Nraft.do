@@ -3,6 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'preac
 import { Block, BlockType } from '../../types';
 import { CardBlockItem } from './CardBlockItem';
 import { PageBlockItem } from './PageBlockItem';
+import { TodoBlockItem } from './TodoBlockItem';
 import { LinkBlockItem } from './LinkBlockItem';
 import { BlockSocialFooter, BlockSocialHoverActions } from './BlockSocialFooter';
 import { TableBlockItem } from './TableBlockItem';
@@ -36,6 +37,7 @@ interface BlockItemProps {
   onKeyUp: (e: KeyboardEvent, index: number) => void;
   onDocLinkClick: (docId: string) => void;
   onDrillDown: (subDocId: string, title: string) => void;
+  onConvertTodoToDetailPage?: (index: number) => Promise<void> | void;
   onSelectAll?: () => void;
   onInsertBlockBelow?: (index: number) => void;
   onInsertKanbanBlockBelow?: (index: number, kanbanBlock: Block) => void;
@@ -334,6 +336,7 @@ function BlockItemImpl({
   onKeyUp,
   onDocLinkClick,
   onDrillDown,
+  onConvertTodoToDetailPage,
   onSelectAll,
   onInsertBlockBelow,
   onInsertKanbanBlockBelow,
@@ -597,10 +600,33 @@ function BlockItemImpl({
       const currentText = (contentRef.current?.innerText || block.content || '').trim();
       const isListOrTodo = block.type === 'list' || block.type === 'todo';
 
-      // (1) 若當前是空白 list, todo, toggle 或 callout，按 Enter 退回普通 paragraph，並清理專屬 meta
-      if ((isListOrTodo || block.type === 'toggle' || block.type === 'callout') && currentText === '') {
+      // (1) 若當前是空白 list, todo（不含已轉換詳情頁）, toggle 或 callout，按 Enter 退回普通 paragraph，並清理專屬 meta
+      const hasTodoSubDoc = block.type === 'todo' && Boolean(block.meta?.subDocId);
+      if ((isListOrTodo || block.type === 'toggle' || block.type === 'callout') && !hasTodoSubDoc && currentText === '') {
         pendingCursorRestoreRef.current = 0;
-        const { checked, ordered, orderIndex, collapsed, icon, calloutBg, customCalloutBg, ...cleanedMeta } = block.meta || {};
+        const {
+          checked,
+          canceled,
+          taskStatus,
+          status,
+          taskScheduledIso,
+          scheduledIso,
+          taskSchedule,
+          schedule,
+          taskDueIso,
+          dueIso,
+          taskDueDate,
+          dueDate,
+          flag,
+          taskFlag,
+          ordered,
+          orderIndex,
+          collapsed,
+          icon,
+          calloutBg,
+          customCalloutBg,
+          ...cleanedMeta
+        } = block.meta || {};
         onUpdate(index, '', cleanedMeta, 'paragraph');
         return;
       }
@@ -697,8 +723,31 @@ function BlockItemImpl({
       if (isAtStart && block.type !== 'paragraph') {
         e.preventDefault();
         pendingCursorRestoreRef.current = 0;
-        // 清理類型專屬屬性，保留全域外觀屬性 (align, indent, color, bgColor 等)
-        const { level, checked, ordered, orderIndex, collapsed, icon, calloutBg, customCalloutBg, ...cleanMeta } = block.meta || {};
+        // 清理類型專屬屬性（含待辦狀態、排程、截止日、旗標等），保留全域外觀屬性 (align, indent, color, bgColor 等)
+        const {
+          level,
+          checked,
+          canceled,
+          taskStatus,
+          status,
+          taskScheduledIso,
+          scheduledIso,
+          taskSchedule,
+          schedule,
+          taskDueIso,
+          dueIso,
+          taskDueDate,
+          dueDate,
+          flag,
+          taskFlag,
+          ordered,
+          orderIndex,
+          collapsed,
+          icon,
+          calloutBg,
+          customCalloutBg,
+          ...cleanMeta
+        } = block.meta || {};
         onUpdate(index, block.content, cleanMeta, 'paragraph');
         return;
       }
@@ -1169,24 +1218,34 @@ function BlockItemImpl({
           />
         )}
 
-        {/* 6. 待辦事項清單 (Todo) */}
+        {/* 6. 待辦事項清單 (Todo — 預設狀態與含詳情頁任務雙態) */}
         {block.type === 'todo' && (
-          <div class="nraft-block-item__todo">
-            <input
-              type="checkbox"
-              checked={block.meta?.checked || false}
-              disabled={readOnly}
-              onChange={readOnly ? undefined : ((e) =>
-                onUpdate(index, block.content, { ...block.meta, checked: (e.target as HTMLInputElement).checked })
-              )}
-            />
-            <div
-              ref={attachContentRef}
-              class={`nraft-block-item__todo-text ${block.meta?.checked ? 'nraft-block-item__todo-text--done' : ''}`}
-              data-placeholder={readOnly ? undefined : "待辦事項..."}
-              {...sharedInlineProps}
-            />
-          </div>
+          <TodoBlockItem
+            block={block}
+            index={index}
+            docId={docId}
+            readOnly={readOnly}
+            allowSocial={allowSocial}
+            isGuest={isGuest}
+            attachContentRef={attachContentRef}
+            sharedInlineProps={sharedInlineProps}
+            onUpdate={onUpdate}
+            onEnter={onEnter}
+            onDeleteBlock={doDeleteBlock}
+            onFocusSelect={onFocusSelect}
+            onDrillDown={onDrillDown}
+            onConvertToDetailPage={onConvertTodoToDetailPage}
+            onOpenContextMenu={onOpenContextMenu}
+            isCommentPopoverOpen={isCommentPopoverOpen}
+            onOpenCommentPopover={onOpenCommentPopover}
+            onCloseCommentPopover={onCloseCommentPopover}
+            onToggleReaction={onToggleLinkReaction}
+            onAddComment={onAddLinkComment}
+            onRemoveComment={onRemoveBlockComment}
+            onResolveThread={onResolveBlockComments}
+            onReopenComment={onReopenBlockComment}
+            onDeleteThread={onDeleteBlockCommentThread}
+          />
         )}
 
         {/* 7. 圖片區塊 (Image - 支援自動/大尺寸、適應/填滿模式、本機圖片上傳與防撐爆約束) */}
@@ -1709,8 +1768,8 @@ function BlockItemImpl({
           </div>
         )}
 
-        {/* 全站內容區塊底部：表情膠囊 + ☺+ 新增表情 + [頭像] N 則評論 剛才 + 浮動評論 Popover */}
-        {block.type !== 'link' && block.type !== 'page_break' && (
+        {/* 全站內容區塊底部：表情膠囊 + ☺+ 新增表情 + [頭像] N 則評論 剛才 + 浮動評論 Popover（link / todo 已內嵌整合） */}
+        {block.type !== 'link' && block.type !== 'page_break' && block.type !== 'todo' && (
           <BlockSocialFooter
             variant="block"
             docId={docId}
@@ -1755,6 +1814,7 @@ function areBlockItemPropsEqual(prev: BlockItemProps, next: BlockItemProps): boo
     prev.onKeyUp === next.onKeyUp &&
     prev.onDocLinkClick === next.onDocLinkClick &&
     prev.onDrillDown === next.onDrillDown &&
+    prev.onConvertTodoToDetailPage === next.onConvertTodoToDetailPage &&
     prev.onSelectAll === next.onSelectAll &&
     prev.onInsertBlockBelow === next.onInsertBlockBelow &&
     prev.onInsertKanbanBlockBelow === next.onInsertKanbanBlockBelow &&

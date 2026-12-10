@@ -216,6 +216,8 @@ export class LocalDocStore {
   }
 
   public static async clearAll(): Promise<void> {
+    this.memDocs.clear();
+    this.memSnapshots.clear();
     try {
       const db = await this.getDB();
       return new Promise((resolve, reject) => {

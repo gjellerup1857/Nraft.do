@@ -55,20 +55,19 @@ func ValidateActiveToken(dataDir, tokenString string) (*model.AuthClaims, error)
 	return auth.ValidateTokenWithVersion(tokenString, NewTokenVersionChecker(dataDir))
 }
 
-// ResolveUserByID 根據 userID 查找 User 與其正規化 Email（若伺服器清理資料後舊有效 JWT 仍在使用，自動重建基礎用戶記錄）
+// ResolveUserByID 根據 userID 純唯讀查找 User 與其正規化 Email（絕不為未知 userID 自動向磁碟寫入孤兒帳號）
 func ResolveUserByID(dataDir, userID string) (*model.User, string) {
-	if userID == "" {
+	uid := strings.TrimSpace(userID)
+	if dataDir == "" || uid == "" {
 		return nil, ""
 	}
-	unlockUsers := lockUsersFile(dataDir)
-	defer unlockUsers()
-
-	usersPath := filepath.Join(dataDir, "users.json")
-	users := make(map[string]model.User)
-	_ = storage.ReadJSON(usersPath, &users)
+	users, err := readUsersSnapshot(dataDir)
+	if err != nil {
+		return nil, ""
+	}
 
 	for email, u := range users {
-		if u.ID == userID {
+		if u.ID == uid {
 			uCopy := u
 			normEmail := strings.ToLower(strings.TrimSpace(email))
 			if normEmail == "" {
@@ -78,17 +77,7 @@ func ResolveUserByID(dataDir, userID string) (*model.User, string) {
 		}
 	}
 
-	// 自動為清理資料後仍持有有效 JWT 的使用者恢復帳號記錄
-	autoEmail := strings.ToLower(strings.TrimSpace(userID)) + "@nraft.local"
-	recoveredUser := model.User{
-		ID:          userID,
-		Email:       autoEmail,
-		DisplayName: "個人空間",
-		CreatedAt:   time.Now().UnixMilli(),
-	}
-	users[autoEmail] = recoveredUser
-	_ = storage.WriteJSONAtomic(usersPath, users)
-	return &recoveredUser, autoEmail
+	return nil, ""
 }
 
 // ResolveWorkspaceOwnerEmail 取得指定工作區的真實擁有者信箱（優先過濾 @nraft.local 孤兒信箱）
@@ -178,30 +167,12 @@ func evaluateWorkspaceUserRole(user *model.User, userEmail, wsID string, meta *m
 		}
 	}
 
-	// 3. 檢查使用者個人工作區列表：若使用者的 workspaces 清單明確包含此 wsID
+	// 3. 僅保留舊孤兒工作區遷移的 Owner 自動補齊邏輯；非 Owner 成員權限一律以 meta.json 的 Members 為唯一權威來源
 	if isInUserWorkspaces {
 		if ownerLower == "" || strings.EqualFold(meta.OwnerEmail, userEmail) || strings.HasSuffix(ownerLower, "@nraft.local") {
 			meta.OwnerEmail = userEmail
 			return "owner", true
 		}
-		// 受邀團隊成員，自動補齊進 Members 清單
-		hasMember := false
-		for _, m := range meta.Members {
-			if strings.EqualFold(m.Email, userEmail) {
-				hasMember = true
-				break
-			}
-		}
-		if !hasMember {
-			meta.Members = append(meta.Members, model.WorkspaceMember{
-				Email:   userEmail,
-				Name:    user.DisplayName,
-				Role:    "editor",
-				AddedAt: time.Now().UnixMilli(),
-			})
-			return "editor", true
-		}
-		return "editor", false
 	}
 
 	return "", false
@@ -294,11 +265,42 @@ func GetDocUserRole(wsRole, userEmail string, doc model.Document) string {
 	return ""
 }
 
-// FilterMetaForUser 針對非工作區全權成員（如僅受邀單篇文章的外部協作者）過濾可見的文章與資料夾
-// 回傳過濾後的 WorkspaceMeta 與是否有任何可見項目
+// sanitizeWorkspaceMetaForRole 依角色安全剝除伺服器內部管理欄位與敏感憑證（以淺拷貝處理，絕不 mutate 呼叫方資料）
+func sanitizeWorkspaceMetaForRole(meta model.WorkspaceMeta, wsRole string) model.WorkspaceMeta {
+	sanitized := meta
+	// 一律清空伺服器內部邀請與撤銷追蹤欄位，絕不對外回應洩漏
+	sanitized.ActiveInviteTokens = nil
+	sanitized.RevokedInviteTokens = nil
+	sanitized.MemberRevokedAfter = nil
+
+	switch wsRole {
+	case "":
+		// 單篇外部協作者禁止窺視工作區設定與全體成員清單
+		sanitized.Settings = model.WorkspaceSettings{}
+		sanitized.Members = nil
+	case "viewer":
+		// 唯讀成員禁止讀取 AI API Key、Cloudflare API Token 與自訂插件 WebhookSecret
+		settingsCopy := sanitized.Settings
+		settingsCopy.AIKey = ""
+		settingsCopy.CFAPIToken = ""
+		if len(settingsCopy.CustomPlugins) > 0 {
+			pluginsCopy := make([]model.CustomPluginManifest, len(settingsCopy.CustomPlugins))
+			copy(pluginsCopy, settingsCopy.CustomPlugins)
+			for i := range pluginsCopy {
+				pluginsCopy[i].WebhookSecret = ""
+			}
+			settingsCopy.CustomPlugins = pluginsCopy
+		}
+		sanitized.Settings = settingsCopy
+	}
+	return sanitized
+}
+
+// FilterMetaForUser 針對非工作區全權成員（如僅受邀單篇文章的外部協作者）過濾可見的文章與資料夾，
+// 並一律剝除敏感憑證與內部邀請管理欄位。回傳過濾後的 WorkspaceMeta 與是否有任何可見項目
 func FilterMetaForUser(dataDir, wsID, wsRole, userEmail string, meta model.WorkspaceMeta) (model.WorkspaceMeta, bool) {
 	if wsRole == "owner" || wsRole == "editor" || wsRole == "viewer" {
-		return meta, true
+		return sanitizeWorkspaceMetaForRole(meta, wsRole), true
 	}
 	if userEmail == "" {
 		return model.WorkspaceMeta{}, false
@@ -344,7 +346,7 @@ func FilterMetaForUser(dataDir, wsID, wsRole, userEmail string, meta model.Works
 		}
 	}
 
-	filteredMeta := meta
+	filteredMeta := sanitizeWorkspaceMetaForRole(meta, "")
 	filteredMeta.DocMeta = allowedDocs
 	filteredMeta.Folders = filteredFolders
 	return filteredMeta, true

@@ -3,28 +3,25 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 )
 
-var fileLocks = struct {
-	sync.RWMutex
-	m map[string]*sync.RWMutex
-}{m: make(map[string]*sync.RWMutex)}
+const fileLockShardCount = 256
+
+var fileLockShards [fileLockShardCount]sync.RWMutex
 
 func getLock(path string) *sync.RWMutex {
-	fileLocks.Lock()
-	defer fileLocks.Unlock()
 	absPath, err := filepath.Abs(path)
 	if err != nil {
-		absPath = path
+		absPath = filepath.Clean(path)
 	}
-	if _, ok := fileLocks.m[absPath]; !ok {
-		fileLocks.m[absPath] = &sync.RWMutex{}
-	}
-	return fileLocks.m[absPath]
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(absPath))
+	return &fileLockShards[h.Sum32()%fileLockShardCount]
 }
 
 // WriteJSONAtomic 使用暫存檔與 os.Rename 保證 POSIX 原子寫入

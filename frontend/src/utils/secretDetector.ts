@@ -120,28 +120,63 @@ export function maskSensitiveSnippet(matched: string): string {
   return out;
 }
 
+function pushNonEmptyString(parts: string[], val: unknown): void {
+  if (typeof val === 'string' && val.trim()) {
+    parts.push(val);
+  }
+}
+
+function pushTableGridStrings(parts: string[], gridLike: unknown): void {
+  if (!Array.isArray(gridLike)) return;
+  for (const row of gridLike) {
+    if (Array.isArray(row)) {
+      for (const cell of row) {
+        pushNonEmptyString(parts, cell);
+      }
+    }
+  }
+}
+
 function extractBlockSearchableText(block: Block): string {
   const parts: string[] = [];
-  if (typeof block.content === 'string' && block.content.trim()) {
-    parts.push(block.content);
-  }
+  pushNonEmptyString(parts, block.content);
   const meta = block.meta as Record<string, unknown> | undefined;
   if (meta) {
-    const tableLike = meta.tableData ?? meta.rows;
-    if (Array.isArray(tableLike)) {
-      for (const row of tableLike) {
-        if (Array.isArray(row)) {
-          for (const cell of row) {
-            if (typeof cell === 'string' && cell.trim()) {
-              parts.push(cell);
-            }
+    // 表格表頭與列資料（涵蓋 tableHeaders/tableRows 及舊版 tableData/rows）
+    if (Array.isArray(meta.tableHeaders)) {
+      for (const header of meta.tableHeaders) {
+        pushNonEmptyString(parts, header);
+      }
+    }
+    pushTableGridStrings(parts, meta.tableRows);
+    pushTableGridStrings(parts, meta.tableData);
+    pushTableGridStrings(parts, meta.rows);
+
+    // 看板標題、欄位標題與卡片標題／描述
+    pushNonEmptyString(parts, meta.kanbanTitle);
+    if (Array.isArray(meta.kanbanColumns)) {
+      for (const col of meta.kanbanColumns) {
+        if (!col || typeof col !== 'object') continue;
+        const colObj = col as Record<string, unknown>;
+        pushNonEmptyString(parts, colObj.title);
+        if (Array.isArray(colObj.cards)) {
+          for (const card of colObj.cards) {
+            if (!card || typeof card !== 'object') continue;
+            const cardObj = card as Record<string, unknown>;
+            pushNonEmptyString(parts, cardObj.title);
+            pushNonEmptyString(parts, cardObj.description);
           }
         }
       }
     }
-    if (typeof meta.code === 'string' && meta.code.trim()) {
-      parts.push(meta.code);
-    }
+
+    // 連結卡片、子文件卡片與程式碼欄位
+    pushNonEmptyString(parts, meta.code);
+    pushNonEmptyString(parts, meta.url);
+    pushNonEmptyString(parts, meta.linkTitle);
+    pushNonEmptyString(parts, meta.linkDescription);
+    pushNonEmptyString(parts, meta.cardTitle);
+    pushNonEmptyString(parts, meta.cardExcerpt);
   }
   return parts.join('\n');
 }

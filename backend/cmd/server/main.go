@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,12 +50,19 @@ func main() {
 	// 載入全域伺服器端 Cloudflare R2 憑證
 	r2Cfg := config.LoadR2Config()
 
-	// 若設定了 JWT_SECRET 環境變數，注入至認證模組覆蓋開發預設金鑰
-	if jwtSecret := config.LoadJWTSecret(); jwtSecret != "" {
+	// [H-S09] 生產環境強制要求高強度 JWT_SECRET（至少 32 bytes），缺失或過短一律拒絕啟動
+	isProd := os.Getenv("FLY_APP_NAME") != "" ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("GO_ENV")), "production")
+	jwtSecret := config.LoadJWTSecret()
+	if isProd && len(jwtSecret) < 32 {
+		log.Fatalf("[Nraft.do] ❌ 生產環境必須設定長度至少 32 bytes 的 JWT_SECRET 環境變數，拒絕啟動")
+	}
+	if jwtSecret != "" {
 		auth.SetSecret(jwtSecret)
 		log.Printf("[Nraft.do] 🔐 已從環境變數載入 JWT_SECRET 簽章金鑰")
 	} else {
-		log.Printf("[Nraft.do] ⚠️ 尚未設定 JWT_SECRET 環境變數，目前使用開發預設金鑰；對外發布前請務必注入高強度 JWT_SECRET")
+		log.Printf("[Nraft.do] ⚠️ 尚未設定 JWT_SECRET 環境變數，目前使用程序啟動隨機金鑰；對外發布前請務必注入高強度 JWT_SECRET")
 	}
 	var r2Publisher *publish.R2Publisher
 	var r2Queue *storage.WriteBehindQueue
@@ -84,13 +93,13 @@ func main() {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
-	// CORS 跨域配置
+	// [M-01] CORS 跨域配置：移除萬用 "*" 並關閉 AllowCredentials（認證改走 Authorization: Bearer）
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"http://localhost:5173", "http://localhost:3000", "*"},
+		AllowedOrigins:   buildAllowedCORSOrigins(),
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
 		ExposedHeaders:   []string{"Link"},
-		AllowCredentials: true,
+		AllowCredentials: false,
 		MaxAge:           300,
 	}))
 
@@ -131,6 +140,7 @@ func main() {
 	taskHandler.StartReminderScanner(appCtx, 60*time.Second)
 
 	// 1. 公開 API 端點
+	r.Get("/api/v1/auth/config", authHandler.GetPublicAuthConfig)
 	r.Post("/api/v1/auth/register", authHandler.Register)
 	r.Post("/api/v1/auth/login", authHandler.Login)
 	r.Post("/api/v1/auth/sso", authHandler.SSOLogin)
@@ -260,16 +270,20 @@ func main() {
 			log.Printf("[Nraft.do] 🌐 靜態前端資源已掛載: %s", absStatic)
 			fileServer := http.FileServer(http.Dir(absStatic))
 			r.Get("/*", func(w http.ResponseWriter, req *http.Request) {
-				if req.URL.Path == "/" || req.URL.Path == "/index.html" || req.URL.Path == "/sw.js" {
+				cleanPath := path.Clean("/" + req.URL.Path)
+				if cleanPath == "/" || cleanPath == "/index.html" || cleanPath == "/sw.js" {
 					w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0")
 					w.Header().Set("Pragma", "no-cache")
 					w.Header().Set("Expires", "0")
 				}
-				filePath := filepath.Join(absStatic, req.URL.Path)
-				if req.URL.Path != "/" {
-					if _, err := os.Stat(filePath); err == nil {
-						fileServer.ServeHTTP(w, req)
-						return
+				cleanRel := strings.TrimPrefix(cleanPath, "/")
+				if cleanRel != "" {
+					filePath := filepath.Join(absStatic, filepath.FromSlash(cleanRel))
+					if relCheck, relErr := filepath.Rel(absStatic, filePath); relErr == nil && relCheck != ".." && !strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) {
+						if info, statErr := os.Stat(filePath); statErr == nil && !info.IsDir() {
+							fileServer.ServeHTTP(w, req)
+							return
+						}
 					}
 				}
 				w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0")
@@ -314,4 +328,25 @@ func main() {
 		storage.CloseAllWorkspaceIndexes()
 		log.Printf("[Nraft.do] 優雅關機完成")
 	}
+}
+
+func buildAllowedCORSOrigins() []string {
+	origins := []string{"http://localhost:5173", "http://localhost:3000"}
+	seen := map[string]bool{
+		"http://localhost:5173": true,
+		"http://localhost:3000": true,
+	}
+	if raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS")); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			origin := strings.TrimRight(strings.TrimSpace(part), "/")
+			if origin == "" || origin == "*" {
+				continue
+			}
+			if !seen[origin] {
+				seen[origin] = true
+				origins = append(origins, origin)
+			}
+		}
+	}
+	return origins
 }

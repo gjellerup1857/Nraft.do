@@ -1,6 +1,8 @@
 import { Block, DocSummary, Document } from '../types';
-import { stripInlineMarkdown } from './inlineMarkdown';
+import { isSafeMediaUrl, stripInlineMarkdown } from './inlineMarkdown';
 import { summarizeKanbanBlock } from './kanbanHelper';
+
+export { isSafeMediaUrl };
 
 /**
  * 卡片主題漸層表（與編輯器 CardBlockItem 及首頁微縮預覽共用 Single Source of Truth）
@@ -24,23 +26,53 @@ export const THEME_GRADIENTS: Record<string, string> = {
   dark: 'linear-gradient(135deg, #0f172a 0%, #334155 100%)',
 };
 
-/**
- * 解析卡片背景樣式（自訂背景優先，其次依主題漸層表 fallback）
- */
-export function resolveCardBackground(meta?: Record<string, any>): string {
-  const theme = meta?.cardTheme || 'default';
-  return meta?.backgroundValue || THEME_GRADIENTS[theme] || THEME_GRADIENTS.default;
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const SAFE_RGB_COLOR_RE =
+  /^rgba?\(\s*\d{1,3}(?:\.\d+)?%?\s*,\s*\d{1,3}(?:\.\d+)?%?\s*,\s*\d{1,3}(?:\.\d+)?%?(?:\s*,\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i;
+const SAFE_HSL_COLOR_RE =
+  /^hsla?\(\s*\d{1,3}(?:\.\d+)?(?:deg|rad|grad|turn)?\s*,\s*\d{1,3}(?:\.\d+)?%\s*,\s*\d{1,3}(?:\.\d+)?%(?:\s*,\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i;
+const SAFE_GRADIENT_PREFIX_RE = /^(?:repeating-)?(?:linear|radial)-gradient\(/i;
+const UNSAFE_CSS_BG_RE = /(?:url\s*\(|expression\s*\(|@import|javascript:|behavior:|;|[{}<>"'\\]|[\x00-\x1f\x7f])/i;
+
+function isBalancedParentheses(input: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0;
 }
 
-const SAFE_MEDIA_URL_RE =
-  /^((https?:|\/)[^\s"'<>]+|data:image\/(png|jpe?g|gif|webp|avif);base64,[a-zA-Z0-9+/=]+)$/i;
+export function isSafeCardBackgroundValue(raw?: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const val = raw.trim();
+  if (!val || val.length > 512 || UNSAFE_CSS_BG_RE.test(val)) return false;
+  if (SAFE_HEX_COLOR_RE.test(val) || SAFE_RGB_COLOR_RE.test(val) || SAFE_HSL_COLOR_RE.test(val)) {
+    return true;
+  }
+  if (SAFE_GRADIENT_PREFIX_RE.test(val) && val.endsWith(')') && isBalancedParentheses(val)) {
+    return true;
+  }
+  return false;
+}
 
 /**
- * 檢查圖片 / 封面網址是否符合安全白名單協定，防止 XSS
+ * 解析卡片背景樣式（僅允許安全顏色或無危險指令之漸層值，否則依主題漸層表 fallback）
  */
-export function isSafeMediaUrl(raw?: string): boolean {
-  if (!raw) return false;
-  return SAFE_MEDIA_URL_RE.test(raw.trim());
+export function resolveCardBackground(meta?: Record<string, any>): string {
+  const theme = typeof meta?.cardTheme === 'string' ? meta.cardTheme : 'default';
+  const fallback =
+    Object.prototype.hasOwnProperty.call(THEME_GRADIENTS, theme)
+      ? THEME_GRADIENTS[theme]
+      : THEME_GRADIENTS.default;
+  if (isSafeCardBackgroundValue(meta?.backgroundValue)) {
+    return String(meta!.backgroundValue).trim();
+  }
+  return fallback;
 }
 
 const PLACEHOLDER_TITLES = new Set([
@@ -68,6 +100,8 @@ export function isPlaceholderContent(raw?: string): boolean {
   );
 }
 
+const LEGACY_IME_DUP_WORDS = new Set(['文檔', '標題', '筆記', '頁面', '卡片']);
+
 /**
  * 清理卡片與頁面的標題，徹底杜絕 IME 重複字段、Markdown 語法外露、假預設佔位文字，無標題時統一回傳「無標題」
  */
@@ -80,11 +114,14 @@ export function cleanCardTitle(raw?: string): string {
     return '無標題';
   }
 
-  // 杜絕字串重複問題 (例如 "文檔文檔" -> "文檔", "標題標題" -> "標題")
-  if (s.length >= 2 && s.length % 2 === 0) {
+  // 收斂 IME 重複字段消除條件：排除純數字與一般短疊字（如 "2020"、"AA"、"媽媽"、"1212"、"測試測試"），
+  // 僅針對 half >= 4（非純數字）或已知歷史 IME 預設重複詞（如 "文檔文檔"、"標題標題"）去重
+  if (s.length >= 4 && s.length % 2 === 0) {
     const half = s.slice(0, s.length / 2);
-    if (half === s.slice(s.length / 2)) {
-      s = half;
+    if (half === s.slice(s.length / 2) && !/^\d+$/.test(half)) {
+      if (half.length >= 4 || LEGACY_IME_DUP_WORDS.has(half)) {
+        s = half;
+      }
     }
   }
 
@@ -139,6 +176,98 @@ export function getCardRealExcerpt(realDoc: Document | null, fallbackExcerpt?: s
 
   // 3. 無真實內容時嚴格回傳「目前沒有內容」
   return '目前沒有內容';
+}
+
+export interface TodoSubDocPreview {
+  text: string;
+  hasTodoItem: boolean;
+  firstTodoChecked: boolean;
+}
+
+/**
+ * 萃取「具詳情頁任務（Todo + subDocId）」的多段精簡摘要預覽（對標 Craft.do：`○ 摘要一 · 摘要二`）
+ * 僅回傳真實子文檔區塊文字或持久化 excerpt，無內容時 text 為空字串。
+ */
+export function getTodoSubDocPreview(
+  realDoc: Document | null,
+  fallbackExcerpt?: string
+): TodoSubDocPreview {
+  if (realDoc?.blocks && realDoc.blocks.length > 0) {
+    const parts: string[] = [];
+    let hasTodoItem = false;
+    let firstTodoChecked = false;
+    let seenFirstTodo = false;
+
+    for (const b of realDoc.blocks) {
+      if (!b || b.type === 'divider' || b.type === 'page_break') continue;
+      if (b.type === 'todo') {
+        const todoText = stripInlineMarkdown(b.content).trim();
+        if (todoText && !isPlaceholderContent(todoText)) {
+          hasTodoItem = true;
+          if (!seenFirstTodo) {
+            firstTodoChecked = Boolean(b.meta?.checked);
+            seenFirstTodo = true;
+          }
+          if (parts.length < 3) parts.push(todoText);
+        }
+        continue;
+      }
+      if (parts.length >= 3) continue;
+
+      if (b.type === 'card' || b.type === 'page') {
+        const subTitle = cleanCardTitle(b.meta?.cardTitle || b.content);
+        if (subTitle !== '無標題') parts.push(subTitle);
+        continue;
+      }
+      if (b.type === 'table') {
+        const headers = Array.isArray(b.meta?.tableHeaders)
+          ? b.meta!.tableHeaders
+          : Array.isArray(b.meta?.tableData) && b.meta!.tableData.length > 0
+          ? b.meta!.tableData[0]
+          : [];
+        const cleanHeaders = headers
+          .map((col) => stripInlineMarkdown(String(col || '')))
+          .filter(Boolean);
+        if (cleanHeaders.length > 0) parts.push(cleanHeaders.slice(0, 2).join(' · '));
+        continue;
+      }
+      if (b.type === 'kanban') {
+        const summary = summarizeKanbanBlock(b);
+        if (summary) parts.push(summary);
+        continue;
+      }
+      if (b.type === 'image') {
+        if (b.content) parts.push(b.meta?.alt ? stripInlineMarkdown(b.meta.alt) : '圖片');
+        continue;
+      }
+      if (b.type === 'attachment') {
+        if (b.meta?.fileName) parts.push(stripInlineMarkdown(String(b.meta.fileName)));
+        continue;
+      }
+      const c = stripInlineMarkdown(b.content).trim();
+      if (c && !isPlaceholderContent(c)) {
+        parts.push(c);
+      }
+    }
+
+    if (parts.length > 0) {
+      return {
+        text: parts.join(' · '),
+        hasTodoItem,
+        firstTodoChecked,
+      };
+    }
+    return { text: '', hasTodoItem: false, firstTodoChecked: false };
+  }
+
+  if (fallbackExcerpt) {
+    const ex = stripInlineMarkdown(fallbackExcerpt).trim();
+    if (ex && !isPlaceholderContent(ex)) {
+      return { text: ex, hasTodoItem: false, firstTodoChecked: false };
+    }
+  }
+
+  return { text: '', hasTodoItem: false, firstTodoChecked: false };
 }
 
 /**

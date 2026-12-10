@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -236,20 +237,31 @@ func (h *PluginHandler) validateTargetIP(ip net.IP) error {
 	if ip == nil {
 		return fmt.Errorf("無效的 IP 位址")
 	}
-	if ip.IsUnspecified() {
-		return fmt.Errorf("SSRF 防護：禁止存取未指定位址 (%s)", ip.String())
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return fmt.Errorf("無效的 IP 位址 (%s)", ip.String())
 	}
-	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return fmt.Errorf("SSRF 防護：禁止存取 Link-Local / Cloud Metadata 位址 (%s)", ip.String())
+	addr = addr.Unmap()
+	if h.AllowLoopbackForTest && addr.IsLoopback() {
+		return nil
 	}
-	if ip.IsPrivate() {
-		return fmt.Errorf("SSRF 防護：禁止存取私有內網位址 (%s)", ip.String())
+	if addr.IsUnspecified() {
+		return fmt.Errorf("SSRF 防護：禁止存取未指定位址 (%s)", addr.String())
 	}
-	if ip.IsMulticast() {
-		return fmt.Errorf("SSRF 防護：禁止存取 Multicast 位址 (%s)", ip.String())
+	if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() {
+		return fmt.Errorf("SSRF 防護：禁止存取 Link-Local / Cloud Metadata 位址 (%s)", addr.String())
 	}
-	if !h.AllowLoopbackForTest && ip.IsLoopback() {
-		return fmt.Errorf("SSRF 防護：禁止存取 Loopback 本機位址 (%s)", ip.String())
+	if addr.IsPrivate() {
+		return fmt.Errorf("SSRF 防護：禁止存取私有內網位址 (%s)", addr.String())
+	}
+	if addr.IsMulticast() || addr.IsInterfaceLocalMulticast() {
+		return fmt.Errorf("SSRF 防護：禁止存取 Multicast 位址 (%s)", addr.String())
+	}
+	if addr.IsLoopback() {
+		return fmt.Errorf("SSRF 防護：禁止存取 Loopback 本機位址 (%s)", addr.String())
+	}
+	if isNonPublicIP(ip) {
+		return fmt.Errorf("SSRF 防護：禁止存取非公網保留位址 (%s)", addr.String())
 	}
 	return nil
 }
@@ -325,6 +337,7 @@ func (h *PluginHandler) TriggerWebhook(w http.ResponseWriter, r *http.Request) {
 		KeepAlive: 15 * time.Second,
 	}
 	safeTransport := &http.Transport{
+		IdleConnTimeout: 15 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, splitErr := net.SplitHostPort(addr)
 			if splitErr != nil {
@@ -345,9 +358,21 @@ func (h *PluginHandler) TriggerWebhook(w http.ResponseWriter, r *http.Request) {
 					return nil, ipErr
 				}
 			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+			var lastErr error
+			for _, ip := range ips {
+				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, fmt.Errorf("無法連線至目標主機 (%s)", host)
 		},
 	}
+	defer safeTransport.CloseIdleConnections()
 
 	client := &http.Client{
 		Timeout:   8 * time.Second,

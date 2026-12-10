@@ -14,6 +14,7 @@ import {
 } from '../../utils/kanbanHelper';
 import {
   renderInlineMarkdown,
+  stripInlineMarkdown,
   hasInlineMarkdownSyntax,
   isSafeInlineUrl,
   isSafeMediaUrl,
@@ -47,6 +48,7 @@ import {
   BlockDropPosition,
 } from '../../utils/cardRowLayout';
 import { resolveOrderedListMarkers, syncOrderedListMeta } from '../../utils/orderedListNumbering';
+import { isSubDocCarrierBlock } from '../../utils/docFilter';
 
 const normalizeAndSyncBlocks = (list: Block[]): Block[] =>
   syncOrderedListMeta(normalizeBlockRows(list));
@@ -141,6 +143,7 @@ interface BlockEditorProps {
   onSave?: (doc: Document) => void;
   onDocLinkClick: (docId: string) => void;
   onQuickCreateDoc: (title: string, folderId?: string, parentDocId?: string, isSubDoc?: boolean) => Promise<Document>;
+  onNavigateHierarchyBack?: () => void;
 }
 
 /**
@@ -390,6 +393,7 @@ export function BlockEditor({
   onSave,
   onDocLinkClick,
   onQuickCreateDoc,
+  onNavigateHierarchyBack,
 }: BlockEditorProps) {
   const forceReadOnly =
     (isSharedDocView.value && (!token.value || (currentDocRole.value !== 'owner' && currentDocRole.value !== 'editor'))) ||
@@ -457,6 +461,7 @@ export function BlockEditor({
   const [showNewCardModal, setShowNewCardModal] = useState(false);
   const isDraggingBlocksRef = useRef<boolean>(false);
   const isDrillingDownRef = useRef<boolean>(false);
+  const convertingTodoBlockIdsRef = useRef<Set<string>>(new Set());
   const blocksContainerRef = useRef<HTMLDivElement | null>(null);
   const [lassoBox, setLassoBox] = useState<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null);
 
@@ -581,6 +586,7 @@ export function BlockEditor({
 
   const saveTimerRef = useRef<any>(null);
   const liveSyncTimerRef = useRef<any>(null);
+  const pendingSaveFlushRef = useRef<(() => void) | null>(null);
   const latestDocRef = useRef<Document>(document);
   latestDocRef.current = document;
   const lastSyncedBlocksRef = useRef<Block[] | null>(document.blocks || null);
@@ -631,8 +637,7 @@ export function BlockEditor({
     },
     [applyInlineFormatSnapshot]
   );
-  const prevDocIdRef = useRef<string>(document.id);
-  if (prevDocIdRef.current !== document.id) {
+  const flushPendingSave = useCallback(() => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -641,8 +646,37 @@ export function BlockEditor({
       clearTimeout(liveSyncTimerRef.current);
       liveSyncTimerRef.current = null;
     }
+    const flush = pendingSaveFlushRef.current;
+    pendingSaveFlushRef.current = null;
+    if (flush) {
+      flush();
+    }
+  }, []);
+
+  const prevDocIdRef = useRef<string>(document.id);
+  if (prevDocIdRef.current !== document.id) {
+    flushPendingSave();
     prevDocIdRef.current = document.id;
   }
+
+  // 頁面關閉／背景化時立刻 Flush 尚未送出的 500ms 防抖存檔
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleBeforeUnload = () => {
+      flushPendingSave();
+    };
+    const handleVisibilityChange = () => {
+      if (window.document.visibilityState === 'hidden') {
+        flushPendingSave();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [flushPendingSave]);
   const lastSnapshotTimeRef = useRef<number>(Date.now());
   const collabChannelRef = useRef<BroadcastChannel | null>(null);
   const undoStackRef = useRef<Array<{ title: string; blocks: Block[] }>>([]);
@@ -682,7 +716,7 @@ export function BlockEditor({
     if (isReadOnly || !workspaceMeta.value?.docMeta) return;
     const activeSubDocIds = new Set<string>();
     for (const blk of nextBlocks) {
-      if ((blk.type === 'card' || blk.type === 'page') && blk.meta?.subDocId) {
+      if (isSubDocCarrierBlock(blk) && blk.meta?.subDocId) {
         activeSubDocIds.add(blk.meta.subDocId);
       }
     }
@@ -704,7 +738,7 @@ export function BlockEditor({
       if (currentMetaMap[otherId]?.deletedAt && currentMetaMap[otherId].deletedAt! > 0) continue;
       for (const blk of otherDoc?.blocks || []) {
         const refId = blk?.meta?.subDocId;
-        if (refId && refId !== otherId && (blk.type === 'card' || blk.type === 'page')) {
+        if (refId && refId !== otherId && isSubDocCarrierBlock(blk)) {
           referencedElsewhere.add(refId);
         }
       }
@@ -745,7 +779,7 @@ export function BlockEditor({
       if (
         subId &&
         subId !== document.id &&
-        (blk.type === 'card' || blk.type === 'page') &&
+        isSubDocCarrierBlock(blk) &&
         nextDocMeta[subId]?.deletedAt &&
         nextDocMeta[subId].deletedAt! > 0
       ) {
@@ -779,9 +813,12 @@ export function BlockEditor({
         const data = event.data;
         if (data?.type === 'COLLAB_UPDATE' && data.blocks) {
           lastSyncedBlocksRef.current = data.blocks;
+          blocksRef.current = data.blocks;
           setBlocks(data.blocks);
           if (data.docTitle) {
             lastSyncedTitleRef.current = data.docTitle;
+            lastLocalTitleRef.current = data.docTitle;
+            docTitleRef.current = data.docTitle;
             setDocTitle(data.docTitle);
           }
           if (currentDoc.value && currentDoc.value.id === document.id) {
@@ -820,6 +857,14 @@ export function BlockEditor({
     setHasInteracted(false);
     setSelectedBlockIndices(new Set());
     setCurrentSelectedBlockIdx(0);
+    setBlockContextMenu(null);
+    setLinkBlockMenu(null);
+    setLinkRenameTarget(null);
+    setOpenCommentBlockId(null);
+    setCardStyleModalTarget(null);
+    setShowNewCardModal(false);
+    setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
+    setMentionState({ visible: false, blockIndex: -1, triggerPrefix: '@', query: '', coords: { x: 0, y: 0 } });
     setBubbleCoords(null);
     lastInlineSelectionRangeRef.current = null;
     setActiveInlineTextColor(null);
@@ -857,16 +902,13 @@ export function BlockEditor({
     setDocTags(document.tags || []);
 
     return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      if (liveSyncTimerRef.current) {
-        clearTimeout(liveSyncTimerRef.current);
-        liveSyncTimerRef.current = null;
+      flushPendingSave();
+      if (jumpHighlightTimerRef.current) {
+        clearTimeout(jumpHighlightTimerRef.current);
+        jumpHighlightTimerRef.current = null;
       }
     };
-  }, [document.id]);
+  }, [document.id, flushPendingSave]);
 
   // 同步外部對同一篇文件的 blocks / title 更新（採語義等價比對，杜絕自動存檔回傳同內容新陣列觸發重繪與游標跳動）
   useEffect(() => {
@@ -1443,13 +1485,14 @@ export function BlockEditor({
 
         const nextIdx = Math.max(0, Math.min(finalBlocks.length - 1, firstSelected > 0 ? firstSelected - 1 : 0));
         cleanupOrphanSubDocs(blocks, finalBlocks);
+        blocksRef.current = finalBlocks;
         setBlocks(finalBlocks);
         setSelectedBlockIndices(new Set());
         didDragLassoRef.current = false;
         isDraggingBlocksRef.current = false;
         setCurrentSelectedBlockIdx(nextIdx);
         activeBlockIndex.value = nextIdx;
-        triggerAutoSave(docTitle, finalBlocks);
+        triggerAutoSave(docTitleRef.current, finalBlocks);
         toastMessage.value = { text: '已刪除選取的區塊' };
 
         setTimeout(() => {
@@ -1462,12 +1505,13 @@ export function BlockEditor({
       if ((e.metaKey || e.ctrlKey) && (e.key === 'x' || e.key === 'X')) {
         e.preventDefault();
         e.stopPropagation();
-        const selectedBlocksList = blocks.filter((_, idx) => selectedBlockIndices.has(idx));
+        const latestBlocks = blocksRef.current;
+        const selectedBlocksList = latestBlocks.filter((_, idx) => selectedBlockIndices.has(idx));
         const selectedText = formatBlocksForClipboard(selectedBlocksList);
         void copyTextWithFallback(selectedText);
 
         pushUndoState();
-        const remainingBlocks = blocks.filter((_, idx) => !selectedBlockIndices.has(idx));
+        const remainingBlocks = latestBlocks.filter((_, idx) => !selectedBlockIndices.has(idx));
         const finalBlocks = normalizeAndSyncBlocks(
           remainingBlocks.length > 0
             ? remainingBlocks
@@ -1480,13 +1524,15 @@ export function BlockEditor({
               ]
         );
 
+        cleanupOrphanSubDocs(latestBlocks, finalBlocks);
+        blocksRef.current = finalBlocks;
         setBlocks(finalBlocks);
         setSelectedBlockIndices(new Set());
         didDragLassoRef.current = false;
         isDraggingBlocksRef.current = false;
         setCurrentSelectedBlockIdx(0);
         activeBlockIndex.value = 0;
-        triggerAutoSave(docTitle, finalBlocks);
+        triggerAutoSave(docTitleRef.current, finalBlocks);
         toastMessage.value = { text: `已剪下 ${selectedBlockIndices.size} 個區塊` };
         return;
       }
@@ -1536,11 +1582,12 @@ export function BlockEditor({
         const remaining = normalizeAndSyncBlocks(remainingRaw);
 
         cleanupOrphanSubDocs(blocks, remaining);
+        blocksRef.current = remaining;
         setBlocks(remaining);
         setSelectedBlockIndices(new Set());
         setCurrentSelectedBlockIdx(replaceIdx);
         activeBlockIndex.value = replaceIdx;
-        triggerAutoSave(docTitle, remaining);
+        triggerAutoSave(docTitleRef.current, remaining);
 
         setTimeout(() => {
           focusBlockStart(replaceIdx);
@@ -1635,18 +1682,34 @@ export function BlockEditor({
       }, 160);
     }
 
-    const executePersistSave = () => {
+    const scheduledDocSnapshot = latestDocRef.current;
+    const scheduledStyleSnapshot = { ...docStyleRef.current };
+    const scheduledDocTags = [...docTags];
+    const scheduledTaskState = {
+      isTask,
+      taskChecked,
+      taskCategory,
+      taskSchedule,
+      taskFlag,
+    };
+
+    const executePersistSave = (isForcedFlush = false) => {
       if (liveSyncTimerRef.current) {
         clearTimeout(liveSyncTimerRef.current);
         liveSyncTimerRef.current = null;
       }
-      const activeDoc = latestDocRef.current;
+      const isSameActiveDoc = Boolean(latestDocRef.current && latestDocRef.current.id === scheduledDocId);
+      const activeDoc = isSameActiveDoc
+        ? latestDocRef.current
+        : isForcedFlush
+          ? scheduledDocSnapshot
+          : null;
       if (!activeDoc || activeDoc.id !== scheduledDocId) {
         return;
       }
       const now = Date.now();
       // 自動掃描內文所有 #標籤
-      const extractedTags = new Set<string>(docTags);
+      const extractedTags = new Set<string>(scheduledDocTags);
       const hashRegex = /(?:^|\s)#([^\s#@<>"'&]+)/g;
       for (const blk of newBlocks) {
         let m: RegExpExecArray | null;
@@ -1660,7 +1723,7 @@ export function BlockEditor({
       const mergedTags = Array.from(extractedTags);
 
       const finalSavedTitle = newTitle.trim() ? newTitle : '未命名頁面';
-      const latestStyle = docStyleRef.current;
+      const latestStyle = isSameActiveDoc ? docStyleRef.current : scheduledStyleSnapshot;
       const resolvedCover = styleOverrides?.docCover !== undefined ? styleOverrides.docCover : latestStyle.docCover;
       const resolvedFont = styleOverrides?.docFont !== undefined ? styleOverrides.docFont : latestStyle.docFont;
       const resolvedTheme = styleOverrides?.themePreset !== undefined ? styleOverrides.themePreset : latestStyle.themePreset;
@@ -1672,11 +1735,11 @@ export function BlockEditor({
         blocks: newBlocks,
         updatedAt: now,
         tags: mergedTags,
-        isTask: taskOverrides?.isTask !== undefined ? taskOverrides.isTask : isTask,
-        taskChecked: taskOverrides?.taskChecked !== undefined ? taskOverrides.taskChecked : taskChecked,
-        taskCategory: taskOverrides?.taskCategory !== undefined ? taskOverrides.taskCategory : taskCategory,
-        taskSchedule: taskOverrides?.taskSchedule !== undefined ? taskOverrides.taskSchedule : taskSchedule,
-        taskFlag: taskOverrides?.taskFlag !== undefined ? taskOverrides.taskFlag : taskFlag,
+        isTask: taskOverrides?.isTask !== undefined ? taskOverrides.isTask : scheduledTaskState.isTask,
+        taskChecked: taskOverrides?.taskChecked !== undefined ? taskOverrides.taskChecked : scheduledTaskState.taskChecked,
+        taskCategory: taskOverrides?.taskCategory !== undefined ? taskOverrides.taskCategory : scheduledTaskState.taskCategory,
+        taskSchedule: taskOverrides?.taskSchedule !== undefined ? taskOverrides.taskSchedule : scheduledTaskState.taskSchedule,
+        taskFlag: taskOverrides?.taskFlag !== undefined ? taskOverrides.taskFlag : scheduledTaskState.taskFlag,
         coverUrl: resolvedCover,
         coverImage: resolvedCover,
         docBg: styleOverrides?.docBg !== undefined ? styleOverrides.docBg : latestStyle.docBg,
@@ -1692,11 +1755,12 @@ export function BlockEditor({
           theme: resolvedTheme,
         },
       };
+      upsertSharedDoc(updatedDoc);
       LocalDocStore.putDoc(updatedDoc);
       onSave?.(updatedDoc);
 
-      // 多人即時同步廣播 (BroadcastChannel 即時通知其他分頁或在線協作者)
-      if (collabChannelRef.current) {
+      // 多人即時同步廣播 (BroadcastChannel 即時通知其他分頁或在線協作者，僅在仍位於原文件時送出)
+      if (isSameActiveDoc && collabChannelRef.current) {
         try {
           collabChannelRef.current.postMessage({
             type: 'COLLAB_UPDATE',
@@ -1715,7 +1779,7 @@ export function BlockEditor({
         lastSnapshotTimeRef.current = now;
         LocalDocStore.putSnapshot({
           id: 'snap-' + now.toString(36) + '-' + Math.random().toString(36).substring(2, 6),
-          docId: document.id,
+          docId: scheduledDocId,
           title: newTitle,
           blocks: cloneBlocksForUndo(newBlocks),
           timestamp: now,
@@ -1725,14 +1789,22 @@ export function BlockEditor({
       }
     };
 
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    if (options?.immediateSave) {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
-      executePersistSave();
+    }
+    if (options?.immediateSave) {
+      pendingSaveFlushRef.current = null;
+      executePersistSave(false);
     } else {
+      const flushFn = () => executePersistSave(true);
+      pendingSaveFlushRef.current = flushFn;
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
-        executePersistSave();
+        if (pendingSaveFlushRef.current === flushFn) {
+          pendingSaveFlushRef.current = null;
+        }
+        executePersistSave(false);
       }, 500);
     }
   };
@@ -1966,10 +2038,15 @@ export function BlockEditor({
       immediateSave: isImageContentSave,
     });
 
-    // 關鍵同步：若更新的是卡片或頁面區塊，且具備 subDocId，同步更新該子文檔的標題
+    // 關鍵同步：僅在標題文字實質變動時才同步更新子文檔標題；
+    // 單純勾選完成或修改排程／截止日等中繼欄位絕不可用母頁舊標題倒蓋詳情頁最新標題
     const targetSubDocId = normalized[index]?.meta?.subDocId;
+    const nextCardTitle = meta !== undefined ? meta?.cardTitle : targetBlock.meta?.cardTitle;
+    const titleChanged =
+      content !== targetBlock.content ||
+      nextCardTitle !== targetBlock.meta?.cardTitle;
     const newCardTitle = normalized[index]?.meta?.cardTitle || content;
-    if (targetSubDocId && newCardTitle && (normalized[index]?.type === 'card' || normalized[index]?.type === 'page')) {
+    if (titleChanged && targetSubDocId && newCardTitle && isSubDocCarrierBlock(normalized[index])) {
       syncSubDocTitle(targetSubDocId, newCardTitle);
     }
   };
@@ -2124,9 +2201,9 @@ export function BlockEditor({
       }
     } else if (targetType === 'todo') {
       nextType = 'todo';
+      // 待辦事項延續時，僅保留縮排並重置 checked；絕不將上一個任務的 subDocId / 日期 / 表情 / 評論誤複製到新列
       nextMeta = {
-        ...currentBlock.meta,
-        checked: false, // 待辦事項延續時，checked 必須重置為 false
+        checked: false,
       };
     }
 
@@ -2248,9 +2325,9 @@ export function BlockEditor({
     const prevBlock = blocks[index - 1];
     const updated = [...blocks];
 
-    // 支援文字合併的區塊類型
+    // 支援文字合併的區塊類型（具詳情頁的子頁載體如含 subDocId 的 todo 不可合併，防吞噬下方文字）
     const mergeableTypes: BlockType[] = ['paragraph', 'heading', 'list', 'quote', 'todo', 'toggle', 'callout'];
-    const canMerge = mergeableTypes.includes(prevBlock.type);
+    const canMerge = mergeableTypes.includes(prevBlock.type) && !isSubDocCarrierBlock(prevBlock);
 
     if (canMerge) {
       const prevContent = prevBlock.content || '';
@@ -2264,12 +2341,13 @@ export function BlockEditor({
       };
       updated.splice(index, 1);
       const synced = syncOrderedListMeta(updated);
+      blocksRef.current = synced;
       setBlocks(synced);
 
       const targetIdx = index - 1;
       setCurrentSelectedBlockIdx(targetIdx);
       activeBlockIndex.value = targetIdx;
-      triggerAutoSave(docTitle, synced);
+      triggerAutoSave(docTitleRef.current, synced);
 
       // 排程游標精確定位至銜接點
       pendingFocusRef.current = {
@@ -2277,15 +2355,16 @@ export function BlockEditor({
         cursorOffset: cursorOffset,
       };
     } else {
-      // 前一個區塊非文字區塊（如 divider, image 等）：若當前區塊為空則直接移除
+      // 前一個區塊非文字區塊（如 divider, image, 詳情頁任務等）：若當前區塊為空則直接移除
       if (!currentBlock.content || currentBlock.content.trim() === '') {
         updated.splice(index, 1);
         const synced = syncOrderedListMeta(updated);
+        blocksRef.current = synced;
         setBlocks(synced);
         const targetIdx = index - 1;
         setCurrentSelectedBlockIdx(targetIdx);
         activeBlockIndex.value = targetIdx;
-        triggerAutoSave(docTitle, synced);
+        triggerAutoSave(docTitleRef.current, synced);
 
         pendingFocusRef.current = {
           blockIndex: targetIdx,
@@ -3064,59 +3143,66 @@ export function BlockEditor({
   // 平滑鑽入 (Drill-down) 進入子頁面卡片
   const handleDrillDown = async (subDocId: string, cardTitle: string) => {
     if (isDrillingDownRef.current) return;
-    if (subDocId && subDocId === document.id) return;
+    const originDocId = latestDocRef.current.id;
+    if (subDocId && subDocId === originDocId) return;
 
     isDrillingDownRef.current = true;
     try {
       let targetDocId = subDocId;
       if (!targetDocId) {
+        if (isReadOnly) return;
         // 若尚未建立子文檔，自動快速建立並立即補寫 subDocId 到對應卡片/頁面區塊，避免重複建立孤兒文檔
-        const newSub = await onQuickCreateDoc(cardTitle || '', '', document.id, true);
-        if (!newSub?.id || newSub.id === document.id) return;
+        const newSub = await onQuickCreateDoc(cardTitle || '', '', originDocId, true);
+        if (latestDocRef.current.id !== originDocId) return;
+        if (!newSub?.id || newSub.id === originDocId) return;
         targetDocId = newSub.id;
 
+        const latestBlocks = blocksRef.current;
         const matchTitle = (cardTitle || '').trim();
-        const patchedIdx = blocks.findIndex(
+        const patchedIdx = latestBlocks.findIndex(
           (b) =>
-            (b.type === 'card' || b.type === 'page') &&
+            (b.type === 'card' || b.type === 'page' || b.type === 'todo') &&
             !b.meta?.subDocId &&
             (!matchTitle || (b.meta?.cardTitle || b.content || '').trim() === matchTitle)
         );
         if (patchedIdx !== -1 && !isReadOnly) {
-          const nextBlocks = [...blocks];
+          const nextBlocks = [...latestBlocks];
           nextBlocks[patchedIdx] = {
             ...nextBlocks[patchedIdx],
             meta: { ...(nextBlocks[patchedIdx].meta || {}), subDocId: targetDocId },
           };
+          blocksRef.current = nextBlocks;
           setBlocks(nextBlocks);
           if (saveTimerRef.current) {
             clearTimeout(saveTimerRef.current);
             saveTimerRef.current = null;
           }
+          pendingSaveFlushRef.current = null;
           const activeDoc = latestDocRef.current;
+          const liveTitle = docTitleRef.current;
           onSave?.({
             ...activeDoc,
             folderId: resolveLatestFolderId(activeDoc),
-            title: docTitle.trim() ? docTitle : activeDoc.title,
+            title: liveTitle.trim() ? liveTitle : activeDoc.title,
             blocks: nextBlocks,
             updatedAt: Date.now(),
           });
         }
-      } else if (!isReadOnly && cardTitle && cardTitle !== '無標題') {
-        // 關鍵防禦：鑽入前立即確保子文檔實體標題與卡片最新標題一致（唯讀訪客不發寫入請求）
-        await syncSubDocTitle(targetDocId, cardTitle);
       }
+      // 已存在的 subDocId 僅導航不回推母頁舊 cardTitle，避免倒蓋詳情頁最新標題
+
+      flushPendingSave();
 
       if (workspaceMeta.value?.docMeta?.[targetDocId]) {
         const prevMeta = workspaceMeta.value.docMeta[targetDocId];
-        if (prevMeta.parentDocId !== document.id || !prevMeta.isSubDoc) {
+        if (prevMeta.parentDocId !== originDocId || !prevMeta.isSubDoc) {
           workspaceMeta.value = {
             ...workspaceMeta.value,
             docMeta: {
               ...workspaceMeta.value.docMeta,
               [targetDocId]: {
                 ...prevMeta,
-                parentDocId: document.id,
+                parentDocId: originDocId,
                 isSubDoc: true,
               },
             },
@@ -3131,20 +3217,114 @@ export function BlockEditor({
         existingIdx >= 0
           ? dedupeBreadcrumbs(docBreadcrumbs.value.slice(0, existingIdx), targetDocId, metaMap)
           : dedupeBreadcrumbs(
-              [...docBreadcrumbs.value, { id: document.id, title: docTitle || '無標題' }],
+              [...docBreadcrumbs.value, { id: originDocId, title: docTitleRef.current || '無標題' }],
               targetDocId,
               metaMap
             );
 
       markBreadcrumbNavTarget(targetDocId);
       onDocLinkClick(targetDocId);
+      // 維持同 tick 連點防重入，於微任務結尾釋放鎖定
+      await Promise.resolve();
     } finally {
       isDrillingDownRef.current = false;
     }
   };
 
+  // 將預設待辦清單（todo）轉換為「具有詳情頁的任務」（建立真實持久化子文檔並寫回 subDocId）
+  const handleConvertTodoToDetailPage = async (index: number) => {
+    if (isReadOnly || previewSnapshot.value) return;
+    const originDocId = latestDocRef.current.id;
+    const currentBlocks = blocksRef.current;
+    const targetBlock = currentBlocks[index];
+    if (!targetBlock || targetBlock.type !== 'todo') return;
+    const existingSubId = typeof targetBlock.meta?.subDocId === 'string' ? targetBlock.meta.subDocId.trim() : '';
+    if (existingSubId) return;
+
+    const blockId = targetBlock.id;
+    if (convertingTodoBlockIdsRef.current.has(blockId)) return;
+    convertingTodoBlockIdsRef.current.add(blockId);
+
+    try {
+      const initialTitle = stripInlineMarkdown(targetBlock.content || '').trim();
+      const subDoc = await onQuickCreateDoc(initialTitle, '', originDocId, true);
+      if (latestDocRef.current.id !== originDocId) return;
+      if (!subDoc?.id || subDoc.id === originDocId) {
+        toastMessage.value = { text: '建立任務詳情頁失敗，請稍後再試' };
+        return;
+      }
+
+      const normalizedSubDoc: Document = {
+        ...subDoc,
+        parentDocId: subDoc.parentDocId || originDocId,
+        isSubDoc: true,
+        blocks: Array.isArray(subDoc.blocks) ? subDoc.blocks : [],
+      };
+      upsertSharedDoc(normalizedSubDoc);
+      LocalDocStore.putDoc(normalizedSubDoc).catch(() => {});
+
+      if (workspaceMeta.value?.docMeta?.[subDoc.id]) {
+        const prevMeta = workspaceMeta.value.docMeta[subDoc.id];
+        if (prevMeta.parentDocId !== originDocId || !prevMeta.isSubDoc) {
+          workspaceMeta.value = {
+            ...workspaceMeta.value,
+            docMeta: {
+              ...workspaceMeta.value.docMeta,
+              [subDoc.id]: {
+                ...prevMeta,
+                parentDocId: originDocId,
+                isSubDoc: true,
+              },
+            },
+          };
+        }
+      }
+
+      // 非同步建立期間可能發生區塊插入／刪除，改以 blockId 重新定位最新索引防競態覆寫
+      const latestBlocks = blocksRef.current;
+      const liveIdx = latestBlocks.findIndex((b) => b.id === blockId);
+      if (liveIdx === -1) return;
+      const liveBlock = latestBlocks[liveIdx];
+      if (liveBlock.type !== 'todo' || (typeof liveBlock.meta?.subDocId === 'string' && liveBlock.meta.subDocId.trim())) {
+        return;
+      }
+
+      const latestTitle = stripInlineMarkdown(liveBlock.content || '').trim();
+      if (latestTitle && latestTitle !== initialTitle) {
+        void syncSubDocTitle(subDoc.id, latestTitle);
+      }
+
+      setHasInteracted(true);
+      pushUndoState();
+      const updated = [...latestBlocks];
+      updated[liveIdx] = {
+        ...liveBlock,
+        meta: {
+          ...(liveBlock.meta || {}),
+          subDocId: subDoc.id,
+          cardTitle: latestTitle,
+          cardExcerpt: '',
+        },
+      };
+      blocksRef.current = updated;
+      setBlocks(updated);
+      triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+        immediateCurrentDocSync: true,
+        immediateSave: true,
+      });
+      toastMessage.value = { text: '已轉換為含詳情頁的任務，點擊標題即可進入編輯' };
+    } catch (err: any) {
+      if (latestDocRef.current.id === originDocId) {
+        toastMessage.value = { text: err?.message || '建立任務詳情頁失敗，請稍後再試' };
+      }
+    } finally {
+      convertingTodoBlockIdsRef.current.delete(blockId);
+    }
+  };
+
   // 麵包屑導航跳轉
   const handleBreadcrumbClick = (targetDocId: string, crumbIndex: number) => {
+    flushPendingSave();
     docBreadcrumbs.value = dedupeBreadcrumbs(
       docBreadcrumbs.value.slice(0, crumbIndex),
       targetDocId,
@@ -3154,8 +3334,13 @@ export function BlockEditor({
     onDocLinkClick(targetDocId);
   };
 
-  // 返回上一層 (優先使用麵包屑返回父頁面)
+  // 返回上一層 (優先走外部統一的階層返回邏輯，確保頂部 < 與 Cmd + ← 行為一致)
   const handleBack = () => {
+    flushPendingSave();
+    if (onNavigateHierarchyBack) {
+      onNavigateHierarchyBack();
+      return;
+    }
     const cleaned = dedupeBreadcrumbs(
       docBreadcrumbs.value,
       document.id,
@@ -3989,9 +4174,12 @@ export function BlockEditor({
 
     const handleApplyNewCardModal = async (config: CardStyleConfig) => {
       setShowNewCardModal(false);
-      pushUndoState();
+      if (isReadOnly) return;
+      const originDocId = latestDocRef.current.id;
       const cardTitle = config.title?.trim() || '';
-      const subDoc = await onQuickCreateDoc(cardTitle, '', document.id, true);
+      const subDoc = await onQuickCreateDoc(cardTitle, '', originDocId, true);
+      if (latestDocRef.current.id !== originDocId || !subDoc?.id) return;
+      pushUndoState();
       const newBlock: Block = {
         id: 'blk-' + Math.random().toString(36).substring(2, 9),
         type: 'card',
@@ -4007,22 +4195,25 @@ export function BlockEditor({
           group: 'card',
         },
       };
+      const latestBlocks = blocksRef.current;
+      const curSelectedIdx = activeSelectionBlockIdxRef.current;
       const insertPos =
-        currentSelectedBlockIdx < blocks.length
-          ? Math.min(blocks.length, findBlockRowRange(blocks, currentSelectedBlockIdx).end + 1)
-          : blocks.length;
-      const updated = [...blocks];
+        curSelectedIdx < latestBlocks.length
+          ? Math.min(latestBlocks.length, findBlockRowRange(latestBlocks, curSelectedIdx).end + 1)
+          : latestBlocks.length;
+      const updated = [...latestBlocks];
       updated.splice(insertPos, 0, newBlock);
-      setBlocks(updated);
-      triggerAutoSave(docTitle, updated);
+      const normalized = normalizeAndSyncBlocks(updated);
+      blocksRef.current = normalized;
+      setBlocks(normalized);
+      triggerAutoSave(docTitleRef.current, normalized);
       toastMessage.value = { text: '已建立新卡片' };
     };
 
   // 插入面板直接點選插入區塊 (對標圖 5: 插入面板)
   const handleInsertItem = async (type: BlockType, extra?: any) => {
+    if (isReadOnly) return;
     setHasInteracted(true);
-    const rawTargetIdx = currentSelectedBlockIdx < blocks.length ? currentSelectedBlockIdx : blocks.length - 1;
-    const targetIdx = rawTargetIdx >= 0 ? findBlockRowRange(blocks, rawTargetIdx).end : -1;
 
     // 點擊卡片彈出 CardStyleModal (TRANSFER_REQUESTS #2B)
     if (type === 'card') {
@@ -4030,11 +4221,12 @@ export function BlockEditor({
       return;
     }
 
-    pushUndoState();
+    const originDocId = latestDocRef.current.id;
     let newBlock: Block;
     if (type === 'page') {
       const pageTitle = extra?.cardTitle?.trim() || '';
-      const subDoc = await onQuickCreateDoc(pageTitle, '', document.id, true);
+      const subDoc = await onQuickCreateDoc(pageTitle, '', originDocId, true);
+      if (latestDocRef.current.id !== originDocId || !subDoc?.id) return;
       newBlock = {
         id: 'blk-' + Math.random().toString(36).substring(2, 9),
         type: 'page',
@@ -4122,6 +4314,12 @@ export function BlockEditor({
       };
     }
 
+    pushUndoState();
+    const latestBlocks = blocksRef.current;
+    const curSelectedIdx = activeSelectionBlockIdxRef.current;
+    const rawTargetIdx = curSelectedIdx < latestBlocks.length ? curSelectedIdx : latestBlocks.length - 1;
+    const targetIdx = rawTargetIdx >= 0 ? findBlockRowRange(latestBlocks, rawTargetIdx).end : -1;
+
     const isSpecialBlock =
       type === 'table' ||
       type === 'kanban' ||
@@ -4130,8 +4328,8 @@ export function BlockEditor({
       type === 'math' ||
       type === 'mermaid' ||
       type === 'whiteboard';
-    const isAtEnd = targetIdx >= blocks.length - 1;
-    const nextBlock = blocks[targetIdx + 1];
+    const isAtEnd = targetIdx >= latestBlocks.length - 1;
+    const nextBlock = latestBlocks[targetIdx + 1];
 
     const insertedBlocks = [newBlock];
     const shouldAppendFollowUpParagraph =
@@ -4148,9 +4346,9 @@ export function BlockEditor({
     }
 
     const updated = [
-      ...blocks.slice(0, targetIdx + 1),
+      ...latestBlocks.slice(0, targetIdx + 1),
       ...insertedBlocks,
-      ...blocks.slice(targetIdx + 1),
+      ...latestBlocks.slice(targetIdx + 1),
     ];
     blocksRef.current = updated;
     setBlocks(updated);
@@ -4162,7 +4360,7 @@ export function BlockEditor({
     if (type === 'image') {
       openImageFormatInspector();
     }
-    triggerAutoSave(docTitle, updated, undefined, undefined, {
+    triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
       immediateCurrentDocSync: true,
       immediateSave: type === 'image' || type === 'divider' || type === 'page_break',
     });
@@ -4284,12 +4482,15 @@ export function BlockEditor({
         newMeta.cardExcerpt = newMeta.cardExcerpt || '';
       }
     } else {
-      // 一般文本 / 清單 / 待辦 / 引用 / 代碼等類型：清除殘留的卡片群組、子頁連結與標題層級
+      // 一般文本 / 清單 / 待辦 / 引用 / 代碼等類型：清除殘留的卡片群組與標題層級；
+      // 僅當目標類型不屬於子頁載體（card / page / todo）時才清除 subDocId / cardTitle / cardExcerpt
       delete newMeta.group;
       delete newMeta.level;
-      delete newMeta.subDocId;
-      delete newMeta.cardTitle;
-      delete newMeta.cardExcerpt;
+      if (targetType !== 'todo') {
+        delete newMeta.subDocId;
+        delete newMeta.cardTitle;
+        delete newMeta.cardExcerpt;
+      }
       if (targetType === 'list' && normalizedType === 'list') {
         const isOrdered = normalizedLevel === 1;
         newMeta.ordered = isOrdered;
@@ -4508,13 +4709,20 @@ export function BlockEditor({
 
     // 若選擇建立 Card 或 Page (Cards as Subpages 核心體驗)
     if (item.type === 'card' || item.type === 'page' || item.group === 'card') {
-      pushUndoState();
+      const originDocId = latestDocRef.current.id;
+      const targetBlockId = currentBlock.id;
       const cardTitle = cleanedContent?.trim() || '';
       try {
-        const subDoc = await onQuickCreateDoc(cardTitle, '', document.id, true);
-        const updated = [...blocks];
-        updated[blockIndex] = {
-          id: currentBlock.id,
+        const subDoc = await onQuickCreateDoc(cardTitle, '', originDocId, true);
+        if (latestDocRef.current.id !== originDocId || !subDoc?.id) return;
+        const latestBlocks = blocksRef.current;
+        const liveIdx = latestBlocks.findIndex((b) => b.id === targetBlockId);
+        const resolvedIdx = liveIdx !== -1 ? liveIdx : blockIndex;
+        if (resolvedIdx < 0 || resolvedIdx >= latestBlocks.length) return;
+        pushUndoState();
+        const updated = [...latestBlocks];
+        updated[resolvedIdx] = {
+          id: latestBlocks[resolvedIdx].id,
           type: item.type,
           content: cardTitle,
           meta: {
@@ -4525,13 +4733,16 @@ export function BlockEditor({
             cardIcon: '',
           },
         };
+        blocksRef.current = updated;
         setBlocks(updated);
-        triggerAutoSave(docTitle, updated);
+        triggerAutoSave(docTitleRef.current, updated);
         toastMessage.value = { text: `已建立子頁面「${cardTitle || '無標題'}」！點擊可鑽入編輯` };
       } catch (err) {
         console.error('建立子頁面失敗:', err);
       }
-      setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
+      if (latestDocRef.current.id === originDocId) {
+        setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
+      }
       return;
     }
 
@@ -5053,6 +5264,7 @@ export function BlockEditor({
     handleKeyUp,
     onDocLinkClick,
     handleDrillDown,
+    handleConvertTodoToDetailPage,
     handleSelectAllBlocks,
     handleInsertBlockBelow,
     handleInsertKanbanBlockBelow,
@@ -5076,6 +5288,7 @@ export function BlockEditor({
     handleKeyUp,
     onDocLinkClick,
     handleDrillDown,
+    handleConvertTodoToDetailPage,
     handleSelectAllBlocks,
     handleInsertBlockBelow,
     handleInsertKanbanBlockBelow,
@@ -5126,6 +5339,10 @@ export function BlockEditor({
   );
   const stableOnDrillDown = useCallback(
     (subDocId: string, title: string) => blockItemHandlersRef.current.handleDrillDown(subDocId, title),
+    []
+  );
+  const stableOnConvertTodoToDetailPage = useCallback(
+    (index: number) => blockItemHandlersRef.current.handleConvertTodoToDetailPage(index),
     []
   );
   const stableOnSelectAll = useCallback(
@@ -6207,6 +6424,7 @@ export function BlockEditor({
                         onKeyUp={stableOnKeyUp}
                         onDocLinkClick={stableOnDocLinkClick}
                         onDrillDown={stableOnDrillDown}
+                        onConvertTodoToDetailPage={stableOnConvertTodoToDetailPage}
                         onSelectAll={stableOnSelectAll}
                         onInsertBlockBelow={stableOnInsertBlockBelow}
                         onInsertKanbanBlockBelow={stableOnInsertKanbanBlockBelow}
@@ -6692,10 +6910,13 @@ export function BlockEditor({
             setMentionState((s) => ({ ...s, visible: false, blockIndex: -1 }));
           }}
           onCreateNewDoc={async (title) => {
-            const newDoc = await onQuickCreateDoc(title);
+            const originDocId = latestDocRef.current.id;
             const { blockIndex, triggerPrefix, query, cursorOffset } = mentionState;
-            if (blockIndex === -1 || blockIndex >= blocks.length) return;
-            const currentContent = blocks[blockIndex].content;
+            const newDoc = await onQuickCreateDoc(title);
+            if (latestDocRef.current.id !== originDocId || !newDoc?.id) return;
+            const latestBlocks = blocksRef.current;
+            if (blockIndex === -1 || blockIndex >= latestBlocks.length) return;
+            const currentContent = latestBlocks[blockIndex].content;
             const replaced = replaceTriggerAtCursor(
               currentContent,
               cursorOffset,
@@ -6749,6 +6970,12 @@ export function BlockEditor({
             setCardStyleModalTarget({ block: blk, index: idx });
           }}
           onConvertType={handleConvertBlockType}
+          onConvertTodoToDetail={(idx) => {
+            void handleConvertTodoToDetailPage(idx);
+          }}
+          onOpenTodoDetail={(subId, title) => {
+            void handleDrillDown(subId, title);
+          }}
           onAddComment={handleAddBlockComment}
           onAddReaction={handleAddBlockReaction}
           onSetReminder={handleSetBlockReminder}

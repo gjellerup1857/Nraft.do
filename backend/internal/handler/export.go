@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -329,13 +330,17 @@ func BlocksToMarkdown(title string, blocks []model.Block) string {
 			isOrdered := false
 			orderIdx := 0
 			if blk.Meta != nil {
-				if ind, ok := blk.Meta["indent"].(float64); ok && ind > 0 {
-					indent = int(ind)
+				if ind, ok := blk.Meta["indent"].(float64); ok && !math.IsNaN(ind) && !math.IsInf(ind, 0) && ind > 0 {
+					if ind > 16 {
+						indent = 16
+					} else {
+						indent = int(ind)
+					}
 				}
 				if ordBool, ok := blk.Meta["ordered"].(bool); ok && ordBool {
 					isOrdered = true
 				}
-				if ord, ok := blk.Meta["orderIndex"].(float64); ok && ord > 0 {
+				if ord, ok := blk.Meta["orderIndex"].(float64); ok && !math.IsNaN(ord) && !math.IsInf(ord, 0) && ord > 0 && ord <= 1e9 {
 					orderIdx = int(ord)
 					isOrdered = true
 				}

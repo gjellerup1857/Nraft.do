@@ -131,11 +131,12 @@ export function FileExplorer({
   // 當進入垃圾桶視圖時，主動向後端拉取最新軟刪除清單並同步至 workspaceMeta
   useEffect(() => {
     if (!isTrashView || typeof ApiService.getTrash !== 'function') return;
-    let active = true;
-    const wsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
-    ApiService.getTrash(wsId)
+    let cancelled = false;
+    const targetWsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
+    ApiService.getTrash(targetWsId)
       .then((trashData) => {
-        if (!active || !trashData || !Array.isArray(trashData.docs)) return;
+        const activeWsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
+        if (cancelled || activeWsId !== targetWsId || !trashData || !Array.isArray(trashData.docs)) return;
         if (workspaceMeta.value) {
           const nextDocMeta = { ...(workspaceMeta.value.docMeta || {}) };
           let changed = false;
@@ -158,9 +159,9 @@ export function FileExplorer({
       })
       .catch(() => {});
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, [isTrashView]);
+  }, [isTrashView, currentWorkspaceId.value]);
 
   // 垃圾桶操作：還原單篇文件（若原所屬資料夾已被刪除，自動歸位至未分類 ""）
   const handleRestoreDoc = async (doc: DocSummary, e?: MouseEvent) => {
@@ -315,7 +316,7 @@ export function FileExplorer({
       const collectSubIds = (doc?: Document | null) => {
         if (!doc?.blocks) return;
         for (const b of doc.blocks) {
-          if ((b.type === 'card' || b.type === 'page') && b.meta?.subDocId) {
+          if ((b.type === 'card' || b.type === 'page' || b.type === 'todo') && b.meta?.subDocId) {
             detectedSubDocIds.add(b.meta.subDocId);
           }
         }
@@ -361,7 +362,7 @@ export function FileExplorer({
       const previewSubIds = new Set<string>();
       for (const previewDoc of Object.values(previews)) {
         for (const b of (previewDoc.blocks || []).slice(0, 8)) {
-          if ((b.type === 'card' || b.type === 'page') && b.meta?.subDocId) {
+          if ((b.type === 'card' || b.type === 'page' || b.type === 'todo') && b.meta?.subDocId) {
             previewSubIds.add(b.meta.subDocId);
           }
         }
@@ -442,7 +443,7 @@ export function FileExplorer({
         round1Map[doc.id] = doc;
         for (const b of (doc.blocks || []).slice(0, 6)) {
           if (
-            (b.type === 'card' || b.type === 'page') &&
+            (b.type === 'card' || b.type === 'page' || b.type === 'todo') &&
             b.meta?.subDocId &&
             !previews[b.meta.subDocId] &&
             !round1Map[b.meta.subDocId]

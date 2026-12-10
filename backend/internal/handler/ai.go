@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -104,10 +105,11 @@ type resolvedAIConfig struct {
 }
 
 func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequest) resolvedAIConfig {
+	reqBaseURL := strings.TrimSpace(req.BaseURL)
 	cfg := resolvedAIConfig{
 		Provider:        strings.ToLower(strings.TrimSpace(req.Provider)),
 		APIKey:          strings.TrimSpace(req.APIKey),
-		BaseURL:         strings.TrimSpace(req.BaseURL),
+		BaseURL:         reqBaseURL,
 		Model:           strings.TrimSpace(req.Model),
 		Temperature:     req.Temperature,
 		MaxTokens:       req.MaxTokens,
@@ -195,8 +197,10 @@ func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequ
 		}
 	}
 
-	// 嚴格禁止未登入匿名請求（包含公開 /api/v1/ai/*）取用伺服器環境變數 AI_API_KEY / OPENROUTER_API_KEY
-	if cfg.APIKey == "" && userID != "" {
+	// 嚴格禁止未登入匿名請求（包含公開 /api/v1/ai/*）取用伺服器環境變數 AI_API_KEY / OPENROUTER_API_KEY；
+	// 且僅當請求與解析後之 BaseURL 為空、精確等於 AI_BASE_URL 或官方預設端點時，才允許回退填入伺服器環境變數金鑰，防止透過自訂 baseUrl 竊取金鑰。
+	allowEnvKeyFallback := isTrustedEnvKeyBaseURL(reqBaseURL) && isTrustedEnvKeyBaseURL(cfg.BaseURL)
+	if cfg.APIKey == "" && userID != "" && allowEnvKeyFallback {
 		if envKey := strings.TrimSpace(os.Getenv("AI_API_KEY")); envKey != "" {
 			cfg.APIKey = envKey
 		} else if orKey := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")); orKey != "" {
@@ -274,16 +278,147 @@ func normalizeAIBaseURL(provider, raw string) string {
 	}
 }
 
-func isForbiddenIP(ip net.IP) bool {
+func normalizeBaseURLForCompare(raw string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	trimmed = strings.TrimSuffix(trimmed, "/chat/completions")
+	trimmed = strings.TrimSuffix(trimmed, "/models")
+	trimmed = strings.TrimRight(trimmed, "/")
+	return strings.ToLower(trimmed)
+}
+
+// isTrustedEnvKeyBaseURL 判斷 BaseURL 是否允許回退取用伺服器環境變數 AI_API_KEY / OPENROUTER_API_KEY
+func isTrustedEnvKeyBaseURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	norm := normalizeBaseURLForCompare(trimmed)
+	if envBase := strings.TrimSpace(os.Getenv("AI_BASE_URL")); envBase != "" {
+		if norm == normalizeBaseURLForCompare(envBase) {
+			return true
+		}
+	}
+	switch norm {
+	case openAIDefaultBaseURL,
+		openRouterDefaultBaseURL,
+		"https://openrouter.ai/api",
+		"https://openrouter.ai",
+		"https://generativelanguage.googleapis.com",
+		"https://generativelanguage.googleapis.com/v1beta",
+		geminiOpenAIBaseURL:
+		return true
+	default:
+		return false
+	}
+}
+
+// isTrustedOfficialAIBaseURL 判斷 URL 是否嚴格屬於官方受信任 AI 網域白名單（防匿名公開代理濫用）
+func isTrustedOfficialAIBaseURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed == nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.User != nil {
+		return false
+	}
+	port := parsed.Port()
+	if port != "" && port != "443" {
+		return false
+	}
+	switch strings.ToLower(parsed.Hostname()) {
+	case "api.openai.com", "openrouter.ai", "generativelanguage.googleapis.com":
+		return true
+	default:
+		return false
+	}
+}
+
+func isLoopbackURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed == nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return isLoopbackIP(ip)
+	}
+	return false
+}
+
+var forbiddenSSRFPrefixes = func() []netip.Prefix {
+	cidrs := []string{
+		"0.0.0.0/8",
+		"10.0.0.0/8",
+		"100.64.0.0/10",
+		"127.0.0.0/8",
+		"169.254.0.0/16",
+		"172.16.0.0/12",
+		"192.0.0.0/24",
+		"192.0.2.0/24",
+		"192.168.0.0/16",
+		"198.18.0.0/15",
+		"198.51.100.0/24",
+		"203.0.113.0/24",
+		"224.0.0.0/4",
+		"240.0.0.0/4",
+		"255.255.255.255/32",
+		"::/128",
+		"::1/128",
+		"64:ff9b::/96",
+		"100::/64",
+		"2001:db8::/32",
+		"fc00::/7",
+		"fe80::/10",
+		"ff00::/8",
+	}
+	out := make([]netip.Prefix, 0, len(cidrs))
+	for _, c := range cidrs {
+		out = append(out, netip.MustParsePrefix(c))
+	}
+	return out
+}()
+
+func isLoopbackIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	return addr.Unmap().IsLoopback()
+}
+
+// isNonPublicIP 以 net/netip 搭配 addr.Unmap() 嚴格封鎖所有非公網 IP（含 IPv4-mapped IPv6、CGNAT 100.64.0.0/10、保留與文件網段）
+func isNonPublicIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	addr = addr.Unmap()
+	if !addr.IsValid() ||
+		addr.IsLoopback() ||
+		addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() ||
+		addr.IsInterfaceLocalMulticast() ||
+		addr.IsMulticast() ||
+		addr.IsUnspecified() {
+		return true
+	}
+	for _, pfx := range forbiddenSSRFPrefixes {
+		if pfx.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func isForbiddenIP(ip net.IP) bool {
+	return isNonPublicIP(ip)
 }
 
 // validateExternalAIBaseURL 驗證外部 AI API URL 與解析後位址，阻斷 SSRF 探測內網或雲端 Metadata
@@ -307,7 +442,7 @@ func (h *AIHandler) validateExternalAIBaseURL(rawURL string) (*url.URL, error) {
 
 	allowLocal := h.AllowLocalhostForTest || os.Getenv("ALLOW_LOCAL_AI_URL") == "true"
 	if ip := net.ParseIP(host); ip != nil {
-		if isForbiddenIP(ip) && !(allowLocal && ip.IsLoopback()) {
+		if isForbiddenIP(ip) && !(allowLocal && isLoopbackIP(ip)) {
 			return nil, fmt.Errorf("禁止存取私有或保留 IP 位址")
 		}
 	} else if host == "localhost" && !allowLocal {
@@ -331,7 +466,7 @@ func (h *AIHandler) newSafeHTTPClient(timeout time.Duration) *http.Client {
 			if ip == nil {
 				return fmt.Errorf("無法解析 IP 位址")
 			}
-			if isForbiddenIP(ip) && !(allowLocal && ip.IsLoopback()) {
+			if isForbiddenIP(ip) && !(allowLocal && isLoopbackIP(ip)) {
 				return fmt.Errorf("拒絕連線至受限制的內網 IP: %s", host)
 			}
 			return nil
@@ -342,6 +477,7 @@ func (h *AIHandler) newSafeHTTPClient(timeout time.Duration) *http.Client {
 		DialContext:           dialer.DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: timeout,
+		IdleConnTimeout:       15 * time.Second,
 	}
 
 	return &http.Client{
@@ -351,6 +487,8 @@ func (h *AIHandler) newSafeHTTPClient(timeout time.Duration) *http.Client {
 			if len(via) >= 3 {
 				return fmt.Errorf("過多重新導向")
 			}
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
 			_, err := h.validateExternalAIBaseURL(req.URL.String())
 			return err
 		},
@@ -447,6 +585,19 @@ func (h *AIHandler) FetchModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	reqBaseURL := strings.TrimSpace(req.BaseURL)
+	userID := strings.TrimSpace(auth.GetUserID(r))
+	if userID == "" && reqBaseURL != "" {
+		if _, err := h.validateExternalAIBaseURL(reqBaseURL); err != nil {
+			writeAIErrorJSON(w, http.StatusBadRequest, err.Error(), false)
+			return
+		}
+		if !isTrustedOfficialAIBaseURL(reqBaseURL) && !(h.AllowLocalhostForTest && isLoopbackURL(reqBaseURL)) {
+			writeAIErrorJSON(w, http.StatusUnauthorized, "匿名公開 AI 端點禁止自訂外部 Base URL，請先登入後使用", false)
+			return
+		}
+	}
+
 	resolved := h.resolveAIConfig(r, wsID, AIChatRequest{
 		Provider: req.Provider,
 		APIKey:   req.APIKey,
@@ -460,6 +611,7 @@ func (h *AIHandler) FetchModels(w http.ResponseWriter, r *http.Request) {
 
 	modelsURL := strings.TrimRight(resolved.BaseURL, "/") + "/models"
 	client := h.newSafeHTTPClient(15 * time.Second)
+	defer client.CloseIdleConnections()
 
 	apiReq, err := http.NewRequestWithContext(r.Context(), "GET", modelsURL, nil)
 	if err != nil {
@@ -674,7 +826,7 @@ func (h *AIHandler) extractDocTextWithActiveSubDocs(
 		if b.Meta != nil {
 			grp, _ = b.Meta["group"].(string)
 		}
-		isCardOrPage := b.Type == "card" || b.Type == "page" || grp == "card" || grp == "page"
+		isCardOrPage := isSubDocCarrierBlock(b)
 		if isCardOrPage {
 			subID := ""
 			cardTitle := ""
@@ -734,7 +886,9 @@ func (h *AIHandler) extractDocTextWithActiveSubDocs(
 			}
 
 			label := "卡片"
-			if b.Type == "page" || grp == "page" {
+			if b.Type == "todo" {
+				label = "任務詳情"
+			} else if b.Type == "page" || grp == "page" {
 				label = "子頁面"
 			}
 
@@ -935,6 +1089,19 @@ func (h *AIHandler) StreamChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	reqBaseURL := strings.TrimSpace(req.BaseURL)
+	userID := strings.TrimSpace(auth.GetUserID(r))
+	if userID == "" && reqBaseURL != "" {
+		if _, err := h.validateExternalAIBaseURL(reqBaseURL); err != nil {
+			writeAIErrorJSON(w, http.StatusBadRequest, err.Error(), false)
+			return
+		}
+		if !isTrustedOfficialAIBaseURL(reqBaseURL) && !(h.AllowLocalhostForTest && isLoopbackURL(reqBaseURL)) {
+			writeAIErrorJSON(w, http.StatusUnauthorized, "匿名公開 AI 端點禁止自訂外部 Base URL，請先登入後使用", false)
+			return
+		}
+	}
+
 	// 1. 解析完整 AI 配置（優先順序：請求自帶 > 授權工作區設定 > 已認證環境變數）
 	cfg := h.resolveAIConfig(r, wsID, req)
 
@@ -1001,6 +1168,7 @@ func (h *AIHandler) StreamChat(w http.ResponseWriter, r *http.Request) {
 	})
 
 	client := h.newSafeHTTPClient(60 * time.Second)
+	defer client.CloseIdleConnections()
 
 	// Gemini 原生 Key (非 OpenRouter) 嘗試 Gemini 原生串流端點：
 	// 若為預設 Google 端點則嘗試候選快速模型；若為用戶自訂合法代理 baseUrl，尊重該 baseUrl（若代理僅支援 OpenAI 相容協議則自動回退至下方 /chat/completions）。

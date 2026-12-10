@@ -293,7 +293,8 @@ describe('前端編輯器與匯出 18 項缺陷回歸測試套件 (#9-1 ~ #9-18)
     expect(outsideEv.defaultPrevented).toBe(false);
     outsideInput.remove();
 
-    // 切換至文件 B 後按 Cmd/Ctrl+Z 絕不能把文件 A 覆寫進文件 B
+    // 切換至文件 B 時會先安全 flush 文件 A 尚未落盤的 500ms 防抖存檔（[H-B04] 僅針對 doc-A，不污染 doc-B）
+    // 接著切換完成後按 Cmd/Ctrl+Z 絕不能把文件 A 覆寫進文件 B
     onSave.mockClear();
     render(
       h(BlockEditor, {
@@ -307,6 +308,10 @@ describe('前端編輯器與匯出 18 項缺陷回歸測試套件 (#9-1 ~ #9-18)
       host
     );
     await waitNextTick();
+    for (const [saved] of onSave.mock.calls) {
+      expect(saved.id).toBe('doc-A');
+    }
+    onSave.mockClear();
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
     await waitNextTick(550);

@@ -13,7 +13,7 @@ import { BUILTIN_PLUGIN_CATALOG, buildBuiltinPluginBlocks } from '../plugins/cat
 import { currentWorkspaceId, token } from './auth';
 import { workspaceMeta } from './docs';
 import { ApiService } from '../services/api';
-import { formatDocumentAsMarkdown } from '../utils/inlineMarkdown';
+import { formatDocumentAsMarkdown, isSafeMediaUrl } from '../utils/inlineMarkdown';
 
 export interface PluginSlashContribution {
   id: string;
@@ -53,6 +53,41 @@ export interface PluginExportContribution {
 const STORAGE_INSTALLED_PREFIX = 'nraft_installed_plugins_';
 const STORAGE_CUSTOM_PREFIX = 'nraft_custom_plugins_';
 const MAX_CUSTOM_MANIFEST_JSON_BYTES = 256 * 1024;
+const MAX_CUSTOM_TEMPLATE_BLOCKS = 50;
+const CUSTOM_PLUGIN_ID_RE = /^custom-[a-z0-9_-]{3,48}$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const BUILTIN_PLUGIN_IDS = new Set(BUILTIN_PLUGIN_CATALOG.map((p) => p.id));
+
+const ALLOWED_TEMPLATE_META_KEYS = new Set([
+  'level',
+  'language',
+  'checked',
+  'align',
+  'indent',
+  'ordered',
+  'orderIndex',
+  'bold',
+  'italic',
+  'strike',
+  'collapsed',
+  'icon',
+  'calloutBg',
+  'alt',
+  'imageSize',
+  'imageFit',
+  'dividerVariant',
+  'cardTitle',
+  'cardExcerpt',
+  'cardStyle',
+  'cardTheme',
+  'tableHeaders',
+  'tableRows',
+  'kanbanTitle',
+  'kanbanColumns',
+  'category',
+  'schedule',
+  'dueDate',
+]);
 
 const VALID_BLOCK_TYPES: Set<BlockType> = new Set([
   'heading',
@@ -81,21 +116,73 @@ function toSafeTrimmedString(val: unknown, fallback = ''): string {
   return fallback;
 }
 
+function validateSafeWebhookUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error('Webhook URL 不得包含控制字元');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Webhook URL 格式無效');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Webhook URL 僅允許使用安全的 https:// 協定');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Webhook URL 不得包含內嵌憑證資訊');
+  }
+  return trimmed;
+}
+
+function stripForbiddenProtoKeys(value: unknown, depth = 0): unknown {
+  if (depth > 8 || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripForbiddenProtoKeys(item, depth + 1));
+  }
+  const cleanObj: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key)) continue;
+    cleanObj[key] = stripForbiddenProtoKeys((value as Record<string, unknown>)[key], depth + 1);
+  }
+  return cleanObj;
+}
+
+function sanitizeCustomTemplateMeta(rawMeta: unknown): Record<string, any> | undefined {
+  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
+    return undefined;
+  }
+  const safeMeta: Record<string, any> = {};
+  for (const key of Object.keys(rawMeta as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key) || !ALLOWED_TEMPLATE_META_KEYS.has(key)) {
+      continue;
+    }
+    const rawVal = (rawMeta as Record<string, unknown>)[key];
+    if (rawVal === undefined) continue;
+    safeMeta[key] = stripForbiddenProtoKeys(rawVal);
+  }
+  return Object.keys(safeMeta).length > 0 ? safeMeta : undefined;
+}
+
 function sanitizeCustomTemplateBlocks(
   rawBlocks: unknown
 ): CustomPluginBlockTemplate[] | undefined {
   if (!Array.isArray(rawBlocks)) return undefined;
   const cleaned: CustomPluginBlockTemplate[] = [];
   for (const item of rawBlocks) {
+    if (cleaned.length >= MAX_CUSTOM_TEMPLATE_BLOCKS) break;
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const rawType = toSafeTrimmedString((item as any).type, 'paragraph') as BlockType;
     const safeType: BlockType = VALID_BLOCK_TYPES.has(rawType) ? rawType : 'paragraph';
     const safeContent = toSafeTrimmedString((item as any).content, '');
-    const rawMeta = (item as any).meta;
-    const safeMeta =
-      rawMeta && typeof rawMeta === 'object' && !Array.isArray(rawMeta)
-        ? JSON.parse(JSON.stringify(rawMeta))
-        : undefined;
+    if (safeType === 'image' && !isSafeMediaUrl(safeContent)) {
+      continue;
+    }
+    const safeMeta = sanitizeCustomTemplateMeta((item as any).meta);
     cleaned.push({
       type: safeType,
       content: safeContent,
@@ -385,13 +472,25 @@ export function addOrUpdateCustomPlugin(
   }
   const now = Date.now();
   const rawId = toSafeTrimmedString(input.id);
-  const safeId =
-    rawId ||
-    `custom-${trimmedName
-      .toLowerCase()
-      .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 24) || 'plugin'}-${now.toString(36).slice(-4)}`;
+  let safeId: string;
+  if (rawId) {
+    if (FORBIDDEN_KEYS.has(rawId) || BUILTIN_PLUGIN_IDS.has(rawId)) {
+      throw new Error(`自訂插件不得使用保留或內建插件 ID：「${rawId}」`);
+    }
+    if (!CUSTOM_PLUGIN_ID_RE.test(rawId)) {
+      throw new Error('自訂插件 ID 格式無效，必須符合 custom-[a-z0-9_-]{3,48}');
+    }
+    safeId = rawId;
+  } else {
+    const asciiSlug =
+      trimmedName
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 32) || 'plugin';
+    const suffix = now.toString(36).slice(-4).padStart(4, '0');
+    safeId = `custom-${asciiSlug}-${suffix}`.slice(0, 55);
+  }
 
   const validCategories: PluginCategory[] = ['editor', 'ai', 'export', 'templates'];
   const category: PluginCategory = validCategories.includes(input.category as PluginCategory)
@@ -402,7 +501,7 @@ export function addOrUpdateCustomPlugin(
   const sanitizedBlocks = sanitizeCustomTemplateBlocks(input.templateBlocks);
   const cleanAiLabel = toSafeTrimmedString(input.aiSkillLabel);
   const cleanAiPrompt = toSafeTrimmedString(input.aiSkillPrompt);
-  const cleanWebhookUrl = toSafeTrimmedString(input.webhookUrl);
+  const cleanWebhookUrl = validateSafeWebhookUrl(toSafeTrimmedString(input.webhookUrl));
   const cleanWebhookSecret = toSafeTrimmedString(input.webhookSecret);
 
   const manifest: CustomPluginManifest = {
@@ -488,7 +587,11 @@ export function importCustomPluginFromJSON(jsonStr: string): CustomPluginManifes
 export function exportCustomPluginToJSON(pluginId: string): string {
   const found = customPlugins.value.find((p) => p.id === pluginId);
   if (!found) return '{}';
-  return JSON.stringify(found, null, 2);
+  const sanitized: CustomPluginManifest = {
+    ...found,
+    webhookSecret: '',
+  };
+  return JSON.stringify(sanitized, null, 2);
 }
 
 /**
@@ -839,17 +942,23 @@ export function formatDocumentAsObsidianMarkdown(
     return wikiLinkedMd;
   }
 
+  const toSafeYamlString = (val: unknown, fallback = ''): string => {
+    const raw = typeof val === 'string' ? val : val == null ? '' : String(val);
+    const cleaned = raw.replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim();
+    return JSON.stringify(cleaned || fallback);
+  };
+
   const createdIso = new Date(doc.createdAt || Date.now()).toISOString();
   const updatedIso = new Date(doc.updatedAt || Date.now()).toISOString();
   const tagsList = Array.isArray(doc.tags) && doc.tags.length > 0 ? doc.tags : ['nraft-note'];
   const yamlLines = [
     '---',
-    `title: "${(doc.title || '未命名頁面').replace(/"/g, '\\"')}"`,
-    `id: "${doc.id}"`,
-    `created: "${createdIso}"`,
-    `updated: "${updatedIso}"`,
+    `title: ${toSafeYamlString(doc.title, '未命名頁面')}`,
+    `id: ${toSafeYamlString(doc.id, '')}`,
+    `created: ${JSON.stringify(createdIso)}`,
+    `updated: ${JSON.stringify(updatedIso)}`,
     'tags:',
-    ...tagsList.map((t) => `  - ${t}`),
+    ...tagsList.map((t) => `  - ${toSafeYamlString(t, 'nraft-note')}`),
     'source: "Nraft.do"',
     '---',
     '',

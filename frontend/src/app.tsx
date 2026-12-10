@@ -26,6 +26,7 @@ import {
   removeSharedDocs,
   registerKnownSubDocIdsFromDocs,
   consumeBreadcrumbNavTarget,
+  markBreadcrumbNavTarget,
   clearBreadcrumbNavTarget,
   applyLocalDocMove,
   applyLocalDocsReorder,
@@ -44,6 +45,11 @@ import {
   extractSubDocIdsFromBlocks,
 } from './utils/docFilter';
 import {
+  isEditableKeyboardTarget,
+  isHierarchyBackShortcut,
+  resolveParentHierarchyTarget,
+} from './utils/breadcrumbNav';
+import {
   ActiveView,
   activeView,
   showAISidebar,
@@ -53,6 +59,8 @@ import {
   showWorkspaceSettingsModal,
   showCreateWorkspaceModal,
   showPublishModal,
+  showShareModal,
+  showExportModal,
   sidebarCollapsed,
   isPublishing,
   toastMessage,
@@ -89,6 +97,7 @@ import {
   requestJumpToBlock,
 } from './state/ui';
 import { ApiService } from './services/api';
+import { isSafeInlineUrl } from './utils/inlineMarkdown';
 import { applyAppIconToDOM, playUISound } from './utils/soundHaptics';
 import { installContextMenuGuard } from './utils/contextMenuGuard';
 import { LocalDocStore } from './services/idb';
@@ -120,6 +129,7 @@ import { TasksHub } from './components/Tasks/TasksHub';
 import { SharedWithMeView } from './components/Shared/SharedWithMeView';
 import { AuthPage } from './components/Auth/AuthPage';
 import { SSOPopup } from './components/Auth/SSOPopup';
+import { activeSlidesDoc } from './state/plugins';
 import { Document, Folder } from './types';
 
 export function App() {
@@ -190,6 +200,7 @@ export function App() {
   const initWorkspaceSeqRef = useRef<number>(0);
   const loadDocSeqRef = useRef<number>(0);
   const saveDocReqSeqByDocRef = useRef<Map<string, number>>(new Map());
+  const subDocTodoSaveQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const inFlightSaveCountRef = useRef<number>(0);
   const prevActiveViewRef = useRef(activeView.value);
   const allDocsSummaryList = useMemo(
@@ -525,9 +536,13 @@ export function App() {
       }
     }
 
-    handleHashRoute();
+    const onHistoryChange = () => {
+      void handleHashRoute({ fromHistory: true });
+    };
+    void handleHashRoute({ fromHistory: false });
     if (typeof window !== 'undefined') {
-      window.addEventListener('hashchange', handleHashRoute);
+      window.addEventListener('hashchange', onHistoryChange);
+      window.addEventListener('popstate', onHistoryChange);
     }
     if (token.value) {
       initWorkspace();
@@ -536,10 +551,73 @@ export function App() {
       initWorkspaceSeqRef.current += 1;
       loadDocSeqRef.current += 1;
       if (typeof window !== 'undefined') {
-        window.removeEventListener('hashchange', handleHashRoute);
+        window.removeEventListener('hashchange', onHistoryChange);
+        window.removeEventListener('popstate', onHistoryChange);
       }
     };
   }, [token.value, currentWorkspaceId.value]);
+
+  // 統一的資訊階層返回執行器（供全域 Cmd+← 快捷鍵與編輯器返回按鈕共用）
+  const handleNavigateHierarchyBack = (): boolean => {
+    const target = resolveParentHierarchyTarget({
+      activeView: activeView.value,
+      activeFolderId: activeFolderId.value,
+      currentDoc: currentDoc.value,
+      docBreadcrumbs: docBreadcrumbs.value,
+      folders: workspaceMeta.value?.folders,
+      docMeta: workspaceMeta.value?.docMeta,
+      isSharedDocView: isSharedDocView.value,
+      isAuthenticated: Boolean(token.value),
+    });
+    if (!target) return false;
+
+    if (target.type === 'doc') {
+      docBreadcrumbs.value = target.nextBreadcrumbs;
+      markBreadcrumbNavTarget(target.docId);
+      void loadDoc(target.docId, true, { historyMode: 'push' });
+    } else if (target.type === 'folder') {
+      navigateToExplorerFolder(target.folderId, 'push');
+    } else if (target.type === 'all') {
+      navigateToExplorerFolder('all', 'push');
+    } else if (target.type === 'exit-shared') {
+      handleExitSharedView();
+    }
+    return true;
+  };
+
+  // 全域資訊階層返回快捷鍵（macOS: Cmd + ←；Windows/Linux: Alt + ←）
+  // 嚴格沿頂部麵包屑往上一層跳轉（子頁 -> 父頁 -> 所屬資料夾 -> 父資料夾 -> 所有文件），
+  // 避免瀏覽器原生 history.back() 跳往無關資料夾的舊文件；文字編輯中仍保留原生移至行首行為。
+  const hierarchyBackHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  hierarchyBackHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return;
+    if (!isHierarchyBackShortcut(e)) return;
+    if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) {
+      return;
+    }
+    if (
+      showWorkspaceSettingsModal.value ||
+      showSettingsModal.value ||
+      showCreateWorkspaceModal.value ||
+      showPublishModal.value ||
+      showShareModal.value ||
+      showExportModal.value ||
+      Boolean(activeSlidesDoc.value) ||
+      Boolean(document.querySelector('dialog[open], .nui-modal-overlay, .nraft-modal-overlay, .nraft-settings-overlay'))
+    ) {
+      return;
+    }
+
+    if (handleNavigateHierarchyBack()) {
+      e.preventDefault();
+    }
+  };
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const listener = (e: KeyboardEvent) => hierarchyBackHandlerRef.current(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   // 初始化 RWD 響應式視窗監聽器與斷點狀態
   useEffect(() => {
@@ -671,26 +749,79 @@ export function App() {
     return { docId: docMatch[1], blockId };
   };
 
-  // 安全更新網址 Hash：若目標為同一文件且原有/指定了 &block=，完整保留區塊錨點避免洗掉定位資訊
-  const syncDocLocationHash = (docId: string, preserveBlockId?: string) => {
+  // 安全寫入瀏覽器網址 Hash（支援 push 保留資料夾／文件瀏覽歷程，或 replace 避免重複堆疊）
+  const updateLocationHash = (nextHash: string, historyMode: 'push' | 'replace' = 'push') => {
     if (typeof window === 'undefined') return;
-    const currentParsed = parseDocHashRoute(window.location.hash || '');
-    const effectiveBlockId =
-      preserveBlockId ||
-      (currentParsed && currentParsed.docId === docId ? currentParsed.blockId : undefined);
-    const nextHash = effectiveBlockId ? `#doc=${docId}&block=${encodeURIComponent(effectiveBlockId)}` : `#doc=${docId}`;
-    if (window.location.hash !== nextHash) {
-      try {
-        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
-      } catch {
-        window.location.hash = nextHash;
+    const normalized = nextHash ? (nextHash.startsWith('#') ? nextHash : `#${nextHash}`) : '';
+    if ((window.location.hash || '') === normalized) return;
+    const nextUrl = `${window.location.pathname}${window.location.search}${normalized}`;
+    try {
+      if (historyMode === 'push') {
+        window.history.pushState(null, '', nextUrl);
+      } else {
+        window.history.replaceState(null, '', nextUrl);
       }
+    } catch {
+      window.location.hash = normalized;
     }
   };
 
-  // 解析 URL Hash 路由 (#doc=xxxx(&block=yyyy)、#folder=xxxx 或 #view=xxxx)
-  const handleHashRoute = async () => {
+  // 統一跳轉至檔案總管指定資料夾或「所有文件」，同步 URL Hash 與本地記憶狀態
+  const navigateToExplorerFolder = (
+    folderId: string,
+    historyMode: 'push' | 'replace' = 'push'
+  ) => {
+    const targetFolder = (folderId || '').trim() || 'all';
+    loadDocSeqRef.current += 1;
+    clearBreadcrumbNavTarget();
+    docBreadcrumbs.value = [];
+    if (isSharedDocView.value || currentDocRole.value === 'viewer') {
+      currentDoc.value = null;
+      currentDocRole.value = 'owner';
+    }
+    isSharedDocView.value = false;
+    activeView.value = 'explorer';
+    activeFolderId.value = targetFolder;
+    if (targetFolder === 'all' || (!targetFolder.startsWith('tag:') && targetFolder !== 'trash')) {
+      activeTag.value = null;
+      activeTabId.value = 'tab-all';
+    }
+    if (typeof window !== 'undefined') {
+      if (targetFolder === 'all') {
+        updateLocationHash('', historyMode);
+      } else if (targetFolder !== 'trash' && targetFolder !== 'folder-root' && !targetFolder.startsWith('tag:')) {
+        updateLocationHash(`#folder=${targetFolder}`, historyMode);
+      } else {
+        updateLocationHash('', historyMode);
+      }
+      localStorage.setItem('nraft_last_view', 'explorer');
+      localStorage.setItem('nraft_active_folder_id', targetFolder);
+      localStorage.removeItem('nraft_active_doc_id');
+    }
+  };
+
+  // 安全更新網址 Hash：若目標為同一文件且原有/指定了 &block=，完整保留區塊錨點避免洗掉定位資訊；
+  // 跨文件／由資料夾進入文件時預設採用 pushState，避免覆蓋掉上一層 #folder= 瀏覽歷程。
+  const syncDocLocationHash = (
+    docId: string,
+    preserveBlockId?: string,
+    historyMode: 'push' | 'replace' = 'push'
+  ) => {
     if (typeof window === 'undefined') return;
+    const currentParsed = parseDocHashRoute(window.location.hash || '');
+    const isSameDoc = Boolean(currentParsed && currentParsed.docId === docId);
+    const effectiveBlockId =
+      preserveBlockId ||
+      (isSameDoc ? currentParsed?.blockId : undefined);
+    const nextHash = effectiveBlockId ? `#doc=${docId}&block=${encodeURIComponent(effectiveBlockId)}` : `#doc=${docId}`;
+    const effectiveMode: 'push' | 'replace' = isSameDoc ? 'replace' : historyMode;
+    updateLocationHash(nextHash, effectiveMode);
+  };
+
+  // 解析 URL Hash 路由 (#doc=xxxx(&block=yyyy)、#folder=xxxx 或 #view=xxxx)
+  const handleHashRoute = async (routeOpts?: { fromHistory?: boolean }) => {
+    if (typeof window === 'undefined') return;
+    const fromHistory = Boolean(routeOpts?.fromHistory);
     const hash = window.location.hash;
     const parsedDocHash = parseDocHashRoute(hash);
     const folderMatch = hash ? hash.match(/#folder=([a-zA-Z0-9\-_]+)/) : null;
@@ -703,6 +834,9 @@ export function App() {
         return;
       }
       if (['tasks', 'calendar', 'shared', 'graph', 'mindmap', 'explorer'].includes(v)) {
+        if (fromHistory && activeView.value === v && !isSharedDocView.value) {
+          return;
+        }
         loadDocSeqRef.current += 1;
         clearBreadcrumbNavTarget();
         docBreadcrumbs.value = [];
@@ -720,6 +854,14 @@ export function App() {
 
     if (folderMatch && folderMatch[1]) {
       const targetFolderId = folderMatch[1];
+      if (
+        fromHistory &&
+        activeView.value === 'explorer' &&
+        activeFolderId.value === targetFolderId &&
+        !isSharedDocView.value
+      ) {
+        return;
+      }
       loadDocSeqRef.current += 1;
       clearBreadcrumbNavTarget();
       docBreadcrumbs.value = [];
@@ -747,10 +889,25 @@ export function App() {
         currentDocRole.value = 'owner';
       }
       isSharedDocView.value = false;
+      if (fromHistory && token.value) {
+        loadDocSeqRef.current += 1;
+        activeView.value = 'explorer';
+        activeFolderId.value = 'all';
+        activeTag.value = null;
+        activeTabId.value = 'tab-all';
+        localStorage.setItem('nraft_last_view', 'explorer');
+        localStorage.setItem('nraft_active_folder_id', 'all');
+        localStorage.removeItem('nraft_active_doc_id');
+      }
       return;
     }
 
     const { docId: targetDocId, blockId: targetBlockId } = parsedDocHash;
+
+    // 防止 popstate + hashchange 同時觸發時對已開啟的同一篇文件重複重載
+    if (fromHistory && !targetBlockId && currentDoc.value?.id === targetDocId && activeView.value === 'editor') {
+      return;
+    }
 
     // 若已開啟目標文件且 URL 指定區塊錨點，直接平滑捲動並高亮定位，無需重複向後端重載整篇文檔
     if (targetBlockId && currentDoc.value?.id === targetDocId && activeView.value === 'editor') {
@@ -766,7 +923,7 @@ export function App() {
     if (token.value) {
       try {
         isSharedDocView.value = false;
-        await loadDoc(targetDocId, true, { preserveBlockId: targetBlockId });
+        await loadDoc(targetDocId, true, { preserveBlockId: targetBlockId, historyMode: 'replace' });
         return;
       } catch (wsErr) {
         // 若當前工作區查無此文檔（例如點擊了其他人分享的跨工作區連結），降級嘗試公開端點
@@ -917,10 +1074,18 @@ export function App() {
             redirectSettingsViewToModal('explorer');
           }
         } else if (lastView === 'editor' && lastDocId && meta.docMeta?.[lastDocId]) {
-          await loadDoc(lastDocId, true);
+          await loadDoc(lastDocId, true, { historyMode: 'replace' });
         } else if (lastView === 'explorer' && lastFolderId) {
           activeView.value = 'explorer';
           activeFolderId.value = lastFolderId;
+          if (
+            lastFolderId !== 'all' &&
+            lastFolderId !== 'trash' &&
+            lastFolderId !== 'folder-root' &&
+            !lastFolderId.startsWith('tag:')
+          ) {
+            updateLocationHash(`#folder=${lastFolderId}`, 'replace');
+          }
         } else if (lastView && ['tasks', 'calendar', 'shared', 'graph', 'mindmap'].includes(lastView)) {
           activeView.value = lastView as any;
         } else {
@@ -936,7 +1101,7 @@ export function App() {
   const loadDoc = async (
     docId: string,
     switchView = true,
-    options?: { targetWorkspaceId?: string; preserveBlockId?: string }
+    options?: { targetWorkspaceId?: string; preserveBlockId?: string; historyMode?: 'push' | 'replace' }
   ) => {
     const seq = ++loadDocSeqRef.current;
     const startWsId = currentWorkspaceId.value;
@@ -964,7 +1129,7 @@ export function App() {
           requestJumpToBlock(docId, options.preserveBlockId);
         }
         if (typeof window !== 'undefined') {
-          syncDocLocationHash(docId, options?.preserveBlockId);
+          syncDocLocationHash(docId, options?.preserveBlockId, options?.historyMode ?? 'push');
           localStorage.setItem('nraft_active_doc_id', docId);
           localStorage.setItem('nraft_last_view', 'editor');
         }
@@ -1063,7 +1228,7 @@ export function App() {
       }
 
       if (typeof window !== 'undefined') {
-        syncDocLocationHash(docId, options?.preserveBlockId);
+        syncDocLocationHash(docId, options?.preserveBlockId, options?.historyMode ?? 'push');
         localStorage.setItem('nraft_active_doc_id', docId);
         localStorage.setItem('nraft_last_view', 'editor');
       }
@@ -1351,6 +1516,11 @@ export function App() {
       activeView.value = 'editor';
       sidebarCollapsed.value = isMobile.value;
       editorLeftSidebarMode.value = 'document';
+      if (typeof window !== 'undefined') {
+        syncDocLocationHash(newDoc.id, undefined, 'push');
+        localStorage.setItem('nraft_active_doc_id', newDoc.id);
+        localStorage.setItem('nraft_last_view', 'editor');
+      }
     } catch (err) {
       console.error('新建筆記失敗:', err);
     }
@@ -1602,11 +1772,15 @@ export function App() {
 
   // 發布邏輯
   const handlePublishSubmit = async () => {
-    if (!currentDoc.value || isPublishing.value) return;
+    const targetDocId = currentDoc.value?.id;
+    const targetFolderId = currentDoc.value?.folderId;
+    const targetWsId = currentWorkspaceId.value;
+    if (!targetDocId || isPublishing.value) return;
     isPublishing.value = true;
     try {
       if (isPublishingFolder) {
-        const res = await ApiService.publishFolder(currentWorkspaceId.value, currentDoc.value.folderId);
+        const res = await ApiService.publishFolder(targetWsId, targetFolderId || '');
+        if (currentWorkspaceId.value !== targetWsId) return;
         if (res.code === 0 && res.data) {
           setPublishResultURL(res.data.siteUrl);
           setIsCloudflareDeployed(!!res.data.deployedToCloudflare);
@@ -1617,22 +1791,35 @@ export function App() {
           showPublishModal.value = false;
         }
       } else {
-        const res = await ApiService.publishDoc(currentWorkspaceId.value, currentDoc.value.id, publishSlug);
+        const res = await ApiService.publishDoc(targetWsId, targetDocId, publishSlug);
+        if (currentWorkspaceId.value !== targetWsId) return;
         if (res.code === 0 && res.data) {
           const pubUrl = res.data.url;
-          setPublishResultURL(pubUrl);
-          setIsCloudflareDeployed(!!res.data.deployedToCloudflare);
-          if (currentDoc.value) {
-            currentDoc.value = {
+          if (currentDoc.value?.id === targetDocId) {
+            setPublishResultURL(pubUrl);
+            setIsCloudflareDeployed(!!res.data.deployedToCloudflare);
+            const nextDoc: Document = {
               ...currentDoc.value,
               publicUrl: pubUrl,
               publicSlug: res.data.slug,
               isPublic: true,
             };
+            currentDoc.value = nextDoc;
+            LocalDocStore.putDoc(nextDoc).catch(() => {});
           }
-          if (workspaceMeta.value && workspaceMeta.value.docMeta[currentDoc.value.id]) {
-            workspaceMeta.value.docMeta[currentDoc.value.id].isPublic = true;
-            workspaceMeta.value.docMeta[currentDoc.value.id].publicUrl = pubUrl;
+          if (workspaceMeta.value?.docMeta?.[targetDocId]) {
+            workspaceMeta.value = {
+              ...workspaceMeta.value,
+              docMeta: {
+                ...workspaceMeta.value.docMeta,
+                [targetDocId]: {
+                  ...workspaceMeta.value.docMeta[targetDocId],
+                  isPublic: true,
+                  publicUrl: pubUrl,
+                  publicSlug: res.data.slug,
+                },
+              },
+            };
           }
           toastMessage.value = {
             text: '已成功發布至 Cloudflare R2 (公開存取)',
@@ -1644,7 +1831,9 @@ export function App() {
         }
       }
     } catch (err: any) {
-      toastMessage.value = { text: '發布連線失敗：' + (err.message || '未知錯誤') };
+      if (currentWorkspaceId.value === targetWsId) {
+        toastMessage.value = { text: '發布連線失敗：' + (err.message || '未知錯誤') };
+      }
     } finally {
       isPublishing.value = false;
     }
@@ -1652,29 +1841,33 @@ export function App() {
 
   // 取消公開（轉回私有狀態）
   const handleUnpublishDoc = async () => {
-    if (!currentDoc.value || isPublishing.value) return;
+    const targetDocId = currentDoc.value?.id;
+    const targetWsId = currentWorkspaceId.value;
+    if (!targetDocId || isPublishing.value) return;
     isPublishing.value = true;
     try {
-      const res = await ApiService.unpublishDoc(currentWorkspaceId.value, currentDoc.value.id);
+      const res = await ApiService.unpublishDoc(targetWsId, targetDocId);
+      if (currentWorkspaceId.value !== targetWsId) return;
       if (!res || res.code === 0 || res.code === undefined) {
-        setPublishResultURL('');
-        setIsCloudflareDeployed(false);
-        const docId = currentDoc.value.id;
-        const nextDoc: Document = {
-          ...currentDoc.value,
-          isPublic: false,
-          publicUrl: '',
-          publicSlug: '',
-        };
-        currentDoc.value = nextDoc;
-        LocalDocStore.putDoc(nextDoc).catch(() => {});
-        if (workspaceMeta.value?.docMeta?.[docId]) {
+        if (currentDoc.value?.id === targetDocId) {
+          setPublishResultURL('');
+          setIsCloudflareDeployed(false);
+          const nextDoc: Document = {
+            ...currentDoc.value,
+            isPublic: false,
+            publicUrl: '',
+            publicSlug: '',
+          };
+          currentDoc.value = nextDoc;
+          LocalDocStore.putDoc(nextDoc).catch(() => {});
+        }
+        if (workspaceMeta.value?.docMeta?.[targetDocId]) {
           workspaceMeta.value = {
             ...workspaceMeta.value,
             docMeta: {
               ...workspaceMeta.value.docMeta,
-              [docId]: {
-                ...workspaceMeta.value.docMeta[docId],
+              [targetDocId]: {
+                ...workspaceMeta.value.docMeta[targetDocId],
                 isPublic: false,
                 publicUrl: '',
                 publicSlug: '',
@@ -1687,7 +1880,9 @@ export function App() {
         toastMessage.value = { text: '取消公開失敗：' + (res.error || '請稍後再試') };
       }
     } catch (err: any) {
-      toastMessage.value = { text: '取消公開失敗：' + (err.message || '未知錯誤') };
+      if (currentWorkspaceId.value === targetWsId) {
+        toastMessage.value = { text: '取消公開失敗：' + (err.message || '未知錯誤') };
+      }
     } finally {
       isPublishing.value = false;
     }
@@ -1696,7 +1891,11 @@ export function App() {
   // 右鍵選單操作
   const handleOpenInNewTab = (st: ContextMenuState) => {
     if (st.isPublic && st.publicUrl) {
-      window.open(st.publicUrl, '_blank');
+      if (!isSafeInlineUrl(st.publicUrl)) {
+        toastMessage.value = { text: '偵測到不安全的公開連結，已阻擋開啟' };
+        return;
+      }
+      window.open(st.publicUrl, '_blank', 'noopener,noreferrer');
     } else {
       toastMessage.value = { text: '此文件目前為私有，尚未公開發佈' };
     }
@@ -1714,7 +1913,7 @@ export function App() {
 
   const handleOpenFolderInNewTab = (st: ContextMenuState) => {
     const url = `${window.location.origin}/#folder=${st.targetId}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleTriggerRenameFolder = (st: ContextMenuState) => {
@@ -2184,19 +2383,130 @@ export function App() {
                 }}
                 onSelectDoc={(id) => loadDoc(id, true)}
                 onToggleTodo={(blockId) => {
-                  if (!currentDoc.value) return;
+                  if (!currentDoc.value || currentDocRole.value === 'viewer') return;
                   const blocks = currentDoc.value.blocks || [];
                   const idx = blocks.findIndex((b) => b.id === blockId);
                   if (idx !== -1) {
+                    const nextChecked = !blocks[idx].meta?.checked;
                     const updatedBlocks = [...blocks];
                     updatedBlocks[idx] = {
                       ...updatedBlocks[idx],
                       meta: {
                         ...updatedBlocks[idx].meta,
-                        checked: !updatedBlocks[idx].meta?.checked,
+                        checked: nextChecked,
+                        canceled: false,
+                        taskStatus: nextChecked ? 'done' : 'todo',
+                        status: nextChecked ? 'done' : 'todo',
                       },
                     };
                     handleSaveDoc({ ...currentDoc.value, blocks: updatedBlocks });
+                  }
+                }}
+                onToggleSubDocTodo={async (subDocId, blockId) => {
+                  if (!token.value || currentDocRole.value === 'viewer' || !subDocId || !blockId) return;
+                  const capturedWsId = currentWorkspaceId.value;
+                  const wsId = currentDoc.value?.workspaceId || capturedWsId;
+
+                  const prevQueue = subDocTodoSaveQueueRef.current.get(subDocId) || Promise.resolve();
+                  const taskPromise = prevQueue
+                    .catch(() => {})
+                    .then(async () => {
+                      if (!token.value || currentDocRole.value === 'viewer' || currentWorkspaceId.value !== capturedWsId) {
+                        return;
+                      }
+                      const targetDoc =
+                        sharedDocsCache.value[subDocId] ||
+                        (await LocalDocStore.getDoc(subDocId).catch(() => undefined)) ||
+                        (token.value
+                          ? (await ApiService.getDoc(wsId, subDocId).catch(() => null))?.document
+                          : undefined);
+                      if (!token.value || currentWorkspaceId.value !== capturedWsId) return;
+                      if (!targetDoc || !Array.isArray(targetDoc.blocks)) return;
+
+                      const childIdx = targetDoc.blocks.findIndex((b) => b.id === blockId);
+                      if (childIdx === -1) return;
+
+                      const prevMeta = targetDoc.blocks[childIdx].meta || {};
+                      const prevChecked = Boolean(prevMeta.checked);
+                      const prevCanceled = Boolean(prevMeta.canceled);
+                      const prevTaskStatus = prevMeta.taskStatus;
+                      const prevStatus = prevMeta.status;
+                      const nextChecked = !prevChecked;
+
+                      const nextBlocks = [...targetDoc.blocks];
+                      nextBlocks[childIdx] = {
+                        ...nextBlocks[childIdx],
+                        meta: {
+                          ...prevMeta,
+                          checked: nextChecked,
+                          canceled: false,
+                          taskStatus: nextChecked ? 'done' : 'todo',
+                          status: nextChecked ? 'done' : 'todo',
+                        },
+                      };
+                      const updatedSub: Document = {
+                        ...targetDoc,
+                        blocks: nextBlocks,
+                        updatedAt: Date.now(),
+                      };
+                      upsertSharedDoc(updatedSub);
+                      LocalDocStore.putDoc(updatedSub).catch(() => {});
+
+                      try {
+                        const savedRes = await ApiService.saveDoc(updatedSub.workspaceId || wsId, updatedSub);
+                        if (currentWorkspaceId.value !== capturedWsId || !token.value) return;
+                        if (savedRes) {
+                          upsertSharedDoc(savedRes);
+                          LocalDocStore.putDoc(savedRes).catch(() => {});
+                          if (workspaceMeta.value?.docMeta?.[subDocId]) {
+                            workspaceMeta.value = {
+                              ...workspaceMeta.value,
+                              docMeta: {
+                                ...workspaceMeta.value.docMeta,
+                                [subDocId]: {
+                                  ...workspaceMeta.value.docMeta[subDocId],
+                                  updatedAt: savedRes.updatedAt || updatedSub.updatedAt,
+                                },
+                              },
+                            };
+                          }
+                        }
+                      } catch {
+                        if (currentWorkspaceId.value !== capturedWsId || !token.value) return;
+                        // 失敗時從最新快取僅精準反轉失敗的那筆 blockId，絕不以舊快照整包覆蓋擦除他項異動
+                        const latestDoc = sharedDocsCache.value[subDocId] || updatedSub;
+                        if (latestDoc && Array.isArray(latestDoc.blocks)) {
+                          const rolledBackDoc: Document = {
+                            ...latestDoc,
+                            blocks: latestDoc.blocks.map((b) => {
+                              if (b.id !== blockId) return b;
+                              return {
+                                ...b,
+                                meta: {
+                                  ...(b.meta || {}),
+                                  checked: prevChecked,
+                                  canceled: prevCanceled,
+                                  taskStatus: prevTaskStatus ?? (prevChecked ? 'done' : 'todo'),
+                                  status: prevStatus ?? (prevChecked ? 'done' : 'todo'),
+                                },
+                              };
+                            }),
+                            updatedAt: Date.now(),
+                          };
+                          upsertSharedDoc(rolledBackDoc);
+                          LocalDocStore.putDoc(rolledBackDoc).catch(() => {});
+                        }
+                        toastMessage.value = { text: '同步子任務狀態失敗，請稍後再試' };
+                      }
+                    });
+
+                  subDocTodoSaveQueueRef.current.set(subDocId, taskPromise);
+                  try {
+                    await taskPromise;
+                  } finally {
+                    if (subDocTodoSaveQueueRef.current.get(subDocId) === taskPromise) {
+                      subDocTodoSaveQueueRef.current.delete(subDocId);
+                    }
                   }
                 }}
                 onToggleTaskChecked={() => {
@@ -2230,8 +2540,7 @@ export function App() {
                   else void handleDeleteFolder(id, 'move_to_root');
                 }}
                 onSelectFolder={(fId) => {
-                  activeFolderId.value = fId;
-                  activeView.value = 'explorer';
+                  navigateToExplorerFolder(fId, 'push');
                 }}
               />
             )}
@@ -2277,7 +2586,7 @@ export function App() {
                 onSelectDoc={(id) => loadDoc(id, true)}
                 onNewDoc={(fId) => handleNewDoc('未命名頁面', fId)}
                 onSelectFolder={(fId) => {
-                  activeFolderId.value = fId;
+                  navigateToExplorerFolder(fId, 'push');
                 }}
               />
             )}
@@ -2298,6 +2607,9 @@ export function App() {
                   onSave={handleSaveDoc}
                   onDocLinkClick={(docId) => loadDoc(docId, true)}
                   onQuickCreateDoc={handleQuickCreateDoc}
+                  onNavigateHierarchyBack={() => {
+                    handleNavigateHierarchyBack();
+                  }}
                 />
               );
             })()}
@@ -2531,6 +2843,7 @@ export function App() {
             {(() => {
               const activePublicUrl =
                 publishResultURL || (currentDoc.value?.isPublic ? currentDoc.value?.publicUrl : '');
+              const safePublicUrl = activePublicUrl && isSafeInlineUrl(activePublicUrl) ? activePublicUrl : '';
               if (activePublicUrl) {
                 return (
                   <div style={{ background: '#ecfdf5', padding: '14px', borderRadius: '6px', fontSize: '0.88rem', border: '1px solid #a7f3d0' }}>
@@ -2539,14 +2852,23 @@ export function App() {
                         ? '已成功持久化發佈至 Cloudflare R2 (公開存取)：'
                         : '已生成靜態發佈網址：'}
                     </div>
-                    <a
-                      href={activePublicUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ color: '#059669', wordBreak: 'break-all', fontWeight: 600 }}
-                    >
-                      {activePublicUrl}
-                    </a>
+                    {safePublicUrl ? (
+                      <a
+                        href={safePublicUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#059669', wordBreak: 'break-all', fontWeight: 600 }}
+                      >
+                        {safePublicUrl}
+                      </a>
+                    ) : (
+                      <span
+                        data-testid="publish-modal-unsafe-url-warning"
+                        style={{ color: '#dc2626', wordBreak: 'break-all', fontWeight: 600 }}
+                      >
+                        偵測到不安全的連結格式，已阻擋渲染超連結
+                      </span>
+                    )}
                   </div>
                 );
               }

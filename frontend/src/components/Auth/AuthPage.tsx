@@ -1,11 +1,34 @@
 import { h } from 'preact';
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { ApiService } from '../../services/api';
 import { authNoticeMessage, setAuthSession } from '../../state/auth';
 
+declare global {
+  interface ImportMeta {
+    readonly env?: {
+      readonly VITE_GOOGLE_CLIENT_ID?: string;
+      [key: string]: any;
+    };
+  }
+}
+
 type SSOProvider = 'google' | 'apple' | 'microsoft';
 
-const DEFAULT_GOOGLE_CLIENT_ID = '156915013246-kti11u9krt931ce0ajmpg3klj3lj9t6a.apps.googleusercontent.com';
+function getGoogleClientId(): string {
+  return String(import.meta.env?.VITE_GOOGLE_CLIENT_ID || '').trim();
+}
+
+function generateSsoNonce(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export function AuthPage() {
   const [email, setEmail] = useState('');
@@ -15,15 +38,64 @@ export function AuthPage() {
   const [showPasswordText, setShowPasswordText] = useState(false);
   const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
+  const popupWindowRef = useRef<Window | null>(null);
+  const ssoNonceRef = useRef<string | null>(null);
+  const googleClientIdRef = useRef<string>(getGoogleClientId());
+  const authConfigPromiseRef = useRef<Promise<string> | null>(null);
+  const oneTapInitializedRef = useRef<boolean>(false);
 
-  // 初始化監聽來自 Google / SSO 原生彈窗的回傳事件與 Google One Tap
+  const ensureRuntimeGoogleClientId = async (): Promise<string> => {
+    if (googleClientIdRef.current) {
+      return googleClientIdRef.current;
+    }
+    if (!authConfigPromiseRef.current) {
+      authConfigPromiseRef.current = ApiService.getAuthConfig()
+        .then((cfg) => {
+          const resolved = String(cfg?.googleClientId || '').trim();
+          if (resolved) {
+            googleClientIdRef.current = resolved;
+          }
+          return resolved;
+        })
+        .catch(() => '');
+    }
+    return authConfigPromiseRef.current;
+  };
+
+  // 初始化監聽來自 SSO 彈窗的回傳事件與 Google One Tap
   useEffect(() => {
     const handleAuthMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
+      if (popupWindowRef.current && event.source !== popupWindowRef.current) return;
+      const expectedNonce = ssoNonceRef.current;
+      if (
+        !expectedNonce ||
+        typeof event.data?.nonce !== 'string' ||
+        event.data.nonce !== expectedNonce
+      ) {
+        return;
+      }
+
       if (event.data?.type === 'SSO_SUCCESS') {
         const { token, user, workspaceId } = event.data;
+        if (
+          typeof token !== 'string' ||
+          token.length === 0 ||
+          !user ||
+          typeof user !== 'object' ||
+          typeof user.email !== 'string' ||
+          user.email.trim().length === 0 ||
+          typeof workspaceId !== 'string' ||
+          workspaceId.length === 0
+        ) {
+          return;
+        }
+        ssoNonceRef.current = null;
+        popupWindowRef.current = null;
         setAuthSession(token, user, workspaceId);
       } else if (event.data?.type === 'SSO_USE_PASSWORD') {
+        ssoNonceRef.current = null;
+        popupWindowRef.current = null;
         if (typeof event.data.email === 'string' && event.data.email.trim()) {
           setEmail(event.data.email.trim());
         }
@@ -36,47 +108,63 @@ export function AuthPage() {
 
     window.addEventListener('message', handleAuthMessage);
 
-    // 初始化 Google Identity Services (One Tap 輕量提示)
-    const clientId =
-      localStorage.getItem('nraft_google_client_id') ||
-      (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID ||
-      DEFAULT_GOOGLE_CLIENT_ID;
-    const google = (window as any).google;
-
-    if (clientId && google?.accounts?.id) {
-      try {
-        google.accounts.id.initialize({
-          client_id: clientId,
-          auto_select: false,
-          cancel_on_tap_outside: true,
-          callback: async (response: any) => {
-            if (response?.credential) {
-              setLoading(true);
-              setAuthError('');
-              authNoticeMessage.value = null;
-              try {
-                const res = await ApiService.googleLogin(response.credential);
-                if (res.code === 0 && res.data) {
-                  setAuthSession(res.data.token, res.data.user, res.data.workspaceId);
-                } else {
-                  setAuthError(res.error || 'Google 憑證驗證失敗');
+    // 初始化 Google Identity Services (One Tap 輕量提示；優先使用建置期環境變數，否則自動向後端取得執行期公開 GOOGLE_CLIENT_ID)
+    let cancelled = false;
+    const initOneTapWithClientId = (clientId: string) => {
+      if (cancelled || !clientId || oneTapInitializedRef.current) return;
+      const google = (window as any).google;
+      if (google?.accounts?.id) {
+        try {
+          oneTapInitializedRef.current = true;
+          google.accounts.id.initialize({
+            client_id: clientId,
+            auto_select: false,
+            cancel_on_tap_outside: true,
+            callback: async (response: any) => {
+              if (response?.credential) {
+                setLoading(true);
+                setAuthError('');
+                authNoticeMessage.value = null;
+                try {
+                  const res = await ApiService.googleLogin(response.credential);
+                  if (res.code === 0 && res.data) {
+                    setAuthSession(res.data.token, res.data.user, res.data.workspaceId);
+                  } else {
+                    setAuthError(res.error || 'Google 憑證驗證失敗');
+                  }
+                } catch (err: any) {
+                  setAuthError(err.message || '連線 Google 驗證失敗');
+                } finally {
+                  setLoading(false);
                 }
-              } catch (err: any) {
-                setAuthError(err.message || '連線 Google 驗證失敗');
-              } finally {
-                setLoading(false);
               }
-            }
-          },
-        });
-        google.accounts.id.prompt();
-      } catch (e) {
-        console.warn('[Google One Tap Init]', e);
+            },
+          });
+          google.accounts.id.prompt();
+        } catch (e) {
+          oneTapInitializedRef.current = false;
+          console.warn('[Google One Tap Init]', e);
+        }
       }
+    };
+
+    const buildTimeClientId = getGoogleClientId();
+    if (buildTimeClientId) {
+      googleClientIdRef.current = buildTimeClientId;
+      initOneTapWithClientId(buildTimeClientId);
+    } else {
+      void ensureRuntimeGoogleClientId().then((resolved) => {
+        if (resolved) {
+          initOneTapWithClientId(resolved);
+        }
+      });
     }
 
     return () => {
+      cancelled = true;
       window.removeEventListener('message', handleAuthMessage);
+      ssoNonceRef.current = null;
+      popupWindowRef.current = null;
       authNoticeMessage.value = null;
     };
   }, []);
@@ -123,14 +211,16 @@ export function AuthPage() {
     }
   };
 
-  // 開啟 500x650 獨立原生彈窗，進行後備/自訂授權登入
+  // 開啟 500x650 獨立原生彈窗，進行後備/引導登入（附帶一次性高熵 Nonce 防偽造 postMessage）
   const openFallbackPopup = (provider: SSOProvider) => {
     const width = 500;
     const height = 650;
     const left = Math.round(window.screenX + (window.outerWidth - width) / 2);
     const top = Math.round(window.screenY + (window.outerHeight - height) / 2.5);
 
-    const popupUrl = `/auth/sso/popup?provider=${provider}&sso_popup=true`;
+    const nonce = generateSsoNonce();
+    ssoNonceRef.current = nonce;
+    const popupUrl = `/auth/sso/popup?provider=${encodeURIComponent(provider)}&sso_popup=true&nonce=${encodeURIComponent(nonce)}`;
     const popup = window.open(
       popupUrl,
       `${provider}_auth_popup`,
@@ -138,20 +228,21 @@ export function AuthPage() {
     );
 
     if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+      ssoNonceRef.current = null;
+      popupWindowRef.current = null;
       setAuthError('瀏覽器攔截了彈出式視窗，請點擊網址列右側允許彈出視窗以完成登入');
+      return;
     }
+    popupWindowRef.current = popup;
   };
 
   // 點擊第三方登入 (Google / Apple / Microsoft)
-  const handleSSOClick = (provider: SSOProvider) => {
+  const handleSSOClick = async (provider: SSOProvider) => {
     setAuthError('');
     authNoticeMessage.value = null;
 
     if (provider === 'google') {
-      const clientId =
-        localStorage.getItem('nraft_google_client_id') ||
-        (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID ||
-        DEFAULT_GOOGLE_CLIENT_ID;
+      const clientId = googleClientIdRef.current || (await ensureRuntimeGoogleClientId());
       const google = (window as any).google;
 
       // 1. 若 Google 官方 oauth2 Client 可用，點擊直接拉起 Google 官方帳號選擇視窗

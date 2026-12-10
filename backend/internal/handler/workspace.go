@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,12 +149,14 @@ func (h *WorkspaceHandler) ListWorkspaces(w http.ResponseWriter, r *http.Request
 
 		// 嚴格驗證當前登入信箱是否擁有此空間的檢視或編輯權限
 		wsRole, _, _ := GetWorkspaceUserRole(h.DataDir, userID, wsID)
+		isExternalDocCollab := false
 		if wsRole == "" {
 			_, hasSharedDoc := FilterMetaForUser(h.DataDir, wsID, "", userEmail, meta)
 			if !hasSharedDoc {
 				// 當前信箱對此工作區與其下所有文章均無任何檢視或編輯權限，嚴格隱藏
 				continue
 			}
+			isExternalDocCollab = true
 			wsRole = "viewer"
 		}
 
@@ -162,14 +165,22 @@ func (h *WorkspaceHandler) ListWorkspaces(w http.ResponseWriter, r *http.Request
 			wsType = "personal"
 		}
 
+		itemMembers := meta.Members
+		itemMemberCount := len(meta.Members)
+		if isExternalDocCollab {
+			// 單篇外部協作者禁止窺視工作區全體成員清單與人數
+			itemMembers = nil
+			itemMemberCount = 0
+		}
+
 		items = append(items, model.WorkspaceItem{
 			ID:          meta.WorkspaceID,
 			Name:        meta.Name,
 			Type:        wsType,
 			OwnerEmail:  meta.OwnerEmail,
 			Role:        wsRole,
-			MemberCount: len(meta.Members),
-			Members:     meta.Members,
+			MemberCount: itemMemberCount,
+			Members:     itemMembers,
 		})
 	}
 
@@ -423,6 +434,19 @@ func (h *WorkspaceHandler) InviteMember(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 
+	// [M-03] 針對同一受邀信箱發起新邀請或變更成員角色前，立即撤銷所有指向該信箱的未消耗舊邀請 Token（防降權繞過）
+	if meta.ActiveInviteTokens != nil {
+		if meta.RevokedInviteTokens == nil {
+			meta.RevokedInviteTokens = make(map[string]int64)
+		}
+		for oldID, oldEmail := range meta.ActiveInviteTokens {
+			if strings.EqualFold(oldEmail, inviteEmail) {
+				meta.RevokedInviteTokens[oldID] = nowMs
+				delete(meta.ActiveInviteTokens, oldID)
+			}
+		}
+	}
+
 	// 生成帶唯一 nonce (jti) 的 7 天有效期 Magic Link，並於 meta.json 登記有效邀請 ID
 	inviteToken, inviteID, err := auth.GenerateInviteTokenWithID(wsID, meta.Name, inviterEmail, inviterName, inviteEmail, role)
 	if err != nil {
@@ -446,10 +470,12 @@ func (h *WorkspaceHandler) InviteMember(w http.ResponseWriter, r *http.Request) 
 		dispatchWorkspaceMetaR2Sync(h.R2Queue, h.R2Publisher, h.DataDir, wsID, ownerEmail)
 	}
 
-	// 若受邀成員已註冊在系統中，以單一持鎖原子交易將此 workspace 加入其 Workspaces 清單
+	// 若受邀成員已註冊在系統中，以單一持鎖原子交易將此 workspace 加入其 Workspaces 清單並標記 requiresAuth
+	targetUserExists := false
 	_ = updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
 		for emailKey, u := range users {
-			if strings.EqualFold(emailKey, inviteEmail) {
+			if strings.EqualFold(emailKey, inviteEmail) || strings.EqualFold(u.Email, inviteEmail) {
+				targetUserExists = true
 				for _, existWs := range u.Workspaces {
 					if existWs == wsID {
 						return false, nil
@@ -494,15 +520,42 @@ func (h *WorkspaceHandler) InviteMember(w http.ResponseWriter, r *http.Request) 
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"code": 0,
 		"data": map[string]interface{}{
-			"members":   meta.Members,
-			"magicLink": magicLink,
-			"emailSent": emailSent,
-			"error":     errMsg,
+			"members":      meta.Members,
+			"magicLink":    magicLink,
+			"requiresAuth": targetUserExists,
+			"emailSent":    emailSent,
+			"error":        errMsg,
 		},
 	})
 }
 
-// AcceptInvite 透過 Magic Link 憑證一鍵免密接受邀請並進入受邀工作區（強制檢核撤銷狀態與一次性消耗）
+var errInviteRequiresAuth = errors.New("invite requires authenticated owner of existing email")
+
+func findUserInMapByEmail(users map[string]model.User, targetEmail string) (string, model.User, bool) {
+	if u, ok := users[targetEmail]; ok {
+		return targetEmail, u, true
+	}
+	for k, u := range users {
+		if strings.EqualFold(k, targetEmail) || strings.EqualFold(u.Email, targetEmail) {
+			return k, u, true
+		}
+	}
+	return "", model.User{}, false
+}
+
+func extractBearerToken(r *http.Request) string {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if authHeader == "" {
+		return ""
+	}
+	parts := strings.SplitN(authHeader, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(parts[1])
+}
+
+// AcceptInvite 接受工作區邀請並進入受邀工作區（既有帳號強制驗證本人登入 JWT、全新帳號免密建立，並強制檢核撤銷狀態與一次性消耗）
 func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Token string `json:"token"`
@@ -533,6 +586,14 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 		role = "editor"
 	}
 
+	// 若請求攜帶 Authorization: Bearer <token>，於工作區持鎖前先完成 JWT 簽章與版本號驗證
+	var callerClaims *model.AuthClaims
+	if bearerTok := extractBearerToken(r); bearerTok != "" {
+		if validated, valErr := ValidateActiveToken(h.DataDir, bearerTok); valErr == nil && validated != nil {
+			callerClaims = validated
+		}
+	}
+
 	metaPath := filepath.Join(h.DataDir, "workspaces", wsID, "meta.json")
 	var meta model.WorkspaceMeta
 	wUnlock := lockWorkspace(h.DataDir, wsID)
@@ -545,7 +606,7 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 	inviteID := strings.TrimSpace(claims.ID)
 	isActiveToken := inviteID != "" && meta.ActiveInviteTokens != nil && strings.EqualFold(meta.ActiveInviteTokens[inviteID], inviteEmail)
 
-	// 1. 檢查邀請 Token 是否已被使用過或因成員移除而被撤銷
+	// 1. 檢查邀請 Token 是否已被使用過或因成員移除／角色異動而被撤銷
 	if inviteID != "" && meta.RevokedInviteTokens != nil {
 		if _, revoked := meta.RevokedInviteTokens[inviteID]; revoked {
 			wUnlock()
@@ -554,72 +615,18 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// 2. 檢查該成員是否曾在簽發後被移出工作區（除非此 Token 為重新邀請登記之有效 ActiveInviteTokens）
-	if !isActiveToken && meta.MemberRevokedAfter != nil {
-		if revokedAfter, exists := meta.MemberRevokedAfter[inviteEmail]; exists && revokedAfter > 0 {
-			issuedMs := int64(0)
-			if claims.IssuedAt != nil {
-				issuedMs = claims.IssuedAt.Time.UnixMilli()
-			}
-			if issuedMs == 0 || issuedMs <= revokedAfter {
-				wUnlock()
-				http.Error(w, `{"error":"您的工作區權限已被撤銷，舊邀請連結無法再次使用"}`, http.StatusUnauthorized)
-				return
-			}
-		}
-	}
-
-	// 3. 檢查受邀者是否仍在成員清單中，或持有尚未撤銷之有效邀請 Token；若已被踢出且無有效新邀請，嚴格拒絕重入
-	found := false
-	for i, m := range meta.Members {
-		if strings.EqualFold(m.Email, inviteEmail) {
-			if !strings.EqualFold(meta.OwnerEmail, inviteEmail) {
-				meta.Members[i].Role = role
-			}
-			found = true
-			break
-		}
-	}
-	if !found && !isActiveToken {
+	// 2. [M-03] 強制要求此邀請憑證必須存在於 ActiveInviteTokens（拒絕缺少 jti 或未登記的舊憑證覆寫角色）
+	if !isActiveToken {
 		wUnlock()
-		http.Error(w, `{"error":"此邀請連結已失效或成員已被移除"}`, http.StatusUnauthorized)
+		http.Error(w, `{"error":"此邀請連結已失效、已被使用或已由新邀請取代，請請發起人重新邀請"}`, http.StatusUnauthorized)
 		return
 	}
 
-	nowMs := time.Now().UnixMilli()
-	if !found {
-		meta.Members = append(meta.Members, model.WorkspaceMember{
-			Email:   inviteEmail,
-			Name:    strings.Split(inviteEmail, "@")[0],
-			Role:    role,
-			AddedAt: nowMs,
-		})
-	}
-
-	// 一次性消耗邀請 Token：從 ActiveInviteTokens 移除並加入 RevokedInviteTokens，杜絕舊連結重放
-	if inviteID != "" {
-		if meta.ActiveInviteTokens != nil {
-			delete(meta.ActiveInviteTokens, inviteID)
-		}
-		if meta.RevokedInviteTokens == nil {
-			meta.RevokedInviteTokens = make(map[string]int64)
-		}
-		meta.RevokedInviteTokens[inviteID] = nowMs
-	}
-
-	meta.UpdatedAt = nowMs
-	_ = storage.WriteJSONAtomic(metaPath, meta)
-	ownerEmail := meta.OwnerEmail
-	wUnlock()
-
-	if h.R2Publisher != nil && ownerEmail != "" {
-		dispatchWorkspaceMetaR2Sync(h.R2Queue, h.R2Publisher, h.DataDir, wsID, ownerEmail)
-	}
-
-	// 以單一持鎖原子交易載入或建立使用者帳號（Magic Link 授權登入）
+	// 3. [C-01] 在消耗邀請 Token 與異動 meta.json 前，先驗證目標帳號是否已註冊：
+	// 若目標信箱為既有已註冊帳號，嚴禁免密直接登入，必須驗證呼叫端為該帳號本人；驗證失敗絕不消耗邀請 Token！
 	var user model.User
 	err = updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
-		existing, exists := users[inviteEmail]
+		existingKey, existing, exists := findUserInMapByEmail(users, inviteEmail)
 		if !exists {
 			userID := "usr-" + uuid.New().String()[:8]
 			existing = model.User{
@@ -631,26 +638,107 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 				Workspaces:   []string{wsID},
 				CreatedAt:    time.Now().UnixMilli(),
 			}
-		} else {
-			hasWs := false
-			for _, wItem := range existing.Workspaces {
-				if wItem == wsID {
-					hasWs = true
-					break
+			users[inviteEmail] = existing
+			user = existing
+			return true, nil
+		}
+
+		// 目標信箱為既有帳號：強制驗證請求攜帶本人有效登入 JWT，且信箱與工作階段版本完全相符
+		if callerClaims == nil {
+			return false, errInviteRequiresAuth
+		}
+		var callerEmail string
+		var callerUser *model.User
+		for k, u := range users {
+			if u.ID == callerClaims.UserID {
+				uCopy := u
+				callerUser = &uCopy
+				callerEmail = strings.ToLower(strings.TrimSpace(k))
+				if callerEmail == "" {
+					callerEmail = strings.ToLower(strings.TrimSpace(u.Email))
 				}
-			}
-			if !hasWs {
-				// 將受邀工作區置頂，讓受邀者一進入就切換進去
-				existing.Workspaces = append([]string{wsID}, existing.Workspaces...)
+				break
 			}
 		}
-		users[inviteEmail] = existing
+		if callerUser == nil ||
+			callerUser.ID != existing.ID ||
+			!strings.EqualFold(callerEmail, inviteEmail) ||
+			callerClaims.TokenVersion != existing.TokenVersion {
+			return false, errInviteRequiresAuth
+		}
+
+		hasWs := false
+		for _, wItem := range existing.Workspaces {
+			if wItem == wsID {
+				hasWs = true
+				break
+			}
+		}
+		if !hasWs {
+			// 將受邀工作區置頂，讓受邀者一進入就切換進去
+			existing.Workspaces = append([]string{wsID}, existing.Workspaces...)
+		}
+		users[existingKey] = existing
 		user = existing
 		return true, nil
 	})
+	if errors.Is(err, errInviteRequiresAuth) {
+		wUnlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"error":        "此信箱已註冊，請先登入本人帳號後再接受工作區邀請",
+			"requiresAuth": true,
+		})
+		return
+	}
 	if err != nil {
+		wUnlock()
 		http.Error(w, `{"error":"更新使用者資料失敗"}`, http.StatusInternalServerError)
 		return
+	}
+
+	// 4. 身分驗證與帳號更新皆成功後，再寫入成員清單並一次性消耗邀請 Token
+	nowMs := time.Now().UnixMilli()
+	found := false
+	for i, m := range meta.Members {
+		if strings.EqualFold(m.Email, inviteEmail) {
+			if !strings.EqualFold(meta.OwnerEmail, inviteEmail) {
+				meta.Members[i].Role = role
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		displayName := user.DisplayName
+		if displayName == "" {
+			displayName = strings.Split(inviteEmail, "@")[0]
+		}
+		meta.Members = append(meta.Members, model.WorkspaceMember{
+			Email:   inviteEmail,
+			Name:    displayName,
+			Role:    role,
+			AddedAt: nowMs,
+		})
+	}
+
+	if meta.ActiveInviteTokens != nil {
+		delete(meta.ActiveInviteTokens, inviteID)
+	}
+	if meta.RevokedInviteTokens == nil {
+		meta.RevokedInviteTokens = make(map[string]int64)
+	}
+	meta.RevokedInviteTokens[inviteID] = nowMs
+
+	meta.UpdatedAt = nowMs
+	_ = storage.WriteJSONAtomic(metaPath, meta)
+	ownerEmail := meta.OwnerEmail
+	wsName := meta.Name
+	wUnlock()
+
+	if h.R2Publisher != nil && ownerEmail != "" {
+		dispatchWorkspaceMetaR2Sync(h.R2Queue, h.R2Publisher, h.DataDir, wsID, ownerEmail)
 	}
 
 	// 簽發有效登入 Token，目標空間精確指向 wsID（帶入最新工作階段版本號）
@@ -667,16 +755,26 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 			"token":         token,
 			"user":          user.ToPublic(),
 			"workspaceId":   wsID,
-			"workspaceName": meta.Name,
+			"workspaceName": wsName,
 		},
 	})
 }
 
-// GetMembers 取得工作區成員列表
+// GetMembers 取得工作區成員列表（嚴格僅限工作區成員，拒絕單篇外部協作者窺視全體成員）
 func (h *WorkspaceHandler) GetMembers(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "ws")
 	if !isSafeDocID(wsID) {
 		http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
+		return
+	}
+
+	userID := auth.GetUserID(r)
+	wsRole, _ := r.Context().Value(WorkspaceRoleKey).(string)
+	if wsRole == "" && userID != "" {
+		wsRole, _, _ = GetWorkspaceUserRole(h.DataDir, userID, wsID)
+	}
+	if wsRole != "owner" && wsRole != "editor" && wsRole != "viewer" {
+		http.Error(w, `{"error":"Forbidden: 您沒有檢視此工作區成員名單的權限"}`, http.StatusForbidden)
 		return
 	}
 
@@ -704,7 +802,11 @@ func (h *WorkspaceHandler) RemoveMember(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
 		return
 	}
-	targetEmail := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	rawEmail := chi.URLParam(r, "email")
+	if unescaped, err := url.PathUnescape(rawEmail); err == nil {
+		rawEmail = unescaped
+	}
+	targetEmail := strings.ToLower(strings.TrimSpace(rawEmail))
 	if targetEmail == "" {
 		http.Error(w, `{"error":"Member email required"}`, http.StatusBadRequest)
 		return
@@ -814,7 +916,7 @@ func (h *WorkspaceHandler) SwitchWorkspace(w http.ResponseWriter, r *http.Reques
 	}
 
 	var req SwitchWorkspaceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.WorkspaceID) == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || strings.TrimSpace(req.WorkspaceID) == "" {
 		http.Error(w, `{"error":"Invalid payload"}`, http.StatusBadRequest)
 		return
 	}

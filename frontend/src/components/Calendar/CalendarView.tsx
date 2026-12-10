@@ -271,8 +271,28 @@ export function CalendarView({
   // 星期標題表頭 (繁體中文極簡兩字，依設定支援週日或週一起始)
   const weekDays = weekStart === 'monday' ? [...WEEKDAY_ZH.slice(1), WEEKDAY_ZH[0]] : WEEKDAY_ZH;
 
-  // 滾動容器參照
+  // 滾動容器參照與切月／回今日滾動計時器（重觸發與 unmount 自動清理）
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const navScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleCalendarScroll = useCallback((fn: () => void) => {
+    if (navScrollTimerRef.current !== null) {
+      clearTimeout(navScrollTimerRef.current);
+    }
+    navScrollTimerRef.current = setTimeout(() => {
+      navScrollTimerRef.current = null;
+      fn();
+    }, 50);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (navScrollTimerRef.current !== null) {
+        clearTimeout(navScrollTimerRef.current);
+        navScrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // 統一任務引擎資料（獨立任務 + 筆記內嵌 todo），不可用時平滑降級至 docMeta + LocalDocStore
   const [unifiedRangeTasks, setUnifiedRangeTasks] = useState<UnifiedTaskItem[] | null>(null);
@@ -1035,10 +1055,10 @@ export function CalendarView({
     }
 
     // 平滑滾動到該月橫條
-    setTimeout(() => {
+    scheduleCalendarScroll(() => {
       const banner = document.getElementById(`month-banner-${key}`);
       banner?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 50);
+    });
   };
 
   const handleNextMonth = () => {
@@ -1052,10 +1072,10 @@ export function CalendarView({
       appendNextMonth();
     }
 
-    setTimeout(() => {
+    scheduleCalendarScroll(() => {
       const banner = document.getElementById(`month-banner-${key}`);
       banner?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 50);
+    });
   };
 
   const handleGoToToday = () => {
@@ -1076,10 +1096,10 @@ export function CalendarView({
       setLoadedMonths([generateMonthWeeks(todayYear, todayMonth, todayYear, todayMonth, todayDay, weekStart)]);
     }
 
-    setTimeout(() => {
+    scheduleCalendarScroll(() => {
       const todayCell = document.querySelector('.calendar-day-cell--today');
       todayCell?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 50);
+    });
   };
 
   return (

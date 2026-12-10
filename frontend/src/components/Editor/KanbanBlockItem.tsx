@@ -71,6 +71,16 @@ export function KanbanBlockItem({
   // 刪除看板二次確認
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
 
+  // 元件卸載或切換 block.id 時清理模組層級拖曳鎖，避免殘留阻斷同頁其他看板拖放
+  useEffect(() => {
+    const boardId = block.id;
+    return () => {
+      if (activeKanbanDragBoardId === boardId) {
+        activeKanbanDragBoardId = null;
+      }
+    };
+  }, [block.id]);
+
   // 當外部 block 更新（如 Undo/Redo 或快照還原）時同步內部狀態；忽略剛由自身提交引發的同步避免游標跳動
   useEffect(() => {
     const incomingCols = block.meta?.kanbanColumns;

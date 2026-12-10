@@ -20,8 +20,8 @@ func NewPublicHandler(absDataDir string) http.Handler {
 		wsID := parts[0]
 		subPath := parts[1]
 
-		// 1. wsID 安全校驗：不得為空且不得包含路徑分隔字元
-		if wsID == "" || strings.Contains(wsID, "..") || strings.Contains(wsID, "/") || strings.Contains(wsID, "\\") {
+		// 1. wsID 安全校驗：不得為空且必須符合嚴格安全識別字白名單
+		if !isSafeDocID(wsID) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -67,14 +67,17 @@ func NewPublicHandler(absDataDir string) http.Handler {
 			filePath = indexCandidate
 		}
 
-		// 快取控制標頭：要求即時驗證，保證使用者與測試取得最新生成之頁面
+		// 快取控制與基礎安全防禦標頭
 		w.Header().Set("Cache-Control", "public, max-age=0, must-revalidate")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 
-		// 內容型態 Content-Type 標頭設置
+		// 內容型態 Content-Type 與防 XSS 安全標頭設置
 		lower := strings.ToLower(filePath)
 		switch {
 		case strings.HasSuffix(lower, ".html") || strings.HasSuffix(lower, ".htm"):
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https:; font-src 'self' https: data:; script-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		case strings.HasSuffix(lower, ".css"):
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case strings.HasSuffix(lower, ".js"):
@@ -82,7 +85,8 @@ func NewPublicHandler(absDataDir string) http.Handler {
 		case strings.HasSuffix(lower, ".json"):
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		case strings.HasSuffix(lower, ".svg"):
-			w.Header().Set("Content-Type", "image/svg+xml")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment")
 		}
 
 		http.ServeFile(w, r, filePath)

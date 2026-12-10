@@ -8,8 +8,21 @@ export interface CellCoord {
   col: number; // 0-indexed
 }
 
-/** 將欄位字母轉為 0-indexed 索引，例如 "A" -> 0, "B" -> 1, "Z" -> 25, "AA" -> 26 */
+export const MAX_COL_LETTER_LENGTH = 3;
+export const MAX_EXPANDED_RANGE_CELLS = 10_000;
+export const DEFAULT_MAX_RANGE_ROWS = 10_000;
+export const DEFAULT_MAX_RANGE_COLS = 1_000;
+export const DEFAULT_MAX_EVAL_STEPS = 5_000;
+export const MAX_ARITHMETIC_DEPTH = 64;
+
+export interface FormulaEvalBudget {
+  steps: number;
+  maxSteps: number;
+}
+
+/** 將欄位字母轉為 0-indexed 索引，例如 "A" -> 0, "B" -> 1, "Z" -> 25, "AA" -> 26（拒絕長度 > 3 防溢位與 DoS） */
 export function colLetterToIndex(colStr: string): number {
+  if (!colStr || colStr.length > MAX_COL_LETTER_LENGTH) return -1;
   let index = 0;
   const upper = colStr.toUpperCase();
   for (let i = 0; i < upper.length; i++) {
@@ -36,24 +49,58 @@ export function indexToColLetter(index: number): string {
 export function parseCellRef(refStr: string): CellCoord | null {
   const match = refStr.trim().match(/^([A-Za-z]+)(\d+)$/);
   if (!match) return null;
+  if (match[1].length > MAX_COL_LETTER_LENGTH || match[2].length > 7) return null;
   const col = colLetterToIndex(match[1]);
   const row = parseInt(match[2], 10) - 1;
-  if (col < 0 || row < 0) return null;
+  if (col < 0 || row < 0 || !Number.isSafeInteger(row)) return null;
   return { row, col };
 }
 
-/** 展開範圍字串，例如 "A1:B2" -> 所有涵蓋的單元格座標陣列 */
-export function expandRange(rangeStr: string): CellCoord[] {
+function expandRangeInternal(
+  rangeStr: string,
+  maxRows?: number,
+  maxCols?: number
+): { coords: CellCoord[]; error?: '#REF!' | '#ERR' } {
   const parts = rangeStr.split(':');
-  if (parts.length !== 2) return [];
+  if (parts.length !== 2) return { coords: [], error: '#ERR' };
   const start = parseCellRef(parts[0]);
   const end = parseCellRef(parts[1]);
-  if (!start || !end) return [];
+  if (!start || !end) return { coords: [], error: '#REF!' };
 
-  const minRow = Math.min(start.row, end.row);
-  const maxRow = Math.max(start.row, end.row);
-  const minCol = Math.min(start.col, end.col);
-  const maxCol = Math.max(start.col, end.col);
+  const rawMinRow = Math.min(start.row, end.row);
+  const rawMaxRow = Math.max(start.row, end.row);
+  const rawMinCol = Math.min(start.col, end.col);
+  const rawMaxCol = Math.max(start.col, end.col);
+
+  const hasRowBound = typeof maxRows === 'number' && Number.isFinite(maxRows) && maxRows >= 0;
+  const hasColBound = typeof maxCols === 'number' && Number.isFinite(maxCols) && maxCols >= 0;
+
+  if (!hasRowBound && rawMaxRow >= DEFAULT_MAX_RANGE_ROWS) {
+    return { coords: [], error: '#REF!' };
+  }
+  if (!hasColBound && rawMaxCol >= DEFAULT_MAX_RANGE_COLS) {
+    return { coords: [], error: '#REF!' };
+  }
+
+  const rowLimit = hasRowBound ? Math.floor(maxRows!) : DEFAULT_MAX_RANGE_ROWS;
+  const colLimit = hasColBound ? Math.floor(maxCols!) : DEFAULT_MAX_RANGE_COLS;
+  if (rowLimit === 0 || colLimit === 0) {
+    return { coords: [] };
+  }
+
+  const minRow = rawMinRow;
+  const maxRow = Math.min(rawMaxRow, rowLimit - 1);
+  const minCol = rawMinCol;
+  const maxCol = Math.min(rawMaxCol, colLimit - 1);
+
+  if (minRow > maxRow || minCol > maxCol) {
+    return { coords: [] };
+  }
+
+  const totalCells = (maxRow - minRow + 1) * (maxCol - minCol + 1);
+  if (totalCells > MAX_EXPANDED_RANGE_CELLS) {
+    return { coords: [], error: '#REF!' };
+  }
 
   const coords: CellCoord[] = [];
   for (let r = minRow; r <= maxRow; r++) {
@@ -61,15 +108,25 @@ export function expandRange(rangeStr: string): CellCoord[] {
       coords.push({ row: r, col: c });
     }
   }
-  return coords;
+  return { coords };
+}
+
+/** 展開範圍字串，例如 "A1:B2" -> 所有涵蓋的單元格座標陣列（支援表尺寸夾制與 10,000 格上限防 DoS） */
+export function expandRange(
+  rangeStr: string,
+  maxRows?: number,
+  maxCols?: number
+): CellCoord[] {
+  return expandRangeInternal(rangeStr, maxRows, maxCols).coords;
 }
 
 /**
  * 安全的基礎四則運算表達式求值器 (遞迴下降法，不使用 eval / Function 確保最高安全標準)
- * 支援 +, -, *, /, 小數, 負數, 括號 ()
+ * 支援 +, -, *, /, 小數, 負數, 括號 ()，並限制括號遞迴最大深度防堆疊溢位
  */
-export function evaluateArithmetic(expr: string): number {
+export function evaluateArithmetic(expr: string, maxDepth = MAX_ARITHMETIC_DEPTH): number {
   let pos = 0;
+  let depth = 0;
   const str = expr.replace(/\s+/g, '');
 
   function peek(): string {
@@ -104,9 +161,14 @@ export function evaluateArithmetic(expr: string): number {
 
   function parseFactor(): number {
     if (peek() === '(') {
+      depth += 1;
+      if (depth > maxDepth) {
+        throw new Error('MAX_ARITHMETIC_DEPTH_EXCEEDED');
+      }
       get(); // skip '('
       const val = parseExpression();
       if (peek() === ')') get(); // skip ')'
+      depth -= 1;
       return val;
     }
     if (peek() === '+' || peek() === '-' || (peek() >= '0' && peek() <= '9')) {
@@ -153,44 +215,84 @@ export function evaluateArithmetic(expr: string): number {
     return result;
   }
 
-  return parseExpression();
+  try {
+    return parseExpression();
+  } catch {
+    return NaN;
+  }
 }
 
 function isFormulaError(val: string): boolean {
-  return val === '#CYCLE!' || val === '#ERR' || val === '#REF!';
+  return val === '#CYCLE!' || val === '#ERR' || val === '#ERR!' || val === '#REF!';
+}
+
+function consumeEvalStep(budget: FormulaEvalBudget): boolean {
+  budget.steps += 1;
+  return budget.steps <= budget.maxSteps;
+}
+
+function resolveGridCellValue(
+  coord: CellCoord,
+  grid: string[][],
+  visitedSet: Set<string>,
+  memo: Map<string, string>,
+  budget: FormulaEvalBudget
+): string {
+  const key = `${coord.row},${coord.col}`;
+  if (visitedSet.has(key)) return '#CYCLE!';
+  if (memo.has(key)) {
+    if (!consumeEvalStep(budget)) return '#ERR!';
+    return memo.get(key)!;
+  }
+  if (!consumeEvalStep(budget)) return '#ERR!';
+
+  const raw = grid[coord.row]?.[coord.col] ?? '';
+  if (!raw.startsWith('=')) {
+    memo.set(key, raw);
+    return raw;
+  }
+
+  const nextVisited = new Set(visitedSet);
+  nextVisited.add(key);
+  const resolved = evaluateCell(raw, grid, nextVisited, memo, budget);
+  if (resolved !== '#CYCLE!' && budget.steps <= budget.maxSteps) {
+    memo.set(key, resolved);
+  }
+  return resolved;
 }
 
 function evaluateAggregateFunction(
   fnName: string,
   argsStr: string,
   grid: string[][],
-  visitedSet: Set<string>
+  visitedSet: Set<string>,
+  memo: Map<string, string>,
+  budget: FormulaEvalBudget
 ): string {
   const argParts = argsStr
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   const numbers: number[] = [];
+  const gridMaxRows = grid.length;
+  const gridMaxCols = grid.reduce(
+    (max, row) => Math.max(max, Array.isArray(row) ? row.length : 0),
+    0
+  );
 
   for (const part of argParts) {
+    if (!consumeEvalStep(budget)) return '#ERR!';
     if (isFormulaError(part)) {
       return part;
     }
 
     if (part.includes(':')) {
-      const coords = expandRange(part);
-      if (coords.length === 0) {
-        return '#ERR';
+      const expanded = expandRangeInternal(part, gridMaxRows, gridMaxCols);
+      if (expanded.error) {
+        return expanded.error;
       }
-      for (const coord of coords) {
-        const key = `${coord.row},${coord.col}`;
-        if (visitedSet.has(key)) return '#CYCLE!';
-        const raw = grid[coord.row]?.[coord.col] ?? '';
-        const nextVisited = new Set(visitedSet);
-        nextVisited.add(key);
-        const resolved = raw.startsWith('=')
-          ? evaluateCell(raw, grid, nextVisited)
-          : raw;
+      for (const coord of expanded.coords) {
+        const resolved = resolveGridCellValue(coord, grid, visitedSet, memo, budget);
         if (isFormulaError(resolved)) {
           return resolved;
         }
@@ -200,14 +302,7 @@ function evaluateAggregateFunction(
     } else {
       const coord = parseCellRef(part);
       if (coord) {
-        const key = `${coord.row},${coord.col}`;
-        if (visitedSet.has(key)) return '#CYCLE!';
-        const raw = grid[coord.row]?.[coord.col] ?? '';
-        const nextVisited = new Set(visitedSet);
-        nextVisited.add(key);
-        const resolved = raw.startsWith('=')
-          ? evaluateCell(raw, grid, nextVisited)
-          : raw;
+        const resolved = resolveGridCellValue(coord, grid, visitedSet, memo, budget);
         if (isFormulaError(resolved)) {
           return resolved;
         }
@@ -218,7 +313,7 @@ function evaluateAggregateFunction(
         if (!isNaN(num)) numbers.push(num);
       } else {
         // 支援聚合函數內嵌算式參數（如 SUM(A1*2, B1+1)）
-        const subResult = evaluateCell(`=${part}`, grid, visitedSet);
+        const subResult = evaluateCell(`=${part}`, grid, visitedSet, memo, budget);
         if (isFormulaError(subResult)) {
           return subResult;
         }
@@ -256,14 +351,22 @@ function evaluateAggregateFunction(
  * @param cellValue 原始字串，例如 "=SUM(A1:A3)" 或 "=SUM(A1:A2)+SUM(B1:B2)" 或 "=A1+B2*3"
  * @param grid 二維資料陣列
  * @param visitedSet 用於防範循環引用的集合（建議呼叫端傳入當前儲存格座標 `${row},${col}`）
+ * @param memo 表級求值快取，防止鑽石相依引發指數型 DoS
+ * @param budget 求值步數預算，超預算回傳 `#ERR!`
  */
 export function evaluateCell(
   cellValue: string,
   grid: string[][],
-  visitedSet: Set<string> = new Set()
+  visitedSet: Set<string> = new Set(),
+  memo: Map<string, string> = new Map(),
+  budget: FormulaEvalBudget = { steps: 0, maxSteps: DEFAULT_MAX_EVAL_STEPS }
 ): string {
   if (!cellValue || !cellValue.startsWith('=')) {
     return cellValue ?? '';
+  }
+
+  if (!consumeEvalStep(budget)) {
+    return '#ERR!';
   }
 
   let expr = cellValue.slice(1).trim();
@@ -275,12 +378,20 @@ export function evaluateCell(
   let fnError: string | null = null;
 
   while (maxDepth-- > 0 && fnCallRegex.test(expr)) {
+    if (!consumeEvalStep(budget)) return '#ERR!';
     fnCallRegex.lastIndex = 0;
     let replacedAny = false;
     const nextExpr = expr.replace(fnCallRegex, (_, rawFnName: string, rawArgs: string) => {
       if (fnError) return '0';
       replacedAny = true;
-      const res = evaluateAggregateFunction(rawFnName.toUpperCase(), rawArgs.trim(), grid, visitedSet);
+      const res = evaluateAggregateFunction(
+        rawFnName.toUpperCase(),
+        rawArgs.trim(),
+        grid,
+        visitedSet,
+        memo,
+        budget
+      );
       if (isFormulaError(res)) {
         fnError = res;
         return '0';
@@ -301,24 +412,14 @@ export function evaluateCell(
     return expr.trim();
   }
 
-  // 2. 算術運算式：解析單元格引用並進行安全計算（遇 #CYCLE! / #ERR / #REF! 立即向上傳遞）
+  // 2. 算術運算式：解析單元格引用並進行安全計算（遇 #CYCLE! / #ERR / #ERR! / #REF! 立即向上傳遞）
   try {
     let refError: string | null = null;
     const resolvedExpr = expr.replace(/([A-Za-z]+\d+)/g, (_, ref) => {
       if (refError) return '0';
       const coord = parseCellRef(ref);
       if (!coord) return ref;
-      const key = `${coord.row},${coord.col}`;
-      if (visitedSet.has(key)) {
-        refError = '#CYCLE!';
-        return '0';
-      }
-      const raw = grid[coord.row]?.[coord.col] ?? '';
-      const nextVisited = new Set(visitedSet);
-      nextVisited.add(key);
-      const cellResult = raw.startsWith('=')
-        ? evaluateCell(raw, grid, nextVisited)
-        : raw;
+      const cellResult = resolveGridCellValue(coord, grid, visitedSet, memo, budget);
       if (isFormulaError(cellResult)) {
         refError = cellResult;
         return '0';
@@ -344,10 +445,16 @@ export function evaluateCell(
   }
 }
 
-/** 將二維陣列匯出為標準 CSV 格式（支援 UTF-8 BOM 與字串轉義） */
+const CSV_FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
+const CSV_PURE_NUMBER_RE = /^-?\d+(?:\.\d+)?$/;
+
+/** 將二維陣列匯出為標準 CSV 格式（支援 UTF-8 BOM、字串轉義與 Excel/CSV 公式注入中和） */
 export function exportToCSV(headers: string[], rows: string[][]): string {
   const escapeField = (val: string): string => {
     const str = val == null ? '' : String(val);
+    if (CSV_FORMULA_TRIGGER_RE.test(str) && !CSV_PURE_NUMBER_RE.test(str)) {
+      return `"'${str.replace(/"/g, '""')}"`;
+    }
     if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
       return `"${str.replace(/"/g, '""')}"`;
     }
@@ -357,11 +464,18 @@ export function exportToCSV(headers: string[], rows: string[][]): string {
   const lines: string[] = [];
   lines.push(headers.map(escapeField).join(','));
 
+  const tableMemo = new Map<string, string>();
   for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
     const row = rows[rowIdx];
     const evaluatedRow = headers.map((_, colIdx) => {
       const raw = row[colIdx] ?? '';
-      return evaluateCell(raw, rows, new Set([`${rowIdx},${colIdx}`]));
+      return evaluateCell(
+        raw,
+        rows,
+        new Set([`${rowIdx},${colIdx}`]),
+        tableMemo,
+        { steps: 0, maxSteps: DEFAULT_MAX_EVAL_STEPS }
+      );
     });
     lines.push(evaluatedRow.map(escapeField).join(','));
   }

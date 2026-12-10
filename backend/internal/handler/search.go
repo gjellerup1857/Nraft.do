@@ -172,20 +172,30 @@ func (h *DocHandler) SearchDocs(w http.ResponseWriter, r *http.Request) {
 			if matchPos != -1 {
 				matchedDocIDs[docID] = true
 
-				// 擷取關鍵字前後上下文片段 (以 rune 為單位截取，避免切斷 CJK 多位元組字元)
+				// 擷取關鍵字前後上下文片段 (若大小寫轉換改變 rune 長度如土耳其文 İ，改以 lowerRunes 截取並嚴格夾制邊界防 Panic)
+				snippetRunes := runes
+				if len(lowerRunes) != len(runes) {
+					snippetRunes = lowerRunes
+				}
 				start := matchPos - 30
 				if start < 0 {
 					start = 0
 				}
-				end := matchPos + len(queryRunes) + 50
-				if end > len(runes) {
-					end = len(runes)
+				if start > len(snippetRunes) {
+					start = len(snippetRunes)
 				}
-				snippet := string(runes[start:end])
+				end := matchPos + len(queryRunes) + 50
+				if end > len(snippetRunes) {
+					end = len(snippetRunes)
+				}
+				if end < start {
+					end = start
+				}
+				snippet := string(snippetRunes[start:end])
 				if start > 0 {
 					snippet = "..." + snippet
 				}
-				if end < len(runes) {
+				if end < len(snippetRunes) {
 					snippet = snippet + "..."
 				}
 

@@ -10,6 +10,7 @@ import { detectDocumentSecrets } from '../../utils/secretDetector';
 import {
   formatDocumentAsMarkdown,
   copyTextWithFallback,
+  isSafeInlineUrl,
 } from '../../utils/inlineMarkdown';
 import {
   exportDocumentAsImage,
@@ -515,14 +516,18 @@ export function ShareExportModal({
 
             {isPubliclyPublished && publicUrlState && (
               <div class="nui-share-public-url-box" data-testid="share-public-url-box">
-                <a
-                  href={publicUrlState}
-                  target="_blank"
-                  rel="noreferrer"
-                  class="public-url-link"
-                >
-                  {publicUrlState}
-                </a>
+                {isSafeInlineUrl(publicUrlState) ? (
+                  <a
+                    href={publicUrlState}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="public-url-link"
+                  >
+                    {publicUrlState}
+                  </a>
+                ) : (
+                  <span class="public-url-link">{publicUrlState}</span>
+                )}
                 <div class="public-url-actions">
                   <button
                     type="button"

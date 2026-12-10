@@ -301,7 +301,7 @@ describe('Folder Persistence & Multi-Tab Cache Sync Regression Suite', () => {
         titleInput.dispatchEvent(new Event('input', { bubbles: true }));
       });
 
-      // 200ms 後切換文件至 docB
+      // 200ms 後切換文件至 docB：[H-B04] 換頁瞬間會同步 flush docA 未存檔變更並立即取消原防抖計時器
       vi.advanceTimersByTime(200);
       await act(async () => {
         render(
@@ -317,7 +317,12 @@ describe('Folder Persistence & Multi-Tab Cache Sync Regression Suite', () => {
         );
       });
 
-      // 再經過 600ms -> 舊 docA 的計時器絕不可觸發 onSave
+      // 驗證換頁當下僅針對 docA 執行一次安全 flush，絕不覆寫 docB
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave.mock.calls[0][0].id).toBe('doc-da30639b');
+      onSave.mockClear();
+
+      // 再經過 600ms -> 舊 docA 的計時器已被徹底取消，絕不再觸發延遲 onSave
       vi.advanceTimersByTime(600);
       expect(onSave).not.toHaveBeenCalled();
 
@@ -359,7 +364,7 @@ describe('Folder Persistence & Multi-Tab Cache Sync Regression Suite', () => {
       expect(onSave.mock.calls[0][0].id).toBe('doc-da30639b');
       expect(onSave.mock.calls[0][0].folderId).toBe('folder-e0f7aa3f');
 
-      // 場景 C：編輯觸發防抖後立刻 unmount -> 不得觸發殘留計時器
+      // 場景 C：編輯觸發防抖後立刻 unmount -> [H-B04] 卸載當下同步 flush 並清除計時器，後續不得觸發殘留計時器
       onSave.mockClear();
       await act(async () => {
         titleInput2.value = '卸載前未完成存檔';
@@ -368,6 +373,9 @@ describe('Folder Persistence & Multi-Tab Cache Sync Regression Suite', () => {
       await act(async () => {
         render(null, container);
       });
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave.mock.calls[0][0].id).toBe('doc-da30639b');
+      onSave.mockClear();
       vi.advanceTimersByTime(600);
       expect(onSave).not.toHaveBeenCalled();
     } finally {

@@ -16,6 +16,9 @@ export function normalizeFolderId(folderId?: string | null): string {
   return trimmed;
 }
 
+// 單調遞增的工作區快取世代計數器，用於防止切換工作區／登出後飛行中請求回寫污染新工作區快取
+let workspaceCacheEpoch = 0;
+
 // 單調遞增的資料夾異動序號，用於防止 in-flight 的 saveDoc / getMeta 舊回應倒蓋剛剛完成的本地移動或刪除資料夾
 let workspaceFolderMutationSeq = 0;
 const docFolderMutationSeqMap = new Map<string, number>();
@@ -193,6 +196,9 @@ export async function syncSubDocTitle(subDocId: string, newTitle: string): Promi
   if (!subDocId) return;
   const cleaned = cleanCardTitle(newTitle);
   const targetTitle = cleaned === '無標題' ? '' : cleaned;
+  const epoch = workspaceCacheEpoch;
+  const capturedWsId = currentWorkspaceId.value;
+  const wsId = capturedWsId || 'ws-default';
 
   // 1. 同步更新 workspaceMeta 中的文檔摘要
   if (workspaceMeta.value?.docMeta?.[subDocId]) {
@@ -211,24 +217,51 @@ export async function syncSubDocTitle(subDocId: string, newTitle: string): Promi
     }
   }
 
-  // 2. 同步更新本地 IndexedDB 快取 LocalDocStore
+  // 2. 比對記憶體快取 sharedDocsCache 與本地 IndexedDB，擇 updatedAt 較新者為基底避免舊快取覆蓋新內容
   try {
-    const wsId = currentWorkspaceId.value || 'ws-default';
-    const cached = await LocalDocStore.getDoc(subDocId);
-    if (cached) {
-      if (cached.title !== targetTitle) {
-        cached.title = targetTitle;
-        await LocalDocStore.putDoc(cached);
-        await ApiService.saveDoc(wsId, cached).catch(() => {});
-      }
+    const initialMemDoc = sharedDocsCache.value[subDocId];
+    const idbDoc = await LocalDocStore.getDoc(subDocId).catch(() => undefined);
+    if (epoch !== workspaceCacheEpoch || currentWorkspaceId.value !== capturedWsId) {
+      return;
+    }
+
+    const latestMemDoc = sharedDocsCache.value[subDocId] || initialMemDoc;
+    let baseDoc: Document | undefined;
+    if (latestMemDoc && idbDoc) {
+      const memTs = typeof latestMemDoc.updatedAt === 'number' ? latestMemDoc.updatedAt : 0;
+      const idbTs = typeof idbDoc.updatedAt === 'number' ? idbDoc.updatedAt : 0;
+      baseDoc = memTs >= idbTs ? latestMemDoc : idbDoc;
     } else {
-      // 本地無快取，從後端取得後更新
+      baseDoc = latestMemDoc || idbDoc;
+    }
+
+    if (!baseDoc) {
+      // 兩者皆無快取時，僅在有工作區 ID 下先從後端拉取完整文檔再更新，絕不以空白內容覆蓋後端
+      if (!wsId) return;
       const res = await ApiService.getDoc(wsId, subDocId).catch(() => null);
-      if (res?.document && res.document.title !== targetTitle) {
-        res.document.title = targetTitle;
-        await LocalDocStore.putDoc(res.document);
-        await ApiService.saveDoc(wsId, res.document).catch(() => {});
+      if (epoch !== workspaceCacheEpoch || currentWorkspaceId.value !== capturedWsId) {
+        return;
       }
+      if (!res?.document || !res.document.id) {
+        return;
+      }
+      baseDoc = res.document;
+    }
+
+    if (baseDoc.title !== targetTitle) {
+      const updatedDoc: Document = {
+        ...baseDoc,
+        title: targetTitle,
+        updatedAt: Math.max(Date.now(), (baseDoc.updatedAt || 0) + 1),
+      };
+      await LocalDocStore.putDoc(updatedDoc);
+      if (epoch !== workspaceCacheEpoch || currentWorkspaceId.value !== capturedWsId) {
+        return;
+      }
+      upsertSharedDoc(updatedDoc);
+      await ApiService.saveDoc(updatedDoc.workspaceId || wsId, updatedDoc).catch(() => {});
+    } else if (!latestMemDoc || latestMemDoc.title !== targetTitle) {
+      upsertSharedDoc(baseDoc);
     }
   } catch (err) {
     console.warn('[syncSubDocTitle] 同步子文檔標題失敗:', err);
@@ -236,6 +269,7 @@ export async function syncSubDocTitle(subDocId: string, newTitle: string): Promi
 }
 
 export function resetWorkspaceDocCaches(): void {
+  workspaceCacheEpoch += 1;
   sharedDocsCache.value = {};
   knownSubDocIds.value = new Set();
   inFlightSubDocLoads.clear();
@@ -322,18 +356,30 @@ export function ensureSubDocLoaded(subDocId: string, wsIdHint?: string): Promise
   const inflight = inFlightSubDocLoads.get(subDocId);
   if (inflight) return inflight;
 
-  const task = (async (): Promise<Document | null> => {
+  const epoch = workspaceCacheEpoch;
+  const capturedWsId = currentWorkspaceId.value;
+  const isCacheSessionValid = () =>
+    epoch === workspaceCacheEpoch && currentWorkspaceId.value === capturedWsId;
+
+  let task: Promise<Document | null> | null = null;
+  task = (async (): Promise<Document | null> => {
     try {
       const cached = await LocalDocStore.getDoc(subDocId).catch(() => undefined);
+      if (!isCacheSessionValid()) {
+        return null;
+      }
       if (cached && Array.isArray(cached.blocks)) {
         upsertSharedDoc(cached);
         return cached;
       }
 
-      const wsId = wsIdHint || currentWorkspaceId.value || localStorage.getItem('nraft_ws') || 'default';
+      const wsId = wsIdHint || capturedWsId || localStorage.getItem('nraft_ws') || 'default';
       if (token.value) {
         try {
           const res = await ApiService.getDoc(wsId, subDocId);
+          if (!isCacheSessionValid()) {
+            return null;
+          }
           if (res?.document) {
             upsertSharedDoc(res.document);
             LocalDocStore.putDoc(res.document).catch(() => {});
@@ -344,7 +390,13 @@ export function ensureSubDocLoaded(subDocId: string, wsIdHint?: string): Promise
         }
       }
 
+      if (!isCacheSessionValid()) {
+        return null;
+      }
       const pub = await ApiService.getPublicDoc(subDocId);
+      if (!isCacheSessionValid()) {
+        return null;
+      }
       if (pub?.subDocs) {
         mergeSharedDocs(pub.subDocs);
       }
@@ -356,7 +408,9 @@ export function ensureSubDocLoaded(subDocId: string, wsIdHint?: string): Promise
     } catch {
       // 忽略無權限或尚未建立的子文檔錯誤
     } finally {
-      inFlightSubDocLoads.delete(subDocId);
+      if (inFlightSubDocLoads.get(subDocId) === task) {
+        inFlightSubDocLoads.delete(subDocId);
+      }
     }
     return null;
   })();

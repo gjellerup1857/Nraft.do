@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"hash/fnv"
 	"log"
 	"os"
 	"path/filepath"
@@ -20,8 +21,10 @@ const defaultR2SyncTimeout = 20 * time.Second
 // errPublicSlugConflict 表示目標公開 Slug 已被其他工作區或同工作區其他文件佔用
 var errPublicSlugConflict = errors.New("public slug is already owned by another workspace or document")
 
+const workspaceLockShardCount = 256
+
 var (
-	globalWorkspaceLocks sync.Map // "<cleanDataDir>::<wsID>" -> *sync.RWMutex
+	globalWorkspaceLocks [workspaceLockShardCount]sync.RWMutex
 	globalUsersFileLocks sync.Map // "<cleanDataDir>" -> *sync.Mutex
 	globalUsersR2Syncers sync.Map // "<cleanDataDir>" -> *usersR2Syncer
 	globalSlugLocks      sync.Map // "<cleanDataDir>" -> *sync.Mutex
@@ -147,13 +150,15 @@ func workspaceLockKey(dataDir, wsID string) string {
 	return filepath.Clean(dataDir) + "::" + wsID
 }
 
-func getGlobalWorkspaceMutex(dataDir, wsID string) *sync.RWMutex {
+func workspaceLockShardIndex(dataDir, wsID string) uint32 {
 	key := workspaceLockKey(dataDir, wsID)
-	if val, ok := globalWorkspaceLocks.Load(key); ok {
-		return val.(*sync.RWMutex)
-	}
-	actual, _ := globalWorkspaceLocks.LoadOrStore(key, &sync.RWMutex{})
-	return actual.(*sync.RWMutex)
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return h.Sum32() % workspaceLockShardCount
+}
+
+func getGlobalWorkspaceMutex(dataDir, wsID string) *sync.RWMutex {
+	return &globalWorkspaceLocks[workspaceLockShardIndex(dataDir, wsID)]
 }
 
 // lockWorkspace 取得指定工作區的全域寫鎖（所有 Handler、中介層與背景同步共用，防 meta.json 併發覆寫）
@@ -170,24 +175,25 @@ func rLockWorkspace(dataDir, wsID string) func() {
 	return mu.RUnlock
 }
 
-// lockWorkspacesOrdered 依字典序鎖定兩個工作區，避免跨工作區並發移動產生死鎖
+// lockWorkspacesOrdered 依分片索引升序鎖定兩個工作區，同分片僅鎖一次，徹底避免跨工作區並發移動產生自鎖或死鎖
 func lockWorkspacesOrdered(dataDir, ws1, ws2 string) func() {
-	if ws1 == ws2 {
-		return lockWorkspace(dataDir, ws1)
+	idx1 := workspaceLockShardIndex(dataDir, ws1)
+	idx2 := workspaceLockShardIndex(dataDir, ws2)
+	if idx1 == idx2 {
+		mu := &globalWorkspaceLocks[idx1]
+		mu.Lock()
+		return mu.Unlock
 	}
-	if ws1 < ws2 {
-		u1 := lockWorkspace(dataDir, ws1)
-		u2 := lockWorkspace(dataDir, ws2)
-		return func() {
-			u2()
-			u1()
-		}
+	if idx1 > idx2 {
+		idx1, idx2 = idx2, idx1
 	}
-	u1 := lockWorkspace(dataDir, ws2)
-	u2 := lockWorkspace(dataDir, ws1)
+	mu1 := &globalWorkspaceLocks[idx1]
+	mu2 := &globalWorkspaceLocks[idx2]
+	mu1.Lock()
+	mu2.Lock()
 	return func() {
-		u2()
-		u1()
+		mu2.Unlock()
+		mu1.Unlock()
 	}
 }
 

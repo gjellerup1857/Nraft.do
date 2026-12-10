@@ -28,7 +28,23 @@ function lookupCachedDoc(
 }
 
 /**
- * 提取單一文件區塊陣列中所有卡片 / 子頁面引用的有效 subDocId（去重並排除自身）
+ * 判斷單一區塊是否可攜帶子文檔（卡片、子頁面，或已轉換為具詳情頁的待辦任務）
+ */
+export function isSubDocCarrierBlock(blk?: Block | null): boolean {
+  if (!blk) return false;
+  const grp = blk.meta?.group;
+  if (blk.type === 'card' || blk.type === 'page' || grp === 'card' || grp === 'page') {
+    return true;
+  }
+  if (blk.type === 'todo') {
+    const subId = typeof blk.meta?.subDocId === 'string' ? blk.meta.subDocId.trim() : '';
+    return subId.length > 0;
+  }
+  return false;
+}
+
+/**
+ * 提取單一文件區塊陣列中所有卡片 / 子頁面 / 任務詳情頁引用的有效 subDocId（去重並排除自身）
  */
 export function extractSubDocIdsFromBlocks(
   blocks?: readonly Block[] | null,
@@ -38,9 +54,7 @@ export function extractSubDocIdsFromBlocks(
   const seen = new Set<string>();
   const result: string[] = [];
   for (const blk of blocks) {
-    if (!blk) continue;
-    const grp = blk.meta?.group;
-    if (blk.type !== 'card' && blk.type !== 'page' && grp !== 'card' && grp !== 'page') {
+    if (!isSubDocCarrierBlock(blk)) {
       continue;
     }
     const subId = typeof blk.meta?.subDocId === 'string' ? blk.meta.subDocId.trim() : '';
@@ -210,7 +224,7 @@ function extractBlocksRecursiveForAI(
     }
 
     const grp = b.meta?.group;
-    const isCardOrPage = b.type === 'card' || b.type === 'page' || grp === 'card' || grp === 'page';
+    const isCardOrPage = isSubDocCarrierBlock(b);
     if (isCardOrPage) {
       const subId = typeof b.meta?.subDocId === 'string' ? b.meta.subDocId.trim() : '';
       const subMeta = subId && options.docMeta ? options.docMeta[subId] : undefined;
@@ -227,7 +241,12 @@ function extractBlocksRecursiveForAI(
         b.meta?.cardTitle ||
         b.content;
       const cardTitle = cleanCardTitle(rawTitle);
-      const label = b.type === 'page' || grp === 'page' ? '子頁面' : '卡片';
+      const label =
+        b.type === 'todo'
+          ? `任務詳情(${b.meta?.checked ? '已完成' : '待辦'})`
+          : b.type === 'page' || grp === 'page'
+          ? '子頁面'
+          : '卡片';
 
       let subBody = '';
       if (activeSubDoc) {

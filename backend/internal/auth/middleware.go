@@ -29,13 +29,13 @@ func AuthMiddlewareWithRevocation(checker TokenVersionChecker) func(http.Handler
 				return
 			}
 
-			parts := strings.SplitN(authHeader, " ", 2)
-			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			parts := strings.SplitN(strings.TrimSpace(authHeader), " ", 2)
+			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
 				http.Error(w, `{"error":"Invalid authorization header format"}`, http.StatusUnauthorized)
 				return
 			}
 
-			claims, err := ValidateTokenWithVersion(parts[1], checker)
+			claims, err := ValidateTokenWithVersion(strings.TrimSpace(parts[1]), checker)
 			if err != nil {
 				if errors.Is(err, ErrTokenRevoked) {
 					http.Error(w, `{"error":"Token has been revoked"}`, http.StatusUnauthorized)

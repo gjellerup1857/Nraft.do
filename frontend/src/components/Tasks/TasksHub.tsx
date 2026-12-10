@@ -97,7 +97,7 @@ export interface ExtractedTask {
 interface TasksHubProps {
   docMeta: Record<string, DocSummary>;
   onSelectDoc: (docId: string) => void;
-  onSaveDoc: (doc: Document) => void;
+  onSaveDoc: (doc: Document) => void | Promise<void>;
   onNewDoc: (folderId?: string) => void;
   onQuickCreateDoc?: (
     title: string,
@@ -505,6 +505,10 @@ export function TasksHub({
   // 任務收件匣詳細編輯器狀態（行動端預設收合右側檢查器，避免滿版抽屜覆蓋任務畫面）
   const [activeDetailTask, setActiveDetailTask] = useState<ExtractedTask | null>(null);
   const [taskBlocks, setTaskBlocks] = useState<Block[]>([]);
+  const activeDetailTaskRef = useRef<ExtractedTask | null>(null);
+  activeDetailTaskRef.current = activeDetailTask;
+  const taskBlocksRef = useRef<Block[]>([]);
+  taskBlocksRef.current = taskBlocks;
   const [activeInsertTab, setActiveInsertTab] = useState<InspectorTab>('insert');
   const [showFormatPanel, setShowFormatPanel] = useState(() => !isMobile.value);
   const [showMobileInboxList, setShowMobileInboxList] = useState(false);
@@ -1362,19 +1366,33 @@ export function TasksHub({
   // 6. 刪除任務
   const handleDeleteTask = async (task: ExtractedTask) => {
     try {
-      const doc = await LocalDocStore.getDoc(task.docId);
-      const wsId = currentWorkspaceId.value || 'ws-default';
-      const isStandaloneTask =
+      let doc = await LocalDocStore.getDoc(task.docId).catch(() => undefined);
+      const wsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
+      let isStandaloneTask =
         !!doc?.isTask ||
+        task.isStandaloneTask === true ||
+        task.blockId === '__doc__' ||
         task.blockId.startsWith('task-doc-') ||
         !!workspaceMeta.value?.docMeta?.[task.docId]?.isTask;
+
+      // 刪除一般筆記內嵌待辦時，若本地無快取則強制從後端拉取完整文檔，絕不靜默跳過卻誤報成功
+      if (!isStandaloneTask && (!doc || !Array.isArray(doc.blocks))) {
+        const res = await ApiService.getDoc(wsId, task.docId);
+        if (!res?.document || !Array.isArray(res.document.blocks)) {
+          throw new Error('無法取得原始筆記內容，刪除任務已中止');
+        }
+        doc = res.document;
+        if (doc.isTask) {
+          isStandaloneTask = true;
+        }
+      }
 
       if (isStandaloneTask) {
         // 獨立任務文件：全域軟刪除並同步垃圾桶計數、清理快取與已開啟分頁
         const subIdsToClean = new Set<string>();
         if (doc?.blocks) {
           for (const b of doc.blocks) {
-            if ((b.type === 'card' || b.type === 'page') && b.meta?.subDocId) {
+            if ((b.type === 'card' || b.type === 'page' || b.type === 'todo') && b.meta?.subDocId) {
               subIdsToClean.add(b.meta.subDocId);
             }
           }
@@ -1424,17 +1442,20 @@ export function TasksHub({
             docMeta: nextMeta,
           };
         }
-      } else if (doc) {
-        // 一般筆記內的 todo 區塊：移除該 block
+      } else {
+        if (!doc || !Array.isArray(doc.blocks)) {
+          throw new Error('無法取得原始筆記內容，刪除任務已中止');
+        }
+        // 一般筆記內的 todo 區塊：移除該 block，必須完成持久化後才更新 UI
         const remainingBlocks = doc.blocks.filter((b) => b.id !== task.blockId);
         const updatedDoc: Document = {
           ...doc,
           blocks: remainingBlocks,
           updatedAt: Date.now(),
         };
+        await Promise.resolve(onSaveDoc(updatedDoc));
         await LocalDocStore.putDoc(updatedDoc);
         syncTaskDocMetadata(updatedDoc);
-        onSaveDoc(updatedDoc);
       }
 
       // 若刪除命中正在檢視的詳細畫布任務，立即關閉避免輸入導致已刪任務復活
@@ -1528,71 +1549,109 @@ export function TasksHub({
   const handleBatchDeleteTasks = async (targetTasks: ExtractedTask[]) => {
     if (targetTasks.length === 0 || isBatchDeleting) return;
     setIsBatchDeleting(true);
-    const wsId = currentWorkspaceId.value || 'ws-default';
+    const wsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
     const currentMetaSnapshot = workspaceMeta.value;
     const docMetaMap = currentMetaSnapshot?.docMeta || {};
 
-    // 1. 依唯一 docId 去重與預判獨立任務，僅一次並行查詢必要的 LocalDocStore
-    const candidateStandaloneDocIds = new Set<string>();
-    const unknownDocIds = new Set<string>();
-    const inlineTodoBlocksByDoc = new Map<string, Set<string>>();
+    let optimisticApplied = false;
+    const prevTasks = tasks;
+    const prevSelectedKeys = selectedTaskKeys;
+    const prevBatchMode = isBatchSelectMode;
+    const prevOpenTabs = openTabs.value;
+    const prevCurrentDoc = currentDoc.value;
+    const prevDocsToRestore: Document[] = [];
 
-    for (const task of targetTasks) {
-      const metaSummary = docMetaMap[task.docId];
-      if (metaSummary?.isTask || task.blockId.startsWith('task-doc-')) {
-        candidateStandaloneDocIds.add(task.docId);
-      } else {
-        unknownDocIds.add(task.docId);
-      }
-    }
+    try {
+      // 1. 依唯一 docId 去重與預判獨立任務，僅一次並行查詢必要的 LocalDocStore
+      const candidateStandaloneDocIds = new Set<string>();
+      const unknownDocIds = new Set<string>();
+      const inlineTodoBlocksByDoc = new Map<string, Set<string>>();
 
-    const uniqueDocIdsToLoad = Array.from(new Set([...candidateStandaloneDocIds, ...unknownDocIds]));
-    const loadedEntries = await Promise.all(
-      uniqueDocIdsToLoad.map(
-        async (docId) => [docId, (await LocalDocStore.getDoc(docId).catch(() => undefined)) ?? undefined] as const
-      )
-    );
-    const loadedDocsById = new Map<string, Document | undefined>(loadedEntries);
-
-    const standaloneDocIds = new Set<string>(candidateStandaloneDocIds);
-    for (const task of targetTasks) {
-      if (standaloneDocIds.has(task.docId)) continue;
-      const doc = loadedDocsById.get(task.docId);
-      if (doc?.isTask) {
-        standaloneDocIds.add(task.docId);
-      } else {
-        if (!inlineTodoBlocksByDoc.has(task.docId)) {
-          inlineTodoBlocksByDoc.set(task.docId, new Set());
+      for (const task of targetTasks) {
+        const metaSummary = docMetaMap[task.docId];
+        if (
+          task.isStandaloneTask === true ||
+          metaSummary?.isTask ||
+          task.blockId === '__doc__' ||
+          task.blockId.startsWith('task-doc-')
+        ) {
+          candidateStandaloneDocIds.add(task.docId);
+        } else {
+          unknownDocIds.add(task.docId);
         }
-        inlineTodoBlocksByDoc.get(task.docId)!.add(task.blockId);
       }
-    }
 
-    // 蒐集所有獨立任務關聯之子孫 SubDoc（純記憶體掃描，免額外 I/O 等待）
-    const subIdsToClean = new Set<string>();
-    if (standaloneDocIds.size > 0) {
-      const mergedDocsForTraverse: Record<string, Document> = { ...sharedDocsCache.value };
-      for (const [id, d] of loadedDocsById.entries()) {
-        if (d) mergedDocsForTraverse[id] = d;
+      const uniqueDocIdsToLoad = Array.from(new Set([...candidateStandaloneDocIds, ...unknownDocIds]));
+      const loadedEntries = await Promise.all(
+        uniqueDocIdsToLoad.map(
+          async (docId) => [docId, (await LocalDocStore.getDoc(docId).catch(() => undefined)) ?? undefined] as const
+        )
+      );
+      const loadedDocsById = new Map<string, Document | undefined>(loadedEntries);
+
+      // 針對本地缺少快取的非獨立筆記文檔，強制 fallback 向後端拉取完整文檔，禁止靜默跳過卻移除 UI
+      const missingUnknownDocIds = Array.from(unknownDocIds).filter((docId) => {
+        const cached = loadedDocsById.get(docId);
+        return !cached || (!cached.isTask && !Array.isArray(cached.blocks));
+      });
+      if (missingUnknownDocIds.length > 0) {
+        const fetchedEntries = await Promise.all(
+          missingUnknownDocIds.map(async (docId) => {
+            const res = await ApiService.getDoc(wsId, docId);
+            if (!res?.document || !Array.isArray(res.document.blocks)) {
+              throw new Error(`無法載入筆記文檔（${docId}），已中止批量刪除`);
+            }
+            return [docId, res.document] as const;
+          })
+        );
+        for (const [docId, fetchedDoc] of fetchedEntries) {
+          loadedDocsById.set(docId, fetchedDoc);
+        }
       }
-      for (const docId of standaloneDocIds) {
-        for (const subId of collectDescendantIdsInMeta(docId, docMetaMap, mergedDocsForTraverse)) {
-          if (!standaloneDocIds.has(subId)) {
-            subIdsToClean.add(subId);
+
+      const standaloneDocIds = new Set<string>(candidateStandaloneDocIds);
+      for (const task of targetTasks) {
+        if (standaloneDocIds.has(task.docId)) continue;
+        const doc = loadedDocsById.get(task.docId);
+        if (doc?.isTask) {
+          standaloneDocIds.add(task.docId);
+        } else {
+          if (!doc || !Array.isArray(doc.blocks)) {
+            throw new Error(`無法載入筆記「${task.docTitle || task.docId}」內容，已中止批量刪除`);
+          }
+          if (!inlineTodoBlocksByDoc.has(task.docId)) {
+            inlineTodoBlocksByDoc.set(task.docId, new Set());
+          }
+          inlineTodoBlocksByDoc.get(task.docId)!.add(task.blockId);
+        }
+      }
+
+      // 蒐集所有獨立任務關聯之子孫 SubDoc（純記憶體掃描，免額外 I/O 等待）
+      const subIdsToClean = new Set<string>();
+      if (standaloneDocIds.size > 0) {
+        const mergedDocsForTraverse: Record<string, Document> = { ...sharedDocsCache.value };
+        for (const [id, d] of loadedDocsById.entries()) {
+          if (d) mergedDocsForTraverse[id] = d;
+        }
+        for (const docId of standaloneDocIds) {
+          for (const subId of collectDescendantIdsInMeta(docId, docMetaMap, mergedDocsForTraverse)) {
+            if (!standaloneDocIds.has(subId)) {
+              subIdsToClean.add(subId);
+            }
           }
         }
       }
-    }
 
-    const updatedInlineDocs: Document[] = [];
-    const prevDocsToRestore: Document[] = [];
-    for (const docId of standaloneDocIds) {
-      const cached = loadedDocsById.get(docId);
-      if (cached) prevDocsToRestore.push(cached);
-    }
-    for (const [docId, blockIdsToRemove] of inlineTodoBlocksByDoc.entries()) {
-      const doc = loadedDocsById.get(docId);
-      if (doc && Array.isArray(doc.blocks)) {
+      const updatedInlineDocs: Document[] = [];
+      for (const docId of standaloneDocIds) {
+        const cached = loadedDocsById.get(docId);
+        if (cached) prevDocsToRestore.push(cached);
+      }
+      for (const [docId, blockIdsToRemove] of inlineTodoBlocksByDoc.entries()) {
+        const doc = loadedDocsById.get(docId);
+        if (!doc || !Array.isArray(doc.blocks)) {
+          throw new Error(`無法載入筆記文檔（${docId}），已中止批量刪除`);
+        }
         prevDocsToRestore.push(doc);
         updatedInlineDocs.push({
           ...doc,
@@ -1600,56 +1659,50 @@ export function TasksHub({
           updatedAt: Date.now(),
         });
       }
-    }
 
-    // 2. Optimistic UI 立即清理列表與選取狀態，點擊刪除即刻反應
-    const removedKeySet = new Set(targetTasks.map((t) => getTaskUniqueKey(t)));
-    const prevTasks = tasks;
-    const prevSelectedKeys = selectedTaskKeys;
-    const prevBatchMode = isBatchSelectMode;
-    const prevOpenTabs = openTabs.value;
-    const prevCurrentDoc = currentDoc.value;
-    const allRemovedStandaloneAndSubIds = new Set<string>([...standaloneDocIds, ...subIdsToClean]);
+      // 2. Optimistic UI 立即清理列表與選取狀態，點擊刪除即刻反應
+      const removedKeySet = new Set(targetTasks.map((t) => getTaskUniqueKey(t)));
+      const allRemovedStandaloneAndSubIds = new Set<string>([...standaloneDocIds, ...subIdsToClean]);
 
-    setTasks((prev) => prev.filter((t) => !removedKeySet.has(getTaskUniqueKey(t))));
-    setSelectedTaskKeys((prev) => {
-      const next = new Set(prev);
-      for (const k of removedKeySet) next.delete(k);
-      if (next.size === 0) setIsBatchSelectMode(false);
-      return next;
-    });
-    setShowInboxSectionMenu(false);
-    setShowMoreMenu(false);
+      optimisticApplied = true;
+      setTasks((prev) => prev.filter((t) => !removedKeySet.has(getTaskUniqueKey(t))));
+      setSelectedTaskKeys((prev) => {
+        const next = new Set(prev);
+        for (const k of removedKeySet) next.delete(k);
+        if (next.size === 0) setIsBatchSelectMode(false);
+        return next;
+      });
+      setShowInboxSectionMenu(false);
+      setShowMoreMenu(false);
 
-    if (allRemovedStandaloneAndSubIds.size > 0) {
-      removeSharedDocs(allRemovedStandaloneAndSubIds);
-      if (currentDoc.value && allRemovedStandaloneAndSubIds.has(currentDoc.value.id)) {
-        currentDoc.value = null;
-      }
-      const nextTabs = openTabs.value.filter((tab) => !tab.docId || !allRemovedStandaloneAndSubIds.has(tab.docId));
-      if (nextTabs.length !== openTabs.value.length) {
-        openTabs.value = nextTabs;
-      }
-      if (currentMetaSnapshot) {
-        const nowSec = Math.floor(Date.now() / 1000);
-        const nextDocMeta = { ...(currentMetaSnapshot.docMeta || {}) };
-        for (const id of allRemovedStandaloneAndSubIds) {
-          if (nextDocMeta[id]) {
-            nextDocMeta[id] = {
-              ...nextDocMeta[id],
-              deletedAt: nowSec,
-              isPublic: false,
-            };
-          }
+      if (allRemovedStandaloneAndSubIds.size > 0) {
+        removeSharedDocs(allRemovedStandaloneAndSubIds);
+        if (currentDoc.value && allRemovedStandaloneAndSubIds.has(currentDoc.value.id)) {
+          currentDoc.value = null;
         }
-        workspaceMeta.value = {
-          ...currentMetaSnapshot,
-          docMeta: nextDocMeta,
-        };
+        const nextTabs = openTabs.value.filter((tab) => !tab.docId || !allRemovedStandaloneAndSubIds.has(tab.docId));
+        if (nextTabs.length !== openTabs.value.length) {
+          openTabs.value = nextTabs;
+        }
+        if (currentMetaSnapshot) {
+          const nowSec = Math.floor(Date.now() / 1000);
+          const nextDocMeta = { ...(currentMetaSnapshot.docMeta || {}) };
+          for (const id of allRemovedStandaloneAndSubIds) {
+            if (nextDocMeta[id]) {
+              nextDocMeta[id] = {
+                ...nextDocMeta[id],
+                deletedAt: nowSec,
+                isPublic: false,
+              };
+            }
+          }
+          workspaceMeta.value = {
+            ...currentMetaSnapshot,
+            docMeta: nextDocMeta,
+          };
+        }
       }
-    }
 
-    try {
       // 3. 並行寫入／清理本地 IndexedDB + 後端單一批量請求（單篇維持 deleteDoc 契約相容）
       const idbTasks: Promise<unknown>[] = [];
       for (const id of allRemovedStandaloneAndSubIds) {
@@ -1686,6 +1739,10 @@ export function TasksHub({
 
       await Promise.all([Promise.allSettled(idbTasks), Promise.all(apiTasks)]);
 
+      for (const updatedDoc of updatedInlineDocs) {
+        syncTaskDocMetadata(updatedDoc);
+      }
+
       const extraServerSubs = serverCascadedSubIds.filter((id) => !allRemovedStandaloneAndSubIds.has(id));
       if (extraServerSubs.length > 0) {
         await Promise.allSettled(extraServerSubs.map((id) => LocalDocStore.deleteDoc(id)));
@@ -1705,16 +1762,18 @@ export function TasksHub({
       tasksRefreshTrigger.value++;
       toastMessage.value = { text: `已批量刪除 ${targetTasks.length} 項任務` };
     } catch (err: any) {
-      // 回滾樂觀更新，維持前后端資料一致
-      setTasks(prevTasks);
-      setSelectedTaskKeys(prevSelectedKeys);
-      setIsBatchSelectMode(prevBatchMode);
-      openTabs.value = prevOpenTabs;
-      currentDoc.value = prevCurrentDoc;
-      if (currentMetaSnapshot) {
-        workspaceMeta.value = currentMetaSnapshot;
+      if (optimisticApplied) {
+        // 回滾樂觀更新，維持前後端資料一致
+        setTasks(prevTasks);
+        setSelectedTaskKeys(prevSelectedKeys);
+        setIsBatchSelectMode(prevBatchMode);
+        openTabs.value = prevOpenTabs;
+        currentDoc.value = prevCurrentDoc;
+        if (currentMetaSnapshot) {
+          workspaceMeta.value = currentMetaSnapshot;
+        }
+        await Promise.allSettled(prevDocsToRestore.map((d) => LocalDocStore.putDoc(d)));
       }
-      await Promise.allSettled(prevDocsToRestore.map((d) => LocalDocStore.putDoc(d)));
       console.error('批量刪除任務失敗:', err);
       toastMessage.value = { text: `批量刪除失敗：${err?.message || '請稍後再試'}` };
     } finally {
@@ -1837,11 +1896,14 @@ export function TasksHub({
   ) => {
     try {
       const title = updatedTitle !== undefined ? updatedTitle : task.content;
-      const wsId = currentWorkspaceId.value || 'ws-default';
+      const capturedWsId = currentWorkspaceId.value;
+      const wsId = capturedWsId || 'ws-default';
       let baseDoc = await LocalDocStore.getDoc(task.docId);
+      if (currentWorkspaceId.value !== capturedWsId) return;
       if (!baseDoc && task.docId && task.docId !== 'doc-task-inbox') {
         try {
           const res = await ApiService.getDoc(wsId, task.docId);
+          if (currentWorkspaceId.value !== capturedWsId) return;
           if (res?.document) {
             baseDoc = res.document;
           }
@@ -1849,6 +1911,7 @@ export function TasksHub({
           // fallback below
         }
       }
+      if (currentWorkspaceId.value !== capturedWsId) return;
       const metaSummary = (workspaceMeta.value?.docMeta || docMeta)[task.docId];
       const now = Date.now();
 
@@ -2019,7 +2082,11 @@ export function TasksHub({
 
   // 任務收件匣詳細頁：右側 InspectorPanel「插入」真實 Rich Block
   const handleTaskInsertItem = async (type: BlockType, extra?: any) => {
-    if (!activeDetailTask) return;
+    const targetTask = activeDetailTaskRef.current || activeDetailTask;
+    if (!targetTask) return;
+    const targetTaskDocId = targetTask.docId;
+    const targetTaskBlockId = targetTask.blockId;
+    const targetWsId = currentWorkspaceId.value;
 
     let newBlock: Block;
     let label = '文字段落';
@@ -2038,7 +2105,7 @@ export function TasksHub({
         let subDocId = '';
         if (onQuickCreateDoc) {
           try {
-            const subDoc = await onQuickCreateDoc(title, '', activeDetailTask.docId, true);
+            const subDoc = await onQuickCreateDoc(title, '', targetTaskDocId, true);
             subDocId = subDoc.id;
           } catch {}
         }
@@ -2162,9 +2229,20 @@ export function TasksHub({
         };
     }
 
-    const updated = [...taskBlocks, newBlock];
+    // 防止在 await 建立子文檔期間切換目標任務或工作區，避免跨任務／跨工作區誤寫入
+    const latestDetailTask = activeDetailTaskRef.current;
+    if (
+      !latestDetailTask ||
+      latestDetailTask.docId !== targetTaskDocId ||
+      latestDetailTask.blockId !== targetTaskBlockId ||
+      currentWorkspaceId.value !== targetWsId
+    ) {
+      return;
+    }
+
+    const updated = [...taskBlocksRef.current, newBlock];
     setTaskBlocks(updated);
-    await saveTaskBlocksToDoc(activeDetailTask, updated);
+    await saveTaskBlocksToDoc(latestDetailTask, updated);
     if (isMobile.value) {
       setShowFormatPanel(false);
     }

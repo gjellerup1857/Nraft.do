@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { BlockCommentItem, NotificationItem, ReminderItem, ReminderPreset } from '../types';
 import { ApiService } from '../services/api';
+import { currentWorkspaceId, token } from './auth';
 
 export const notificationsList = signal<NotificationItem[]>([]);
 export const unreadNotificationCount = signal<number>(0);
@@ -33,8 +34,20 @@ export const commentSyncEvent = signal<CommentSyncEvent | null>(null);
 const seenReminderBannerIds = new Set<string>();
 let commandSeq = 0;
 let commentSyncSeq = 0;
+let notificationsEpoch = 0;
+let notificationsResetEpoch = 0;
+let notifFetchSeq = 0;
+let reminderFetchSeq = 0;
+
+function isSameActiveWorkspaceSession(workspaceId: string): boolean {
+  return Boolean(workspaceId) && currentWorkspaceId.value === workspaceId && Boolean(token.value);
+}
 
 export function resetNotificationsState(): void {
+  notificationsEpoch += 1;
+  notificationsResetEpoch += 1;
+  notifFetchSeq += 1;
+  reminderFetchSeq += 1;
   notificationsList.value = [];
   unreadNotificationCount.value = 0;
   activeReminderBanner.value = null;
@@ -111,15 +124,25 @@ export async function fetchWorkspaceNotifications(
   workspaceId: string,
   options?: { limit?: number; unreadOnly?: boolean }
 ): Promise<{ notifications: NotificationItem[]; unreadCount: number } | null> {
-  if (!workspaceId || typeof ApiService.getNotifications !== 'function') {
+  if (!isSameActiveWorkspaceSession(workspaceId) || typeof ApiService.getNotifications !== 'function') {
     return null;
   }
+  const epoch = notificationsEpoch;
+  const seq = ++notifFetchSeq;
   notificationsLoading.value = true;
   try {
     const res = await ApiService.getNotifications(workspaceId, {
       limit: options?.limit ?? 50,
       unreadOnly: options?.unreadOnly ?? false,
     });
+    if (
+      epoch !== notificationsEpoch ||
+      seq !== notifFetchSeq ||
+      currentWorkspaceId.value !== workspaceId ||
+      !token.value
+    ) {
+      return null;
+    }
     const list = Array.isArray(res?.notifications) ? res.notifications : [];
     const unreadCount =
       typeof res?.unreadCount === 'number'
@@ -145,26 +168,40 @@ export async function fetchWorkspaceNotifications(
   } catch {
     return null;
   } finally {
-    notificationsLoading.value = false;
+    if (seq === notifFetchSeq) {
+      notificationsLoading.value = false;
+    }
   }
 }
 
 export async function fetchWorkspaceReminders(
   workspaceId: string
 ): Promise<ReminderItem[] | null> {
-  if (!workspaceId || typeof ApiService.getReminders !== 'function') {
+  if (!isSameActiveWorkspaceSession(workspaceId) || typeof ApiService.getReminders !== 'function') {
     return null;
   }
+  const epoch = notificationsEpoch;
+  const seq = ++reminderFetchSeq;
   remindersLoading.value = true;
   try {
     const res = await ApiService.getReminders(workspaceId, { includeResolved: true });
+    if (
+      epoch !== notificationsEpoch ||
+      seq !== reminderFetchSeq ||
+      currentWorkspaceId.value !== workspaceId ||
+      !token.value
+    ) {
+      return null;
+    }
     const list = Array.isArray(res?.reminders) ? res.reminders : [];
     remindersList.value = list;
     return list;
   } catch {
     return null;
   } finally {
-    remindersLoading.value = false;
+    if (seq === reminderFetchSeq) {
+      remindersLoading.value = false;
+    }
   }
 }
 
@@ -179,9 +216,14 @@ export async function createWorkspaceReminder(
     docTitle?: string;
   }
 ): Promise<ReminderItem> {
+  const startResetEpoch = notificationsResetEpoch;
+  notificationsEpoch += 1;
   const res = await ApiService.createReminder(workspaceId, payload);
   const created = res.reminder;
-  remindersList.value = [created, ...remindersList.value.filter((r) => r.id !== created.id)];
+  if (startResetEpoch === notificationsResetEpoch && isSameActiveWorkspaceSession(workspaceId)) {
+    notificationsEpoch += 1;
+    remindersList.value = [created, ...remindersList.value.filter((r) => r.id !== created.id)];
+  }
   return created;
 }
 
@@ -192,6 +234,8 @@ export async function toggleReminderResolved(
 ): Promise<void> {
   const now = Date.now();
   const prev = remindersList.value;
+  const startResetEpoch = notificationsResetEpoch;
+  notificationsEpoch += 1;
 
   // 樂觀更新清單狀態
   remindersList.value = prev.map((item) =>
@@ -205,6 +249,9 @@ export async function toggleReminderResolved(
       });
     } else {
       const res = await ApiService.patchReminder(workspaceId, reminder.id, { resolved });
+      if (startResetEpoch !== notificationsResetEpoch || !isSameActiveWorkspaceSession(workspaceId)) {
+        return;
+      }
       if (reminder.source === 'block' && resolved) {
         remindersList.value = remindersList.value.filter((item) => item.id !== reminder.id);
       } else if (res?.reminder) {
@@ -214,8 +261,11 @@ export async function toggleReminderResolved(
       }
     }
   } catch (err) {
-    // 失敗回滾
-    remindersList.value = prev;
+    // 失敗回滾（僅限未切換工作區／未重置時回滾）
+    if (startResetEpoch === notificationsResetEpoch && isSameActiveWorkspaceSession(workspaceId)) {
+      notificationsEpoch += 1;
+      remindersList.value = prev;
+    }
     throw err;
   }
 }
@@ -225,6 +275,8 @@ export async function deleteWorkspaceReminder(
   reminder: ReminderItem
 ): Promise<void> {
   const prev = remindersList.value;
+  const startResetEpoch = notificationsResetEpoch;
+  notificationsEpoch += 1;
   remindersList.value = prev.filter((item) => item.id !== reminder.id);
   try {
     if (reminder.source === 'custom') {
@@ -237,7 +289,10 @@ export async function deleteWorkspaceReminder(
       });
     }
   } catch (err) {
-    remindersList.value = prev;
+    if (startResetEpoch === notificationsResetEpoch && isSameActiveWorkspaceSession(workspaceId)) {
+      notificationsEpoch += 1;
+      remindersList.value = prev;
+    }
     throw err;
   }
 }
@@ -273,6 +328,7 @@ export function pushLocalCommentNotification(params: {
     createdAt: params.comment.createdAt || Date.now(),
   };
 
+  notificationsEpoch += 1;
   const exists = notificationsList.value.some((n) => n.id === id);
   notificationsList.value = [item, ...notificationsList.value.filter((n) => n.id !== id)];
   if (!exists) {
@@ -291,6 +347,7 @@ export function syncLocalCommentRemoved(docId: string, blockId: string, commentI
         n.payload?.commentId === commentId)
   );
   if (!target) return;
+  notificationsEpoch += 1;
   const wasUnread = !target.readAt || target.readAt <= 0;
   notificationsList.value = notificationsList.value.filter((n) => n.id !== target.id);
   if (wasUnread) {
@@ -322,6 +379,7 @@ export function syncLocalBlockCommentsRemoved(
     return true;
   });
   if (nextList.length !== notificationsList.value.length) {
+    notificationsEpoch += 1;
     notificationsList.value = nextList;
     if (removedUnread > 0) {
       unreadNotificationCount.value = Math.max(0, unreadNotificationCount.value - removedUnread);
@@ -362,6 +420,7 @@ export function syncLocalBlockCommentsResolved(
     };
   });
   if (changed) {
+    notificationsEpoch += 1;
     notificationsList.value = nextList;
     if (newlyRead > 0) {
       unreadNotificationCount.value = Math.max(0, unreadNotificationCount.value - newlyRead);
@@ -384,6 +443,8 @@ export async function deleteCommentNotification(
   const prevList = notificationsList.value;
   const prevUnread = unreadNotificationCount.value;
   const wasUnread = !item.readAt || item.readAt <= 0;
+  const startResetEpoch = notificationsResetEpoch;
+  const opEpoch = ++notificationsEpoch;
 
   notificationsList.value = prevList.filter((n) => n.id !== item.id);
   if (wasUnread) {
@@ -392,7 +453,10 @@ export async function deleteCommentNotification(
 
   try {
     const res = await ApiService.deleteNotification(workspaceId, item.id);
-    if (typeof res?.unreadCount === 'number') {
+    if (startResetEpoch !== notificationsResetEpoch || !isSameActiveWorkspaceSession(workspaceId)) {
+      return;
+    }
+    if (opEpoch === notificationsEpoch && typeof res?.unreadCount === 'number') {
       unreadNotificationCount.value = res.unreadCount;
     }
     const delInfo = res?.deletedComment || (
@@ -411,8 +475,11 @@ export async function deleteCommentNotification(
       };
     }
   } catch (err) {
-    notificationsList.value = prevList;
-    unreadNotificationCount.value = prevUnread;
+    if (startResetEpoch === notificationsResetEpoch && isSameActiveWorkspaceSession(workspaceId)) {
+      notificationsEpoch += 1;
+      notificationsList.value = prevList;
+      unreadNotificationCount.value = prevUnread;
+    }
     throw err;
   }
 }
@@ -424,13 +491,18 @@ export async function replyCommentNotification(
 ): Promise<void> {
   const cleaned = content.trim();
   if (!cleaned || !item.docId || !item.blockId) return;
+  const startResetEpoch = notificationsResetEpoch;
   const res = await ApiService.createBlockComment(workspaceId, {
     docId: item.docId,
     blockId: item.blockId,
     content: cleaned,
     quote: typeof item.payload?.quote === 'string' ? item.payload.quote : undefined,
   });
+  if (startResetEpoch !== notificationsResetEpoch || !isSameActiveWorkspaceSession(workspaceId)) {
+    return;
+  }
   if (res.notification) {
+    notificationsEpoch += 1;
     const createdNotif = res.notification;
     const exists = notificationsList.value.some((n) => n.id === createdNotif.id);
     notificationsList.value = [
@@ -460,6 +532,7 @@ export async function markNotificationRead(workspaceId: string, notificationId: 
   const prevList = notificationsList.value;
   const target = prevList.find((n) => n.id === notificationId);
   const wasUnread = Boolean(target && (!target.readAt || target.readAt <= 0));
+  const opEpoch = ++notificationsEpoch;
 
   if (wasUnread) {
     notificationsList.value = prevList.map((n) =>
@@ -476,7 +549,11 @@ export async function markNotificationRead(workspaceId: string, notificationId: 
   }
   try {
     const res = await ApiService.markNotificationsRead(workspaceId, { ids: [notificationId] });
-    if (typeof res?.unreadCount === 'number') {
+    if (
+      opEpoch === notificationsEpoch &&
+      isSameActiveWorkspaceSession(workspaceId) &&
+      typeof res?.unreadCount === 'number'
+    ) {
       unreadNotificationCount.value = res.unreadCount;
     }
   } catch {
@@ -486,6 +563,7 @@ export async function markNotificationRead(workspaceId: string, notificationId: 
 
 export async function markAllNotificationsRead(workspaceId: string): Promise<void> {
   const now = Date.now();
+  const opEpoch = ++notificationsEpoch;
   notificationsList.value = notificationsList.value.map((n) =>
     !n.readAt || n.readAt <= 0 ? { ...n, readAt: now } : n
   );
@@ -497,7 +575,11 @@ export async function markAllNotificationsRead(workspaceId: string): Promise<voi
   }
   try {
     const res = await ApiService.markNotificationsRead(workspaceId, { all: true });
-    if (typeof res?.unreadCount === 'number') {
+    if (
+      opEpoch === notificationsEpoch &&
+      isSameActiveWorkspaceSession(workspaceId) &&
+      typeof res?.unreadCount === 'number'
+    ) {
       unreadNotificationCount.value = res.unreadCount;
     }
   } catch {

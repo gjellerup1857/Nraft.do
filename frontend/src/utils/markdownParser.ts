@@ -1,4 +1,5 @@
 import { Block, BlockType } from '../types';
+import { isSafeMediaUrl } from './inlineMarkdown';
 
 /**
  * 將 Markdown 純文字解析為 Nraft/Nraft 結構化 Block 陣列
@@ -136,11 +137,9 @@ export function parseMarkdownToBlocks(markdown: string): Block[] {
       continue;
     }
 
-    // 5.5 獨立圖片語法 (Image): ![alt](url)
-    const imageMatch = trimmed.match(
-      /^!\[([^\]]*)\]\(((?:https?:\/\/|\/)[^\s\)]+|data:image\/(?:png|jpeg|jpg|gif|webp);base64,[^\s\)]+)(?:\s+"[^"]*")?\)$/
-    );
-    if (imageMatch) {
+    // 5.5 獨立圖片語法 (Image): ![alt](url)（統一以 isSafeMediaUrl 白名單驗證，攔截 //evil.com、javascript:、SVG Data URL）
+    const imageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^\s\)]+)(?:\s+"[^"]*")?\)$/);
+    if (imageMatch && isSafeMediaUrl(imageMatch[2])) {
       const alt = imageMatch[1].trim();
       blocks.push({
         id: createId(),

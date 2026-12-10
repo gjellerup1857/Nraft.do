@@ -32,13 +32,13 @@ type WriteBehindQueue struct {
 	baseBackoff time.Duration
 	jobTimeout  time.Duration
 
-	mu          sync.Mutex
-	pending     map[string]*writeBehindEntry
-	inFlight    map[string]bool
-	activeCount int
-	nextSeq     uint64
-	closed      bool
-	flushing    bool
+	mu            sync.Mutex
+	pending       map[string]*writeBehindEntry
+	inFlight      map[string]bool
+	activeCount   int
+	nextSeq       uint64
+	closed        bool
+	flushingCount int
 
 	wakeupCh chan struct{}
 	idleCh   chan struct{}
@@ -58,8 +58,7 @@ func NewWriteBehindQueue(opts WriteBehindOptions) *WriteBehindQueue {
 	}
 	if opts.MaxRetries < 0 {
 		opts.MaxRetries = 0
-	}
-	if opts.MaxRetries == 0 {
+	} else if opts.MaxRetries == 0 {
 		opts.MaxRetries = 3
 	}
 	if opts.BaseBackoff <= 0 {
@@ -104,7 +103,6 @@ func (q *WriteBehindQueue) resetIdleLocked() {
 		default:
 			close(q.idleCh)
 		}
-		q.flushing = false
 		return
 	}
 	select {
@@ -127,7 +125,7 @@ func (q *WriteBehindQueue) Enqueue(key string, fn func(context.Context) error) {
 	}
 	q.nextSeq++
 	readyAt := time.Now().Add(q.debounce)
-	if q.flushing {
+	if q.flushingCount > 0 {
 		readyAt = time.Now()
 	}
 	q.pending[key] = &writeBehindEntry{
@@ -161,14 +159,23 @@ func (q *WriteBehindQueue) Flush(ctx context.Context) error {
 		ctx = context.Background()
 	}
 
+	q.mu.Lock()
+	q.flushingCount++
+	q.mu.Unlock()
+	defer func() {
+		q.mu.Lock()
+		if q.flushingCount > 0 {
+			q.flushingCount--
+		}
+		q.mu.Unlock()
+	}()
+
 	for {
 		q.mu.Lock()
 		if len(q.pending) == 0 && q.activeCount == 0 {
-			q.flushing = false
 			q.mu.Unlock()
 			return nil
 		}
-		q.flushing = true
 		now := time.Now()
 		for _, entry := range q.pending {
 			if entry.readyAt.After(now) {
@@ -230,7 +237,7 @@ func (q *WriteBehindQueue) schedulerLoop() {
 
 	for {
 		q.mu.Lock()
-		if q.closed && len(q.pending) == 0 {
+		if q.closed {
 			q.mu.Unlock()
 			q.wg.Wait()
 			return
@@ -315,39 +322,49 @@ func (q *WriteBehindQueue) schedulerLoop() {
 func (q *WriteBehindQueue) runWorker(key string, entry *writeBehindEntry) {
 	defer q.wg.Done()
 
-	jobCtx, cancel := context.WithTimeout(q.baseCtx, q.jobTimeout)
-	err := entry.fn(jobCtx)
-	cancel()
+	var err error
+	var panicked bool
+	defer func() {
+		q.mu.Lock()
+		delete(q.inFlight, key)
+		q.activeCount--
 
-	q.mu.Lock()
-	delete(q.inFlight, key)
-	q.activeCount--
-
-	if err != nil && !q.closed {
-		// 若執行期間已有更新的同 key 任務排隊，直接執行新任務，不重試舊版
-		if _, hasNewer := q.pending[key]; !hasNewer {
-			if entry.attempt < q.maxRetries {
-				nextAttempt := entry.attempt + 1
-				backoff := q.baseBackoff << (nextAttempt - 1)
-				if q.flushing && backoff > 20*time.Millisecond {
-					backoff = 20 * time.Millisecond
+		if !panicked && err != nil && !q.closed {
+			// 若執行期間已有更新的同 key 任務排隊，直接執行新任務，不重試舊版
+			if _, hasNewer := q.pending[key]; !hasNewer {
+				if entry.attempt < q.maxRetries {
+					nextAttempt := entry.attempt + 1
+					backoff := q.baseBackoff << (nextAttempt - 1)
+					if q.flushingCount > 0 && backoff > 20*time.Millisecond {
+						backoff = 20 * time.Millisecond
+					}
+					q.nextSeq++
+					q.pending[key] = &writeBehindEntry{
+						fn:      entry.fn,
+						readyAt: time.Now().Add(backoff),
+						attempt: nextAttempt,
+						seq:     q.nextSeq,
+					}
+					log.Printf("[R2 WriteBehind Retry] key=%s attempt=%d/%d backoff=%v err=%v", key, nextAttempt, q.maxRetries, backoff, err)
+				} else {
+					log.Printf("[R2 WriteBehind Failed] key=%s retries=%d err=%v", key, q.maxRetries, err)
 				}
-				q.nextSeq++
-				q.pending[key] = &writeBehindEntry{
-					fn:      entry.fn,
-					readyAt: time.Now().Add(backoff),
-					attempt: nextAttempt,
-					seq:     q.nextSeq,
-				}
-				log.Printf("[R2 WriteBehind Retry] key=%s attempt=%d/%d backoff=%v err=%v", key, nextAttempt, q.maxRetries, backoff, err)
-			} else {
-				log.Printf("[R2 WriteBehind Failed] key=%s retries=%d err=%v", key, q.maxRetries, err)
 			}
 		}
-	}
 
-	q.resetIdleLocked()
-	q.mu.Unlock()
+		q.resetIdleLocked()
+		q.mu.Unlock()
 
-	q.signalWakeup()
+		q.signalWakeup()
+	}()
+
+	jobCtx, cancel := context.WithTimeout(q.baseCtx, q.jobTimeout)
+	defer cancel()
+	defer func() {
+		if r := recover(); r != nil {
+			panicked = true
+			log.Printf("[R2 WriteBehind Panic] key=%s recovered=%v", key, r)
+		}
+	}()
+	err = entry.fn(jobCtx)
 }

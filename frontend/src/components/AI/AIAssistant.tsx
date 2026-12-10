@@ -71,6 +71,7 @@ import {
   isActiveTopLevelDoc,
 } from '../../utils/docFilter';
 import { parseMarkdownToBlocks } from '../../utils/markdownParser';
+import { isSafeMediaUrl } from '../../utils/inlineMarkdown';
 import { buildTodayScheduleString } from '../../utils/taskOverdue';
 import { playUISound } from '../../utils/soundHaptics';
 import { LocalDocStore } from '../../services/idb';
@@ -2306,24 +2307,26 @@ export function AIAssistant() {
                   )}
 
                   <div class="nraft-ai-assistant__msg-content">
-                    {m.images && m.images.length > 0 && (
+                    {m.images && m.images.some((img) => isSafeMediaUrl(img?.dataUrl)) && (
                       <div class="nraft-ai-assistant__msg-images" data-testid="ai-msg-images">
-                        {m.images.map((img, idx) => (
-                          <button
-                            key={img.id || idx}
-                            type="button"
-                            class="nraft-ai-assistant__msg-img-btn"
-                            onClick={() => setLightboxImage(img)}
-                            aria-label={`放大檢視圖片：${img.name || `附帶圖片 ${idx + 1}`}`}
-                            title={img.name || '點擊放大檢視圖片'}
-                          >
-                            <img
-                              src={img.dataUrl}
-                              alt={img.name ? `附帶圖片：${img.name}` : `附帶圖片 ${idx + 1}`}
-                              loading="lazy"
-                            />
-                          </button>
-                        ))}
+                        {m.images
+                          .filter((img) => isSafeMediaUrl(img?.dataUrl))
+                          .map((img, idx) => (
+                            <button
+                              key={img.id || idx}
+                              type="button"
+                              class="nraft-ai-assistant__msg-img-btn"
+                              onClick={() => setLightboxImage(img)}
+                              aria-label={`放大檢視圖片：${img.name || `附帶圖片 ${idx + 1}`}`}
+                              title={img.name || '點擊放大檢視圖片'}
+                            >
+                              <img
+                                src={img.dataUrl}
+                                alt={img.name ? `附帶圖片：${img.name}` : `附帶圖片 ${idx + 1}`}
+                                loading="lazy"
+                              />
+                            </button>
+                          ))}
                       </div>
                     )}
                     {m.role === 'ai'
@@ -2480,18 +2483,20 @@ export function AIAssistant() {
               <div class="nraft-ai-assistant__pending-images" data-testid="ai-pending-images">
                 {pendingImages.map((img, idx) => (
                   <div key={img.id} class="nraft-ai-assistant__pending-item">
-                    <button
-                      type="button"
-                      class="nraft-ai-assistant__pending-thumb-btn"
-                      onClick={() => setLightboxImage(img)}
-                      aria-label={`檢視待上傳圖片：${img.name || `圖片 ${idx + 1}`}`}
-                      title={img.name || '點擊檢視大圖'}
-                    >
-                      <img
-                        src={img.dataUrl}
-                        alt={img.name ? `待上傳圖片：${img.name}` : `待上傳圖片 ${idx + 1}`}
-                      />
-                    </button>
+                    {isSafeMediaUrl(img?.dataUrl) && (
+                      <button
+                        type="button"
+                        class="nraft-ai-assistant__pending-thumb-btn"
+                        onClick={() => setLightboxImage(img)}
+                        aria-label={`檢視待上傳圖片：${img.name || `圖片 ${idx + 1}`}`}
+                        title={img.name || '點擊檢視大圖'}
+                      >
+                        <img
+                          src={img.dataUrl}
+                          alt={img.name ? `待上傳圖片：${img.name}` : `待上傳圖片 ${idx + 1}`}
+                        />
+                      </button>
+                    )}
                     <button
                       type="button"
                       class="nraft-ai-assistant__pending-remove"
@@ -2702,7 +2707,7 @@ export function AIAssistant() {
           }
         }}
       >
-        {lightboxImage && (
+        {lightboxImage && isSafeMediaUrl(lightboxImage.dataUrl) && (
           <div class="nraft-ai-image-lightbox__inner">
             <button
               type="button"

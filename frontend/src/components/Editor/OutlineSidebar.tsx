@@ -2,9 +2,20 @@ import { h, Fragment } from 'preact';
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks';
 import { Block, Document } from '../../types';
 import { sidebarCollapsed, activeView, outlineActiveTab, docFindState } from '../../state/ui';
+import { token } from '../../state/auth';
 import { isTabletDown } from '../../state/responsive';
-import { currentDoc, workspaceMeta, sharedDocsCache, ensureSubDocLoaded } from '../../state/docs';
+import {
+  currentDoc,
+  currentDocRole,
+  workspaceMeta,
+  sharedDocsCache,
+  ensureSubDocLoaded,
+  docBreadcrumbs,
+  dedupeBreadcrumbs,
+  markBreadcrumbNavTarget,
+} from '../../state/docs';
 import { cleanCardTitle } from '../../utils/cardDocHelper';
+import { isSubDocCarrierBlock } from '../../utils/docFilter';
 import { isSafeMediaUrl, stripInlineMarkdown } from '../../utils/inlineMarkdown';
 import {
   splitMarkdownIntoSearchSegments,
@@ -20,6 +31,7 @@ interface OutlineSidebarProps {
   document?: Document | null;
   onJumpToBlock: (blockId: string) => void;
   onToggleTodo?: (blockId: string) => void;
+  onToggleSubDocTodo?: (subDocId: string, blockId: string) => void;
   onNewDoc?: () => void;
   onToggleTaskChecked?: () => void;
   onSelectDoc?: (docId: string) => void;
@@ -124,7 +136,7 @@ function cleanContent(text?: string): string {
 // 搜尋分段與正則比對核心純函式已抽離至 ../../utils/docFindHighlight 供主畫布螢光標記共用
 
 // ──────────────────────────────────────────
-// 非破壞性第 N 個匹配項替換 (保護 Markdown 連結目標與 HTML 標籤，零跨座標錯位)
+// 非破壞性第 N 個匹配項替換 (純文字／Markdown 區段替換，保護連結目標且絕不經由 innerHTML 解析)
 // ──────────────────────────────────────────
 export function replaceNthMatch(
   raw: string,
@@ -137,91 +149,28 @@ export function replaceNthMatch(
 ): string {
   if (!raw) return raw;
 
-  const hasHtml = /<[a-z/][\s\S]*>/i.test(raw);
-
-  // Markdown / 純文字路徑：嚴格避開受保護連結目標與 docId，在同一座標系依序定位第 N 個匹配
-  if (!hasHtml) {
-    const segments = splitMarkdownIntoSearchSegments(raw);
-    let curr = 0;
-    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
-      const seg = segments[sIdx];
-      if (!seg.searchable) continue;
-      const segMatches = findMatchesInSegment(seg.text, regex, ignoreDiacritics);
-      for (const hit of segMatches) {
-        if (curr === matchIndexInBlock) {
-          segments[sIdx] = {
-            ...seg,
-            text: seg.text.slice(0, hit.start) + replacement + seg.text.slice(hit.end),
-          };
-          return segments.map((s) => s.text).join('');
-        }
-        curr++;
+  const segments = splitMarkdownIntoSearchSegments(raw);
+  let curr = 0;
+  for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+    const seg = segments[sIdx];
+    if (!seg.searchable) continue;
+    const segMatches = findMatchesInSegment(seg.text, regex, ignoreDiacritics);
+    for (const hit of segMatches) {
+      if (curr === matchIndexInBlock) {
+        segments[sIdx] = {
+          ...seg,
+          text: seg.text.slice(0, hit.start) + replacement + seg.text.slice(hit.end),
+        };
+        return segments.map((s) => s.text).join('');
       }
-    }
-    return raw;
-  }
-
-  // Robust Path: 包含 HTML 格式標籤，使用 DOM TreeWalker 僅在文字節點替換
-  if (typeof document === 'undefined') return raw;
-
-  const container = document.createElement('div');
-  container.innerHTML = raw;
-
-  const walker = document.createTreeWalker(
-    container,
-    NodeFilter.SHOW_TEXT,
-    null
-  );
-  const textNodes: Text[] = [];
-  let currNode: Node | null;
-  while ((currNode = walker.nextNode())) {
-    textNodes.push(currNode as Text);
-  }
-
-  if (textNodes.length === 0) return raw;
-
-  const fullText = textNodes.map((n) => n.nodeValue || '').join('');
-  const hits = findMatchesInSegment(fullText, regex, ignoreDiacritics);
-  const targetMatch = hits[matchIndexInBlock] || null;
-  if (!targetMatch) return raw;
-
-  let charOffset = 0;
-  for (let i = 0; i < textNodes.length; i++) {
-    const node = textNodes[i];
-    const val = node.nodeValue || '';
-    const nodeStart = charOffset;
-    const nodeEnd = charOffset + val.length;
-    charOffset = nodeEnd;
-
-    if (targetMatch.end <= nodeStart || targetMatch.start >= nodeEnd) {
-      continue;
-    }
-
-    if (targetMatch.start >= nodeStart && targetMatch.end <= nodeEnd) {
-      const localStart = targetMatch.start - nodeStart;
-      const localEnd = targetMatch.end - nodeStart;
-      node.nodeValue = val.slice(0, localStart) + replacement + val.slice(localEnd);
-      break;
-    }
-
-    const localStart = Math.max(0, targetMatch.start - nodeStart);
-    const localEnd = Math.min(val.length, targetMatch.end - nodeStart);
-    const isFirstNode = targetMatch.start >= nodeStart && targetMatch.start < nodeEnd;
-
-    if (isFirstNode) {
-      node.nodeValue = val.slice(0, localStart) + replacement;
-    } else if (targetMatch.end > nodeStart && targetMatch.end <= nodeEnd) {
-      node.nodeValue = val.slice(localEnd);
-    } else {
-      node.nodeValue = '';
+      curr++;
     }
   }
-
-  return container.innerHTML;
+  return raw;
 }
 
 // ──────────────────────────────────────────
-// 非破壞性全部替換 (保護 Markdown 連結目標、docId 與 HTML 標籤，且免疫 $1 injection)
+// 非破壞性全部替換 (純文字／Markdown 區段替換，保護連結目標與 docId，免疫 DOM XSS 與 $1 injection)
 // ──────────────────────────────────────────
 export function replaceAllMatches(
   raw: string,
@@ -231,63 +180,25 @@ export function replaceAllMatches(
 ): string {
   if (!raw) return raw;
 
-  const hasHtml = /<[a-z/][\s\S]*>/i.test(raw);
-
-  if (!hasHtml) {
-    const segments = splitMarkdownIntoSearchSegments(raw);
-    return segments
-      .map((seg) => {
-        if (!seg.searchable) return seg.text;
-        const hits = findMatchesInSegment(seg.text, regex, ignoreDiacritics);
-        if (hits.length === 0) return seg.text;
-        let out = '';
-        let cursor = 0;
-        for (const hit of hits) {
-          out += seg.text.slice(cursor, hit.start) + replacement;
-          cursor = hit.end;
-        }
-        out += seg.text.slice(cursor);
-        return out;
-      })
-      .join('');
-  }
-
-  // Robust Path: 包含 HTML 標籤，遍歷所有文字節點替換
-  if (typeof document === 'undefined') return raw;
-
-  const container = document.createElement('div');
-  container.innerHTML = raw;
-
-  const walker = document.createTreeWalker(
-    container,
-    NodeFilter.SHOW_TEXT,
-    null
-  );
-  const textNodes: Text[] = [];
-  let currNode: Node | null;
-  while ((currNode = walker.nextNode())) {
-    textNodes.push(currNode as Text);
-  }
-
-  if (textNodes.length === 0) return raw;
-
-  for (const node of textNodes) {
-    const val = node.nodeValue || '';
-    if (!val) continue;
-    const hits = findMatchesInSegment(val, regex, ignoreDiacritics);
-    if (hits.length === 0) continue;
-    let out = '';
-    let cursor = 0;
-    for (const hit of hits) {
-      out += val.slice(cursor, hit.start) + replacement;
-      cursor = hit.end;
-    }
-    out += val.slice(cursor);
-    node.nodeValue = out;
-  }
-
-  return container.innerHTML;
+  const segments = splitMarkdownIntoSearchSegments(raw);
+  return segments
+    .map((seg) => {
+      if (!seg.searchable) return seg.text;
+      const hits = findMatchesInSegment(seg.text, regex, ignoreDiacritics);
+      if (hits.length === 0) return seg.text;
+      let out = '';
+      let cursor = 0;
+      for (const hit of hits) {
+        out += seg.text.slice(cursor, hit.start) + replacement;
+        cursor = hit.end;
+      }
+      out += seg.text.slice(cursor);
+      return out;
+    })
+    .join('');
 }
+
+const MAX_OUTLINE_DEPTH = 8;
 
 // ──────────────────────────────────────────
 // 線段樣式圖示：頁面 (Page)
@@ -371,6 +282,7 @@ export function OutlineSidebar({
   document: propDocument,
   onJumpToBlock,
   onToggleTodo,
+  onToggleSubDocTodo,
   onNewDoc,
   onToggleTaskChecked,
   onSelectDoc,
@@ -399,6 +311,24 @@ export function OutlineSidebar({
   const [activeOutlineId, setActiveOutlineId] = useState<string>('root');
   const sidebarBodyRef = useRef<HTMLDivElement>(null);
   const manualJumpUntilRef = useRef<number>(0);
+  const tryScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (tryScrollTimerRef.current) {
+        clearTimeout(tryScrollTimerRef.current);
+        tryScrollTimerRef.current = null;
+      }
+      if (scrollRafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
   
   // ── 搜尋與取代進階狀態 (對齊圖 2、圖 3、圖 4 原廠設計) ──
   const [searchMode, setSearchMode] = useState<'find' | 'find_replace'>('find');
@@ -429,6 +359,111 @@ export function OutlineSidebar({
   // 安全防禦：如果 document 尚未載入或為空，安全保護避免崩潰
   const blocks = document?.blocks || [];
   const todoBlocks = blocks.filter((b) => b.type === 'todo');
+  // 與 BlockEditor 一致：分享視圖下未登入訪客或非 owner/editor 一律鎖定為唯讀
+  const isReadOnlyTasks =
+    (isSharedView && (!token.value || (currentDocRole.value !== 'owner' && currentDocRole.value !== 'editor'))) ||
+    currentDocRole.value === 'viewer';
+
+  const getLatestSubDoc = (subId?: string): Document | undefined => {
+    if (!subId) return undefined;
+    const shared = sharedDocsCache.value[subId];
+    const local = subDocsCache[subId];
+    if (shared && local) {
+      return (shared.updatedAt || 0) >= (local.updatedAt || 0) ? shared : local;
+    }
+    return shared || local;
+  };
+
+  // 收集當前文件所有具子文檔之區塊（具詳情頁任務 todo、page、card），於「任務」分頁預先載入以列出子任務分組
+  const subDocCarriers = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ block: Block; subDocId: string }> = [];
+    for (const blk of blocks) {
+      if (!isSubDocCarrierBlock(blk)) continue;
+      const sid = typeof blk.meta?.subDocId === 'string' ? blk.meta.subDocId.trim() : '';
+      if (!sid || sid === document?.id || seen.has(sid)) continue;
+      seen.add(sid);
+      list.push({ block: blk, subDocId: sid });
+    }
+    return list;
+  }, [blocks, document?.id]);
+
+  const subDocCarrierKey = subDocCarriers.map((c) => c.subDocId).join(',');
+
+  useEffect(() => {
+    if (activeTab !== 'todo' || subDocCarriers.length === 0) return;
+    let isMounted = true;
+    for (const { subDocId } of subDocCarriers) {
+      if (sharedDocsCache.value[subDocId] || subDocsCache[subDocId]) continue;
+      ensureSubDocLoaded(subDocId, document?.workspaceId)
+        .then((loaded) => {
+          if (loaded && isMounted) {
+            setSubDocsCache((prev) =>
+              prev[subDocId]?.updatedAt === loaded.updatedAt ? prev : { ...prev, [subDocId]: loaded }
+            );
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab, subDocCarrierKey, document?.workspaceId]);
+
+  const subDocTaskGroups = useMemo(() => {
+    const shared = sharedDocsCache.value;
+    const docMetaMap = workspaceMeta.value?.docMeta;
+    const groups: Array<{ subDocId: string; title: string; todos: Block[] }> = [];
+    for (const { block, subDocId } of subDocCarriers) {
+      const sharedDoc = shared[subDocId];
+      const localDoc = subDocsCache[subDocId];
+      const subDoc =
+        sharedDoc && localDoc
+          ? (sharedDoc.updatedAt || 0) >= (localDoc.updatedAt || 0)
+            ? sharedDoc
+            : localDoc
+          : sharedDoc || localDoc;
+      if (!subDoc || (subDoc.deletedAt && subDoc.deletedAt > 0)) continue;
+      const childTodos = (subDoc.blocks || []).filter((cb) => cb.type === 'todo');
+      if (childTodos.length === 0) continue;
+      const rawTitle =
+        (subDoc.title && cleanCardTitle(subDoc.title) !== '無標題' ? subDoc.title : '') ||
+        (docMetaMap?.[subDocId]?.title && cleanCardTitle(docMetaMap[subDocId].title) !== '無標題'
+          ? docMetaMap[subDocId].title
+          : '') ||
+        block.meta?.cardTitle ||
+        block.content ||
+        '';
+      const cleanedTitle = cleanCardTitle(rawTitle);
+      groups.push({
+        subDocId,
+        title: cleanedTitle === '無標題' ? '無標題頁面' : cleanedTitle,
+        todos: childTodos,
+      });
+    }
+    return groups;
+  }, [subDocCarriers, subDocsCache, sharedDocsCache.value, workspaceMeta.value?.docMeta]);
+
+  const navigateToSubDocWithBreadcrumb = (subDocId: string, childBlockId?: string) => {
+    if (document?.id && subDocId && subDocId !== document.id) {
+      const metaMap = workspaceMeta.value?.docMeta;
+      const existingIdx = docBreadcrumbs.value.findIndex((c) => c.id === subDocId);
+      docBreadcrumbs.value =
+        existingIdx >= 0
+          ? dedupeBreadcrumbs(docBreadcrumbs.value.slice(0, existingIdx), subDocId, metaMap)
+          : dedupeBreadcrumbs(
+              [...docBreadcrumbs.value, { id: document.id, title: document.title || '無標題' }],
+              subDocId,
+              metaMap
+            );
+      markBreadcrumbNavTarget(subDocId);
+    }
+    if (childBlockId) {
+      handleSubDocHeadingClick(subDocId, childBlockId);
+    } else {
+      handleCardPageClick(subDocId);
+    }
+  };
 
   // 檔案附件萃取 (Tab 3: Attachments)
   const attachments = useMemo(() => extractAttachments(document), [document?.coverUrl, blocks]);
@@ -511,11 +546,12 @@ export function OutlineSidebar({
 
     const handleScroll = () => {
       if (!ticking) {
-        window.requestAnimationFrame(() => {
+        ticking = true;
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
           computeAndSyncActiveOutline();
           ticking = false;
         });
-        ticking = true;
       }
     };
 
@@ -554,6 +590,10 @@ export function OutlineSidebar({
 
     return () => {
       if (retryRaf !== null) window.cancelAnimationFrame(retryRaf);
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       if (attachedContainer) {
         attachedContainer.removeEventListener('scroll', handleScroll);
         attachedContainer.removeEventListener('focusin', handleEditorFocusIn);
@@ -933,9 +973,10 @@ export function OutlineSidebar({
       )
     : [];
 
-  // 自動預加載所有子頁面/卡片的文檔資訊
+  // 自動預加載所有子頁面/卡片的文檔資訊（優先採用全域最新快取，避免過期局部快取遮蔽更新）
   useEffect(() => {
     if (!document) return;
+    let isMounted = true;
     const cardPageBlocks = blocks.filter(
       (b) =>
         b.type === 'card' ||
@@ -946,18 +987,27 @@ export function OutlineSidebar({
 
     cardPageBlocks.forEach(async (b) => {
       const subId = b.meta?.subDocId;
-      if (!subId) return;
+      if (!subId || subId === document.id) return;
       const preloaded = sharedDocsCache.value[subId];
-      if (preloaded && !subDocsCache[subId]) {
-        setSubDocsCache((prev) => ({ ...prev, [subId]: preloaded }));
+      const existingLocal = subDocsCache[subId];
+      if (preloaded) {
+        if (!existingLocal || (preloaded.updatedAt || 0) > (existingLocal.updatedAt || 0)) {
+          setSubDocsCache((prev) =>
+            prev[subId] === preloaded ? prev : { ...prev, [subId]: preloaded }
+          );
+        }
         return;
       }
-      if (subDocsCache[subId]) return;
+      if (existingLocal) return;
       const loaded = await ensureSubDocLoaded(subId, document.workspaceId);
-      if (loaded) {
+      if (loaded && isMounted) {
         setSubDocsCache((prev) => ({ ...prev, [subId]: loaded }));
       }
     });
+
+    return () => {
+      isMounted = false;
+    };
   }, [document?.id, blocks, sharedDocsCache.value]);
 
   // 切換卡片/頁面的展開收合
@@ -972,9 +1022,9 @@ export function OutlineSidebar({
     setExpandedCardIds(next);
 
     // 若尚未快取子文檔，立即嘗試載入
-    if (willExpand && subDocId && !subDocsCache[subDocId]) {
+    if (willExpand && subDocId && !getLatestSubDoc(subDocId)) {
       const loaded = await ensureSubDocLoaded(subDocId, document?.workspaceId);
-      if (loaded) {
+      if (loaded && isMountedRef.current) {
         setSubDocsCache((prev) => ({ ...prev, [subDocId]: loaded }));
       }
     }
@@ -994,16 +1044,13 @@ export function OutlineSidebar({
     closeSidebarIfMobile();
   };
 
-  // 點擊卡片/頁面：在當前視窗跳轉進入
+  // 點擊卡片/頁面：統一交由 onSelectDoc 管理 Hash 與歷史，絕不直接改寫 window.location.hash 觸發競態
   const handleCardPageClick = (subDocId?: string, blockId?: string) => {
     if (blockId) {
       manualJumpUntilRef.current = Date.now() + 650;
       setActiveOutlineId(blockId);
     }
     if (subDocId) {
-      if (typeof window !== 'undefined') {
-        window.location.hash = `#doc=${subDocId}`;
-      }
       if (onSelectDoc) {
         onSelectDoc(subDocId);
       }
@@ -1013,53 +1060,62 @@ export function OutlineSidebar({
     closeSidebarIfMobile();
   };
 
-  // 點擊展開的子頁面內的大標題：先跳轉進入該子頁面再定位
+  // 點擊展開的子頁面內的大標題：先經由 onSelectDoc 進入子頁面，再安全重試定位捲動
   const handleSubDocHeadingClick = (subDocId: string, childBlockId: string) => {
     manualJumpUntilRef.current = Date.now() + 650;
     setActiveOutlineId(childBlockId);
-    if (typeof window !== 'undefined') {
-      window.location.hash = `#doc=${subDocId}`;
-    }
     if (onSelectDoc) {
       onSelectDoc(subDocId);
     }
+    if (tryScrollTimerRef.current) {
+      clearTimeout(tryScrollTimerRef.current);
+      tryScrollTimerRef.current = null;
+    }
     const tryScroll = (attempts = 0) => {
-      if (typeof window === 'undefined') return;
+      if (typeof window === 'undefined' || !isMountedRef.current) return;
       const el = window.document.getElementById(`block-${childBlockId}`);
       if (el) {
+        tryScrollTimerRef.current = null;
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else if (attempts < 6) {
-        setTimeout(() => tryScroll(attempts + 1), 80);
+        tryScrollTimerRef.current = setTimeout(() => {
+          tryScrollTimerRef.current = null;
+          tryScroll(attempts + 1);
+        }, 80);
       }
     };
     tryScroll();
     closeSidebarIfMobile();
   };
 
-  // 檢查卡片/頁面是否擁有內部資訊架構
-  const checkHasStructure = (b: Block): boolean => {
+  // 檢查卡片/頁面是否擁有內部資訊架構（防循環參照與超深遞迴）
+  const checkHasStructure = (
+    b: Block,
+    visited: Set<string> = new Set(document?.id ? [document.id] : []),
+    depth = 0
+  ): boolean => {
+    if (depth >= MAX_OUTLINE_DEPTH) return false;
     const subId = b.meta?.subDocId;
-    const cachedDoc = subId ? (subDocsCache[subId] || sharedDocsCache.value[subId]) : undefined;
+    if (!subId || visited.has(subId)) return false;
+    const cachedDoc = getLatestSubDoc(subId);
     if (cachedDoc) {
       const subBlocks = cachedDoc.blocks || [];
       return subBlocks.some((child) => isStructuralOutlineBlock(child));
     }
     // 若有 subDocId，在非同步載入完成前預設支持展開
-    if (subId) return true;
-    return false;
+    return true;
   };
 
   // ──────────────────────────────────────────
-  // 遞迴渲染資訊架構樹狀層級
-  // 完全支援：
-  // 1. 大標題（不縮排）
-  // 2. 副標題（縮排一個全型中文字元 1em）
-  // 3. 標題（縮排兩個全型中文字元 2em）
-  // 4. 卡片、頁面前方線段圖示
-  // 5. 有資訊架構時提供「>」線段圖示，點擊切換展開/折疊，預設默認不展開
-  // 6. 巢狀子卡片/頁面結構亦具備多層級縮排與展開能力
+  // 遞迴渲染資訊架構樹狀層級（含 visited 循環參照與最大深度 MAX_OUTLINE_DEPTH 防護）
   // ──────────────────────────────────────────
-  const renderOutlineTree = (itemList: Block[], parentSubId?: string, depth = 0) => {
+  const renderOutlineTree = (
+    itemList: Block[],
+    parentSubId?: string,
+    depth = 0,
+    visited: Set<string> = new Set(document?.id ? [document.id] : [])
+  ) => {
+    if (depth > MAX_OUTLINE_DEPTH) return null;
     const structuralBlocks = itemList.filter((b) => isStructuralOutlineBlock(b));
 
     if (structuralBlocks.length === 0) {
@@ -1113,7 +1169,7 @@ export function OutlineSidebar({
                 style={{ paddingLeft }}
                 onClick={() => {
                   if (parentSubId) {
-                    handleSubDocHeadingClick(parentSubId, blk.id);
+                    navigateToSubDocWithBreadcrumb(parentSubId, blk.id);
                   } else {
                     manualJumpUntilRef.current = Date.now() + 650;
                     setActiveOutlineId(blk.id);
@@ -1128,14 +1184,15 @@ export function OutlineSidebar({
             );
           }
 
-          // 卡片或頁面
+          // 卡片或頁面（優先讀取最新全域快取，遇循環參照或超深停止展開）
           const subDocId = blk.meta?.subDocId;
-          const cachedSubDoc = subDocId ? (subDocsCache[subDocId] || sharedDocsCache.value[subDocId]) : undefined;
+          const isCyclicRef = Boolean(subDocId && visited.has(subDocId));
+          const cachedSubDoc = getLatestSubDoc(subDocId);
           const metaTitle = subDocId ? workspaceMeta.value?.docMeta?.[subDocId]?.title : undefined;
           const rawTitle = cleanContent(cachedSubDoc?.title || metaTitle || blk.meta?.cardTitle || blk.content);
           const cardTitle = cleanCardTitle(rawTitle);
           const isPage = blk.type === 'page' || blk.meta?.group === 'page';
-          const hasStructure = checkHasStructure(blk);
+          const hasStructure = !isCyclicRef && depth < MAX_OUTLINE_DEPTH && checkHasStructure(blk, visited, depth);
           const isExpanded = expandedCardIds.has(blk.id);
 
           const cardPaddingLeft = depth > 0 ? `calc(8px + ${depth}em)` : '8px';
@@ -1147,7 +1204,15 @@ export function OutlineSidebar({
                 aria-current={isSelected ? 'true' : undefined}
                 class={`nraft-outline-item nraft-outline-item--card-page ${isSelected ? 'nraft-outline-item--active' : ''}`}
                 style={{ paddingLeft: cardPaddingLeft }}
-                onClick={() => handleCardPageClick(subDocId, blk.id)}
+                onClick={() => {
+                  if (subDocId) {
+                    manualJumpUntilRef.current = Date.now() + 650;
+                    setActiveOutlineId(blk.id);
+                    navigateToSubDocWithBreadcrumb(subDocId);
+                  } else {
+                    handleCardPageClick(undefined, blk.id);
+                  }
+                }}
                 title={cardTitle}
               >
                 {/* 如果卡片或是頁面裡面也有資訊架構的話，icon前面提供一個">"線段樣式的icon，點擊後展開卡片/頁面的資訊架構。預設默認不展開 */}
@@ -1173,14 +1238,17 @@ export function OutlineSidebar({
                 <span class="nraft-outline-item__text">{cardTitle}</span>
               </div>
 
-              {/* 展開的子資訊架構 */}
-              {isExpanded && subDocId && (subDocsCache[subDocId] || sharedDocsCache.value[subDocId]) && (
-                renderOutlineTree(
-                  (subDocsCache[subDocId] || sharedDocsCache.value[subDocId]).blocks || [],
+              {/* 展開的子資訊架構（防循環參照與超深堆疊溢位） */}
+              {isExpanded && subDocId && !isCyclicRef && depth < MAX_OUTLINE_DEPTH && cachedSubDoc && (() => {
+                const nextVisited = new Set(visited);
+                nextVisited.add(subDocId);
+                return renderOutlineTree(
+                  cachedSubDoc.blocks || [],
                   subDocId,
-                  depth + 1
-                )
-              )}
+                  depth + 1,
+                  nextVisited
+                );
+              })()}
             </Fragment>
           );
         })}
@@ -1301,11 +1369,20 @@ export function OutlineSidebar({
             <polyline points="9 11 12 14 22 4" />
             <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
           </svg>
-          {todoBlocks.length > 0 && (
-            <span class="nui-tab-badge" style={{ fontSize: '10px', marginLeft: '2px', fontWeight: 600 }}>
-              {todoBlocks.filter((b) => b.meta?.checked).length}/{todoBlocks.length}
-            </span>
-          )}
+          {(() => {
+            const subTodos = subDocTaskGroups.flatMap((g) => g.todos);
+            const badgeTotal = (document?.isTask ? 1 : 0) + todoBlocks.length + subTodos.length;
+            if (badgeTotal === 0) return null;
+            const badgeDone =
+              (document?.isTask && document.taskChecked ? 1 : 0) +
+              todoBlocks.filter((b) => b.meta?.checked).length +
+              subTodos.filter((b) => b.meta?.checked).length;
+            return (
+              <span class="nui-tab-badge" style={{ fontSize: '10px', marginLeft: '2px', fontWeight: 600 }}>
+                {badgeDone}/{badgeTotal}
+              </span>
+            );
+          })()}
         </button>
         <button
           class={`nraft-outline-tab-btn ${activeTab === 'files' ? 'nraft-outline-tab-btn--active' : ''}`}
@@ -1363,23 +1440,46 @@ export function OutlineSidebar({
 
         {/* 2. 任務列表 */}
         {activeTab === 'todo' && (() => {
-          const totalTasksCount = (document?.isTask ? 1 : 0) + todoBlocks.length;
-          const completedTasksCount = (document?.isTask && document.taskChecked ? 1 : 0) + todoBlocks.filter((b) => b.meta?.checked).length;
+          const allSubTodos = subDocTaskGroups.flatMap((g) => g.todos);
+          const totalTasksCount = (document?.isTask ? 1 : 0) + todoBlocks.length + allSubTodos.length;
+          const completedTasksCount =
+            (document?.isTask && document.taskChecked ? 1 : 0) +
+            todoBlocks.filter((b) => b.meta?.checked).length +
+            allSubTodos.filter((b) => b.meta?.checked).length;
 
-          const isDocTaskVisible = document?.isTask && (
-            taskFilter === 'all'
-              ? (showCompletedTasks || !document.taskChecked)
-              : taskFilter === 'pending'
-                ? !document.taskChecked
-                : !!document.taskChecked
-          );
-
-          const filteredTodos = todoBlocks.filter((blk) => {
-            const isDone = !!blk.meta?.checked;
+          const matchesTaskFilter = (isDone: boolean) => {
             if (taskFilter === 'pending') return !isDone;
             if (taskFilter === 'done') return isDone;
             return showCompletedTasks || !isDone;
-          });
+          };
+
+          const isDocTaskVisible = document?.isTask && matchesTaskFilter(!!document.taskChecked);
+          const filteredTodos = todoBlocks.filter((blk) => matchesTaskFilter(!!blk.meta?.checked));
+          const filteredSubGroups = subDocTaskGroups
+            .map((g) => ({
+              ...g,
+              todos: g.todos.filter((cb) => matchesTaskFilter(!!cb.meta?.checked)),
+            }))
+            .filter((g) => g.todos.length > 0);
+          const hasAnySubGroup = filteredSubGroups.length > 0;
+          const rootGroupTitle = cleanContent(document?.title || '') || '無標題頁面';
+
+          const resolveTodoDisplayTitle = (blk: Block): string => {
+            const sid = typeof blk.meta?.subDocId === 'string' ? blk.meta.subDocId.trim() : '';
+            if (sid) {
+              const cachedSub = getLatestSubDoc(sid);
+              const metaTitle = workspaceMeta.value?.docMeta?.[sid]?.title;
+              const candidate =
+                (cachedSub?.title && cleanCardTitle(cachedSub.title) !== '無標題' ? cachedSub.title : '') ||
+                (metaTitle && cleanCardTitle(metaTitle) !== '無標題' ? metaTitle : '') ||
+                blk.meta?.cardTitle ||
+                blk.content ||
+                '';
+              const cleaned = cleanCardTitle(candidate);
+              return cleaned === '無標題' ? '待辦事項' : cleaned;
+            }
+            return cleanContent(blk.content) || '待辦事項';
+          };
 
           return (
             <div class="nraft-outline-task-view">
@@ -1442,6 +1542,17 @@ export function OutlineSidebar({
                 </button>
               </div>
 
+              {/* 母頁分組標題（存在任務時顯示目前頁面標題，與下方詳情頁子分組形成清楚階層） */}
+              {(isDocTaskVisible || filteredTodos.length > 0) && hasAnySubGroup && (
+                <div
+                  class="outline-task-subgroup"
+                  data-testid="outline-task-group-root"
+                  onClick={handleDocTitleClick}
+                >
+                  {rootGroupTitle}
+                </div>
+              )}
+
               {/* 若當前文檔本身就是任務 */}
               {isDocTaskVisible && (
                 <div
@@ -1452,7 +1563,7 @@ export function OutlineSidebar({
                     class={`task-round-checkbox ${document.taskChecked ? 'checked' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (onToggleTaskChecked) onToggleTaskChecked();
+                      if (!isReadOnlyTasks && onToggleTaskChecked) onToggleTaskChecked();
                     }}
                     title="切換任務完成狀態"
                   >
@@ -1468,7 +1579,7 @@ export function OutlineSidebar({
                 </div>
               )}
 
-              {/* 文檔內的待辦區塊 (支援過濾已完成任務) */}
+              {/* 文檔內的待辦區塊 (支援過濾已完成任務；含詳情頁任務自動顯示子頁最新標題) */}
               {filteredTodos.map((blk) => (
                 <div
                   key={blk.id}
@@ -1482,7 +1593,7 @@ export function OutlineSidebar({
                     class={`task-round-checkbox ${blk.meta?.checked ? 'checked' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (onToggleTodo) onToggleTodo(blk.id);
+                      if (!isReadOnlyTasks && onToggleTodo) onToggleTodo(blk.id);
                     }}
                     title="切換待辦狀態"
                   >
@@ -1493,12 +1604,58 @@ export function OutlineSidebar({
                     ) : ''}
                   </span>
                   <span class={`task-row-text ${blk.meta?.checked ? 'done' : ''}`}>
-                    {cleanContent(blk.content) || '待辦事項'}
+                    {resolveTodoDisplayTitle(blk)}
                   </span>
                 </div>
               ))}
 
-              {!isDocTaskVisible && filteredTodos.length === 0 && (
+              {/* 具詳情頁任務／子頁面內的子任務分組（對標 Craft.do 左側分組清單） */}
+              {filteredSubGroups.map((group) => (
+                <div
+                  key={group.subDocId}
+                  class="outline-task-subdoc-group"
+                  data-testid={`outline-task-subgroup-${group.subDocId}`}
+                >
+                  <button
+                    type="button"
+                    class="outline-task-subgroup outline-task-subgroup--clickable"
+                    onClick={() => navigateToSubDocWithBreadcrumb(group.subDocId)}
+                    title={`開啟「${group.title}」詳情頁`}
+                  >
+                    {group.title}
+                  </button>
+                  {group.todos.map((childBlk) => (
+                    <div
+                      key={`${group.subDocId}-${childBlk.id}`}
+                      class="outline-task-row nui-task-item outline-task-row--sub"
+                      data-testid={`outline-subtask-row-${group.subDocId}-${childBlk.id}`}
+                      onClick={() => navigateToSubDocWithBreadcrumb(group.subDocId, childBlk.id)}
+                    >
+                      <span
+                        class={`task-round-checkbox ${childBlk.meta?.checked ? 'checked' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!isReadOnlyTasks && onToggleSubDocTodo) {
+                            onToggleSubDocTodo(group.subDocId, childBlk.id);
+                          }
+                        }}
+                        title="切換子待辦狀態"
+                      >
+                        {childBlk.meta?.checked ? (
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        ) : ''}
+                      </span>
+                      <span class={`task-row-text ${childBlk.meta?.checked ? 'done' : ''}`}>
+                        {cleanContent(childBlk.content) || '待辦事項'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+
+              {!isDocTaskVisible && filteredTodos.length === 0 && !hasAnySubGroup && (
                 <div class="nraft-outline-empty">此文件中的任務將會顯示在這裡。</div>
               )}
             </div>

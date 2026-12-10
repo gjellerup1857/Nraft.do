@@ -494,7 +494,7 @@ func (idx *WorkspaceIndex) rebuildFromDiskLocked() error {
 		}
 	}()
 
-	for _, table := range []string{"tasks_idx", "daily_notes_idx", "date_mentions_idx", "doc_graph_meta"} {
+	for _, table := range []string{"tasks_idx", "daily_notes_idx", "date_mentions_idx", "doc_graph_meta", "block_reminders_idx"} {
 		if _, err = tx.Exec("DELETE FROM " + table); err != nil {
 			return err
 		}
@@ -637,7 +637,7 @@ func extractSubDocIDsFromBlocks(doc model.Document) []string {
 			continue
 		}
 		grp, _ := blk.Meta["group"].(string)
-		if blk.Type != "card" && blk.Type != "page" && grp != "card" && grp != "page" {
+		if blk.Type != "card" && blk.Type != "page" && blk.Type != "todo" && grp != "card" && grp != "page" {
 			continue
 		}
 		subID, _ := blk.Meta["subDocId"].(string)
@@ -779,10 +779,9 @@ func CommentNotificationID(docID, blockID, commentID string) string {
 }
 
 func syncDocCommentsToNotificationsTx(tx *sql.Tx, doc model.Document, docTitle, blockOwner string) error {
-	prefix := fmt.Sprintf("cmtnotif::%s::%%", doc.ID)
 	if doc.DeletedAt > 0 {
-		_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE id LIKE ?);`, prefix)
-		_, _ = tx.Exec(`DELETE FROM notifications WHERE id LIKE ?;`, prefix)
+		_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE kind = 'comment' AND doc_id = ?);`, doc.ID)
+		_, _ = tx.Exec(`DELETE FROM notifications WHERE kind = 'comment' AND doc_id = ?;`, doc.ID)
 		return nil
 	}
 
@@ -877,7 +876,7 @@ func syncDocCommentsToNotificationsTx(tx *sql.Tx, doc model.Document, docTitle, 
 	}
 
 	// 清除該文件內已被刪除的舊評論通知
-	existingRows, qErr := tx.Query(`SELECT id FROM notifications WHERE id LIKE ?;`, prefix)
+	existingRows, qErr := tx.Query(`SELECT id FROM notifications WHERE kind = 'comment' AND doc_id = ?;`, doc.ID)
 	if qErr == nil {
 		var staleIDs []string
 		for existingRows.Next() {
@@ -1205,9 +1204,8 @@ func (idx *WorkspaceIndex) DeleteDocsBatch(docIDs []string) error {
 			_ = tx.Rollback()
 			return err
 		}
-		cmtPrefix := fmt.Sprintf("cmtnotif::%s::%%", id)
-		_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE id LIKE ?);`, cmtPrefix)
-		_, _ = tx.Exec(`DELETE FROM notifications WHERE id LIKE ?;`, cmtPrefix)
+		_, _ = tx.Exec(`DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE kind = 'comment' AND doc_id = ?);`, id)
+		_, _ = tx.Exec(`DELETE FROM notifications WHERE kind = 'comment' AND doc_id = ?;`, id)
 	}
 	return tx.Commit()
 }

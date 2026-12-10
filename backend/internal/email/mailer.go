@@ -74,6 +74,23 @@ type InviteEmailData struct {
 	MagicLink     string
 }
 
+func sanitizeHeaderText(raw string) string {
+	cleaned := strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\x00", "").Replace(raw)
+	return strings.TrimSpace(cleaned)
+}
+
+func isLoopbackSMTPHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	h = strings.TrimPrefix(strings.TrimSuffix(h, "]"), "[")
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
+
 // BuildInviteEmailHTML 渲染符合 Nraft.do 設計美學的響應式 HTML 郵件
 func BuildInviteEmailHTML(data InviteEmailData) (string, string) {
 	roleLabel := "可編輯修改 (Editor)"
@@ -81,16 +98,21 @@ func BuildInviteEmailHTML(data InviteEmailData) (string, string) {
 		roleLabel = "僅供檢視 (Viewer)"
 	}
 
-	inviterDisplay := html.EscapeString(data.InviterName)
-	if inviterDisplay == "" {
-		inviterDisplay = html.EscapeString(data.InviterEmail)
+	rawInviter := sanitizeHeaderText(data.InviterName)
+	if rawInviter == "" {
+		rawInviter = sanitizeHeaderText(data.InviterEmail)
 	}
-	wsDisplay := html.EscapeString(data.WorkspaceName)
-	if wsDisplay == "" {
-		wsDisplay = "團隊工作區"
+	rawWs := sanitizeHeaderText(data.WorkspaceName)
+	if rawWs == "" {
+		rawWs = "團隊工作區"
 	}
 
-	subject := fmt.Sprintf("%s 邀請你加入 Nraft.do 工作區「%s」", inviterDisplay, wsDisplay)
+	subject := fmt.Sprintf("%s 邀請你加入 Nraft.do 工作區「%s」", rawInviter, rawWs)
+
+	inviterDisplay := html.EscapeString(rawInviter)
+	wsDisplay := html.EscapeString(rawWs)
+	escapedSubject := html.EscapeString(subject)
+	escapedMagicLink := html.EscapeString(data.MagicLink)
 
 	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="zh-TW">
@@ -196,13 +218,13 @@ func BuildInviteEmailHTML(data InviteEmailData) (string, string) {
   </table>
 </body>
 </html>`,
-		subject,
+		escapedSubject,
 		inviterDisplay,
 		wsDisplay,
 		roleLabel,
-		data.MagicLink,
-		data.MagicLink,
-		data.MagicLink,
+		escapedMagicLink,
+		escapedMagicLink,
+		escapedMagicLink,
 	)
 
 	return subject, htmlBody
@@ -257,7 +279,10 @@ func (m *Mailer) sendViaSMTPWithContext(ctx context.Context, envelopeFrom, toEma
 
 	addr := fmt.Sprintf("%s:%d", m.SMTPHost, m.SMTPPort)
 	netDialer := &net.Dialer{Timeout: 10 * time.Second}
-	tlsConfig := &tls.Config{ServerName: m.SMTPHost}
+	tlsConfig := &tls.Config{
+		ServerName: m.SMTPHost,
+		MinVersion: tls.VersionTLS12,
+	}
 
 	var conn net.Conn
 	var err error
@@ -293,6 +318,8 @@ func (m *Mailer) sendViaSMTPWithContext(ctx context.Context, envelopeFrom, toEma
 			if err = c.StartTLS(tlsConfig); err != nil {
 				return fmt.Errorf("SMTP STARTTLS 交握失敗: %w", err)
 			}
+		} else if !isLoopbackSMTPHost(m.SMTPHost) {
+			return fmt.Errorf("遠端 SMTP 伺服器 %s:%d 不支援 STARTTLS，拒絕明文傳送", m.SMTPHost, m.SMTPPort)
 		}
 	}
 
@@ -367,8 +394,8 @@ func (m *Mailer) SendInviteEmail(ctx context.Context, data InviteEmailData, toEm
 			log.Printf("[Nraft.do Mailer] 🚀 已透過 Resend API 成功發送邀請信至 %s", safeTo)
 			return nil
 		}
-		respBytes, _ := io.ReadAll(resp.Body)
-		log.Printf("[Nraft.do Mailer] ⚠️ Resend 回應非 2xx: %s", string(respBytes))
+		respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
+		log.Printf("[Nraft.do Mailer] ⚠️ Resend 回應非 2xx (status=%d): %s", resp.StatusCode, string(respBytes))
 	}
 
 	// 2. 備選使用標準 SMTP (若配置了 SMTP_HOST)
@@ -389,7 +416,7 @@ func (m *Mailer) SendInviteEmail(ctx context.Context, data InviteEmailData, toEm
 		return nil
 	}
 
-	// 3. 若皆未配置，記錄日誌並返回指示
-	log.Printf("[Nraft.do Mailer] ℹ️ 未檢測到 RESEND_API_KEY 或 SMTP_HOST。Magic Link: %s", data.MagicLink)
+	// 3. 若皆未配置，記錄日誌（絕不明文輸出敏感 Magic Link Token）並返回指示
+	log.Printf("[Nraft.do Mailer] ℹ️ 未檢測到 RESEND_API_KEY 或 SMTP_HOST，無法寄送邀請信（收件人: %s，工作區: %s）", safeTo, sanitizeHeaderText(data.WorkspaceName))
 	return fmt.Errorf("伺服器尚未配置 RESEND_API_KEY 或 SMTP_HOST 郵件外送服務")
 }

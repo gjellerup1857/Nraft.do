@@ -271,6 +271,11 @@ func (h *SyncHandler) SyncDocWithConflictCheck(w http.ResponseWriter, r *http.Re
 		http.Error(w, `{"error":"Invalid document ID"}`, http.StatusBadRequest)
 		return
 	}
+	req.ClientDoc.ParentDocID = strings.TrimSpace(req.ClientDoc.ParentDocID)
+	if req.ClientDoc.ParentDocID != "" && !isSafeDocID(req.ClientDoc.ParentDocID) {
+		http.Error(w, `{"error":"Invalid parent document ID"}`, http.StatusBadRequest)
+		return
+	}
 
 	userID := auth.GetUserID(r)
 
@@ -465,6 +470,12 @@ func (h *SyncHandler) SyncDocWithConflictCheck(w http.ResponseWriter, r *http.Re
 		req.ClientDoc.Revision = serverDoc.Revision + 1
 	} else {
 		req.ClientDoc.Revision = 1
+	}
+	// 持久化前一律清洗非空 PublicSlug，徹底防範路徑穿越
+	if strings.TrimSpace(req.ClientDoc.PublicSlug) != "" {
+		req.ClientDoc.PublicSlug = publish.SanitizeSlug(req.ClientDoc.PublicSlug)
+	} else {
+		req.ClientDoc.PublicSlug = ""
 	}
 	excerpt := populateDocDerivedFields(&req.ClientDoc)
 

@@ -349,7 +349,7 @@ func (h *TaskHandler) PatchReminder(w http.ResponseWriter, r *http.Request) {
 		if r2Pub := h.effectiveR2Publisher(); r2Pub != nil && wsOwnerEmail != "" {
 			docSnap := doc
 			dispatchR2Job(h.effectiveR2Queue(), "doc:"+wsID+":"+docSnap.ID, func(ctx context.Context) error {
-				err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, "", docSnap.ID, docSnap)
+				err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, docSnap.FolderID, docSnap.ID, docSnap)
 				logR2SyncErr("SyncWorkspaceDoc", wsID, docSnap.ID, err)
 				return err
 			})
@@ -602,7 +602,7 @@ func (h *TaskHandler) DeleteNotification(w http.ResponseWriter, r *http.Request)
 				if r2Pub := h.effectiveR2Publisher(); r2Pub != nil && wsOwnerEmail != "" {
 					docSnap := doc
 					dispatchR2Job(h.effectiveR2Queue(), "doc:"+wsID+":"+docSnap.ID, func(ctx context.Context) error {
-						err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, "", docSnap.ID, docSnap)
+						err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, docSnap.FolderID, docSnap.ID, docSnap)
 						logR2SyncErr("SyncWorkspaceDoc", wsID, docSnap.ID, err)
 						return err
 					})
@@ -770,7 +770,7 @@ func (h *TaskHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	if r2Pub := h.effectiveR2Publisher(); r2Pub != nil && wsOwnerEmail != "" {
 		docSnap := doc
 		dispatchR2Job(h.effectiveR2Queue(), "doc:"+wsID+":"+docSnap.ID, func(ctx context.Context) error {
-			err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, "", docSnap.ID, docSnap)
+			err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, docSnap.FolderID, docSnap.ID, docSnap)
 			logR2SyncErr("SyncWorkspaceDoc", wsID, docSnap.ID, err)
 			return err
 		})
@@ -879,8 +879,16 @@ func (h *TaskHandler) CreatePublicBlockComment(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	wsID, foundDoc, err := h.DocHandler.FindDocLocation(docID)
-	if err != nil || foundDoc.DeletedAt > 0 {
+	wsID, foundDoc, statusCode, err := h.DocHandler.findDocLocationForRequest(r, docID)
+	if err != nil {
+		if statusCode == http.StatusBadRequest {
+			http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
+		} else {
+			http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		}
+		return
+	}
+	if foundDoc.DeletedAt > 0 {
 		http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
 		return
 	}
@@ -1004,7 +1012,7 @@ func (h *TaskHandler) CreatePublicBlockComment(w http.ResponseWriter, r *http.Re
 	if r2Pub := h.effectiveR2Publisher(); r2Pub != nil && wsOwnerEmail != "" {
 		docSnap := doc
 		dispatchR2Job(h.effectiveR2Queue(), "doc:"+wsID+":"+docSnap.ID, func(ctx context.Context) error {
-			err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, "", docSnap.ID, docSnap)
+			err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, docSnap.FolderID, docSnap.ID, docSnap)
 			logR2SyncErr("SyncWorkspaceDoc", wsID, docSnap.ID, err)
 			return err
 		})
@@ -1035,8 +1043,16 @@ func (h *TaskHandler) TogglePublicBlockReaction(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	wsID, foundDoc, err := h.DocHandler.FindDocLocation(docID)
-	if err != nil || foundDoc.DeletedAt > 0 {
+	wsID, foundDoc, statusCode, err := h.DocHandler.findDocLocationForRequest(r, docID)
+	if err != nil {
+		if statusCode == http.StatusBadRequest {
+			http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
+		} else {
+			http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		}
+		return
+	}
+	if foundDoc.DeletedAt > 0 {
 		http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
 		return
 	}
@@ -1164,7 +1180,7 @@ func (h *TaskHandler) TogglePublicBlockReaction(w http.ResponseWriter, r *http.R
 	if r2Pub := h.effectiveR2Publisher(); r2Pub != nil && wsOwnerEmail != "" {
 		docSnap := doc
 		dispatchR2Job(h.effectiveR2Queue(), "doc:"+wsID+":"+docSnap.ID, func(ctx context.Context) error {
-			err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, "", docSnap.ID, docSnap)
+			err := r2Pub.SyncWorkspaceDoc(ctx, wsOwnerEmail, wsID, docSnap.FolderID, docSnap.ID, docSnap)
 			logR2SyncErr("SyncWorkspaceDoc", wsID, docSnap.ID, err)
 			return err
 		})

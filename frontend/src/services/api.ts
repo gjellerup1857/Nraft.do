@@ -68,6 +68,21 @@ export class ApiService {
     return res.json();
   }
 
+  public static async getAuthConfig(): Promise<{ googleClientId: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/auth/config`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return { googleClientId: '' };
+      const json = await res.json();
+      const id = typeof json?.data?.googleClientId === 'string' ? json.data.googleClientId.trim() : '';
+      return { googleClientId: id };
+    } catch {
+      return { googleClientId: '' };
+    }
+  }
+
   public static async register(email: string, password: string) {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',

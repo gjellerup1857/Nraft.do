@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -146,6 +147,28 @@ func (h *DocHandler) GetMeta(w http.ResponseWriter, r *http.Request) {
 		meta.DocMeta = activeDocs
 	}
 
+	// 一律清空內部邀請與撤銷治理欄位，禁止對外暴露
+	meta.ActiveInviteTokens = nil
+	meta.RevokedInviteTokens = nil
+	meta.MemberRevokedAfter = nil
+
+	// 雙重縱深防線：對 viewer 與非工作區成員（wsRole == ""）嚴格脫敏敏感設定、金鑰與成員名單
+	if wsRole == "" {
+		meta.Settings = model.WorkspaceSettings{}
+		meta.Members = nil
+	} else if wsRole == "viewer" {
+		meta.Settings.AIKey = ""
+		meta.Settings.CFAPIToken = ""
+		if len(meta.Settings.CustomPlugins) > 0 {
+			sanitizedPlugins := make([]model.CustomPluginManifest, len(meta.Settings.CustomPlugins))
+			copy(sanitizedPlugins, meta.Settings.CustomPlugins)
+			for i := range sanitizedPlugins {
+				sanitizedPlugins[i].WebhookSecret = ""
+			}
+			meta.Settings.CustomPlugins = sanitizedPlugins
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"code": 0,
@@ -157,6 +180,14 @@ func (h *DocHandler) GetMeta(w http.ResponseWriter, r *http.Request) {
 func (h *DocHandler) GetDoc(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "ws")
 	docID := chi.URLParam(r, "id")
+	if !isSafeDocID(wsID) || !isSafeDocID(docID) {
+		http.Error(w, `{"error":"Invalid workspace or document ID"}`, http.StatusBadRequest)
+		return
+	}
+
+	userID := auth.GetUserID(r)
+	wsRole, _ := r.Context().Value(WorkspaceRoleKey).(string)
+	userEmail, _ := r.Context().Value(UserEmailKey).(string)
 
 	unlock := h.rLockWorkspace(wsID)
 	defer unlock()
@@ -173,22 +204,36 @@ func (h *DocHandler) GetDoc(w http.ResponseWriter, r *http.Request) {
 	_ = storage.ReadJSON(h.getGraphPath(wsID), &graph)
 	backlinkIDs := graph.Backlinks[docID]
 
-	// 查閱反向連結文檔的標題與權威 FolderID
+	// 查閱反向連結文檔的標題與權威 FolderID（跳過已軟刪除文檔，並對非工作區成員嚴格過濾權限與脫敏 PII）
 	var backlinks []model.DocSummary
 	var meta model.WorkspaceMeta
 	if storage.ReadJSON(h.getMetaPath(wsID), &meta) == nil {
 		for _, blkID := range backlinkIDs {
-			if summary, ok := meta.DocMeta[blkID]; ok {
-				backlinks = append(backlinks, summary)
+			if !isSafeDocID(blkID) {
+				continue
 			}
+			summary, ok := meta.DocMeta[blkID]
+			if !ok || summary.DeletedAt > 0 {
+				continue
+			}
+			if userID != "" && wsRole == "" {
+				var srcDoc model.Document
+				if storage.ReadJSON(h.getDocPath(wsID, blkID), &srcDoc) != nil || srcDoc.DeletedAt > 0 {
+					continue
+				}
+				if GetDocUserRole(wsRole, userEmail, srcDoc) == "" {
+					continue
+				}
+				summary.Collaborators = nil
+				summary.OwnerEmail = ""
+			}
+			backlinks = append(backlinks, summary)
 		}
 		doc.FolderID = resolveAuthoritativeDocFolderID(&meta, docID, doc.FolderID)
 	} else {
 		doc.FolderID = normalizeFolderID(doc.FolderID)
 	}
 
-	wsRole, _ := r.Context().Value(WorkspaceRoleKey).(string)
-	userEmail, _ := r.Context().Value(UserEmailKey).(string)
 	effectiveRole := GetDocUserRole(wsRole, userEmail, doc)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -294,6 +339,11 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
 		return
 	}
+	doc.ParentDocID = strings.TrimSpace(doc.ParentDocID)
+	if doc.ParentDocID != "" && !isSafeDocID(doc.ParentDocID) {
+		http.Error(w, `{"error":"Invalid parent document ID"}`, http.StatusBadRequest)
+		return
+	}
 
 	unlock := h.lockWorkspace(wsID)
 
@@ -379,6 +429,12 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 		}
 		doc.Revision = existingDoc.Revision + 1
 	} else {
+		// 建立全新文件時阻斷搶註已存在於其他工作區的 docID，防止跨租戶公開分享連結劫持
+		if existingWsID, _, findErr := h.FindDocLocation(docID); findErr == nil && existingWsID != "" && existingWsID != wsID {
+			unlock()
+			http.Error(w, `{"error":"Conflict: document ID already exists in another workspace"}`, http.StatusConflict)
+			return
+		}
 		doc.Revision = 1
 	}
 
@@ -428,6 +484,13 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 		doc.ThemePreset = doc.PageStyle.Theme
 	}
 
+	// 持久化前一律清洗非空 PublicSlug，徹底防範路徑穿越
+	if strings.TrimSpace(doc.PublicSlug) != "" {
+		doc.PublicSlug = publish.SanitizeSlug(doc.PublicSlug)
+	} else {
+		doc.PublicSlug = ""
+	}
+
 	// 解析出邊 (Outgoing Links)、內文 #標籤 (Tags) 與純文字摘錄
 	excerpt := populateDocDerivedFields(&doc)
 
@@ -452,9 +515,9 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 若變更了 PublicSlug，在鎖內驗證歸屬並清理本地舊檔案，鎖外分派 R2 清理
+	// 若變更了 PublicSlug，在鎖內驗證歸屬並安全清理本地舊檔案，鎖外分派 R2 清理
 	if oldSlug != "" && oldSlug != doc.PublicSlug {
-		_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", oldSlug+".html"))
+		safeDeleteLocalPublicHTML(h.DataDir, wsID, oldSlug)
 		if releasePublicSlugIfOwned(h.DataDir, wsID, docID, oldSlug) && h.R2Publisher != nil {
 			r2Pub := h.R2Publisher
 			oldSlugCopy := oldSlug
@@ -514,6 +577,10 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 // QuickCreateDoc 快速根據標題建立文件（預設私有 IsPublic=false；R2 寫入全面移出寫鎖）
 func (h *DocHandler) QuickCreateDoc(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "ws")
+	if !isSafeDocID(wsID) {
+		http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
+		return
+	}
 
 	var req struct {
 		Title       string `json:"title"`
@@ -523,6 +590,11 @@ func (h *DocHandler) QuickCreateDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req)
+	}
+	req.ParentDocID = strings.TrimSpace(req.ParentDocID)
+	if req.ParentDocID != "" && !isSafeDocID(req.ParentDocID) {
+		http.Error(w, `{"error":"Invalid parent document ID"}`, http.StatusBadRequest)
+		return
 	}
 
 	unlock := h.lockWorkspace(wsID)
@@ -1459,25 +1531,78 @@ func (h *DocHandler) DeleteFolder(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// FindDocLocation 在全域所有工作區中檢索指定文檔
+// FindDocLocation 在全域所有工作區中檢索指定文檔；優先回傳活躍且已設為公開／具協作模式之匹配工作區，避免字典序前置私有檔遮蔽真正公開檔
 func (h *DocHandler) FindDocLocation(docID string) (string, model.Document, error) {
+	if !isSafeDocID(docID) {
+		return "", model.Document{}, fmt.Errorf("invalid document id")
+	}
 	wsDir := filepath.Join(h.DataDir, "workspaces")
 	entries, err := os.ReadDir(wsDir)
 	if err != nil {
 		return "", model.Document{}, err
 	}
 
+	var bestWsID string
+	var bestDoc model.Document
+	bestScore := -1
+
 	for _, entry := range entries {
-		if entry.IsDir() {
-			wsID := entry.Name()
-			docPath := h.getDocPath(wsID, docID)
-			var doc model.Document
-			if err := storage.ReadJSON(docPath, &doc); err == nil {
-				return wsID, doc, nil
+		if !entry.IsDir() {
+			continue
+		}
+		wsID := entry.Name()
+		if !isSafeDocID(wsID) {
+			continue
+		}
+		docPath := h.getDocPath(wsID, docID)
+		var doc model.Document
+		if err := storage.ReadJSON(docPath, &doc); err != nil {
+			continue
+		}
+		score := 0
+		if doc.DeletedAt == 0 {
+			score = 1
+			if len(doc.Collaborators) > 0 {
+				score = 2
+			}
+			if doc.IsPublic || doc.CollaborationMode == "link_edit" || doc.CollaborationMode == "link_view" {
+				score = 3
+			}
+		}
+		if score > bestScore {
+			bestScore = score
+			bestWsID = wsID
+			bestDoc = doc
+			if bestScore == 3 {
+				break
 			}
 		}
 	}
+	if bestScore >= 0 {
+		return bestWsID, bestDoc, nil
+	}
 	return "", model.Document{}, fmt.Errorf("document not found")
+}
+
+// findDocLocationForRequest 支援公開路由透過可選 ?ws=<wsID> 精準鎖定目標工作區；未指定時回退 FindDocLocation
+func (h *DocHandler) findDocLocationForRequest(r *http.Request, docID string) (string, model.Document, int, error) {
+	if r != nil {
+		if reqWs := strings.TrimSpace(r.URL.Query().Get("ws")); reqWs != "" {
+			if !isSafeDocID(reqWs) {
+				return "", model.Document{}, http.StatusBadRequest, fmt.Errorf("invalid workspace id")
+			}
+			var doc model.Document
+			if err := storage.ReadJSON(h.getDocPath(reqWs, docID), &doc); err != nil {
+				return "", model.Document{}, http.StatusNotFound, err
+			}
+			return reqWs, doc, 0, nil
+		}
+	}
+	wsID, doc, err := h.FindDocLocation(docID)
+	if err != nil {
+		return "", model.Document{}, http.StatusNotFound, err
+	}
+	return wsID, doc, 0, nil
 }
 
 func isPlaceholderCardTitle(raw string) bool {
@@ -1512,7 +1637,68 @@ func extractDocPlainExcerpt(blocks []model.Block) string {
 	return ""
 }
 
-// syncSubDocTitleToParent 在工作區鎖定期間將子頁/卡片的最新標題與首行摘錄回寫父文件對應區塊中的佔位或舊標題；
+// extractTodoSubDocExcerpt 從任務詳情子頁萃取最多 3 段非空區塊摘要並以「 · 」串接
+func extractTodoSubDocExcerpt(blocks []model.Block) string {
+	var parts []string
+	for _, blk := range blocks {
+		if blk.Type == "divider" || blk.Type == "page_break" {
+			continue
+		}
+		var text string
+		if blk.Type == "card" || blk.Type == "page" {
+			if blk.Meta != nil {
+				if ct, ok := blk.Meta["cardTitle"].(string); ok {
+					text = strings.TrimSpace(ct)
+				}
+			}
+			if text == "" {
+				text = strings.TrimSpace(blk.Content)
+			}
+			if isPlaceholderCardTitle(text) {
+				text = ""
+			}
+		} else {
+			text = strings.TrimSpace(blk.Content)
+			if isPlaceholderCardExcerpt(text) {
+				text = ""
+			}
+		}
+		if text == "" {
+			continue
+		}
+		parts = append(parts, text)
+		if len(parts) >= 3 {
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	joined := strings.Join(parts, " · ")
+	runes := []rune(joined)
+	if len(runes) > 90 {
+		return string(runes[:90]) + "..."
+	}
+	return joined
+}
+
+// isSubDocCarrierBlock 判斷區塊是否可攜帶真實子文檔（卡片、子頁面，或轉換為詳情頁的待辦任務）
+func isSubDocCarrierBlock(blk model.Block) bool {
+	if blk.Meta == nil {
+		return false
+	}
+	grp, _ := blk.Meta["group"].(string)
+	if blk.Type == "card" || blk.Type == "page" || grp == "card" || grp == "page" {
+		return true
+	}
+	if blk.Type == "todo" {
+		subID, _ := blk.Meta["subDocId"].(string)
+		return strings.TrimSpace(subID) != ""
+	}
+	return false
+}
+
+// syncSubDocTitleToParent 在工作區鎖定期間將子頁/卡片/任務詳情頁的最新標題與摘錄回寫父文件對應區塊；
 // 若父文件本身已公開，同步重渲染靜態公開頁並回傳待鎖釋放後執行的 R2 上傳任務。
 func (h *DocHandler) syncSubDocTitleToParent(wsID string, childDoc model.Document, prevTitle, excerpt string) []func() {
 	parentID := strings.TrimSpace(childDoc.ParentDocID)
@@ -1524,7 +1710,7 @@ func (h *DocHandler) syncSubDocTitleToParent(wsID string, childDoc model.Documen
 			}
 		}
 	}
-	if parentID == "" || parentID == childDoc.ID || isPlaceholderCardTitle(childDoc.Title) {
+	if parentID == "" || parentID == childDoc.ID || !isSafeDocID(parentID) {
 		return nil
 	}
 
@@ -1534,27 +1720,41 @@ func (h *DocHandler) syncSubDocTitleToParent(wsID string, childDoc model.Documen
 		return nil
 	}
 
+	hasValidTitle := !isPlaceholderCardTitle(childDoc.Title)
 	cleanPrev := strings.TrimSpace(prevTitle)
+	todoExcerpt := extractTodoSubDocExcerpt(childDoc.Blocks)
 	changed := false
 	for i := range parentDoc.Blocks {
 		blk := &parentDoc.Blocks[i]
-		if (blk.Type != "card" && blk.Type != "page") || blk.Meta == nil {
+		if !isSubDocCarrierBlock(*blk) {
 			continue
 		}
 		subID, _ := blk.Meta["subDocId"].(string)
 		if subID != childDoc.ID {
 			continue
 		}
-		if isPlaceholderCardTitle(blk.Content) || (cleanPrev != "" && strings.TrimSpace(blk.Content) == cleanPrev) {
-			blk.Content = childDoc.Title
-			changed = true
+		if hasValidTitle {
+			if isPlaceholderCardTitle(blk.Content) || (cleanPrev != "" && strings.TrimSpace(blk.Content) == cleanPrev) {
+				if blk.Content != childDoc.Title {
+					blk.Content = childDoc.Title
+					changed = true
+				}
+			}
+			currCardTitle, _ := blk.Meta["cardTitle"].(string)
+			if isPlaceholderCardTitle(currCardTitle) || (cleanPrev != "" && strings.TrimSpace(currCardTitle) == cleanPrev) {
+				if currCardTitle != childDoc.Title {
+					blk.Meta["cardTitle"] = childDoc.Title
+					changed = true
+				}
+			}
 		}
-		currCardTitle, _ := blk.Meta["cardTitle"].(string)
-		if isPlaceholderCardTitle(currCardTitle) || (cleanPrev != "" && strings.TrimSpace(currCardTitle) == cleanPrev) {
-			blk.Meta["cardTitle"] = childDoc.Title
-			changed = true
-		}
-		if excerpt != "" {
+		if blk.Type == "todo" {
+			currExcerpt, _ := blk.Meta["cardExcerpt"].(string)
+			if currExcerpt != todoExcerpt {
+				blk.Meta["cardExcerpt"] = todoExcerpt
+				changed = true
+			}
+		} else if hasValidTitle && excerpt != "" {
 			currExcerpt, _ := blk.Meta["cardExcerpt"].(string)
 			if isPlaceholderCardExcerpt(currExcerpt) {
 				blk.Meta["cardExcerpt"] = excerpt
@@ -1575,6 +1775,7 @@ func (h *DocHandler) syncSubDocTitleToParent(wsID string, childDoc model.Documen
 		}
 	}
 	_ = storage.WriteJSONAtomic(parentPath, parentDoc)
+	syncDocToIndex(h.DataDir, wsID, parentDoc, ResolveWorkspaceOwnerEmail(h.DataDir, wsID))
 	if h.R2Publisher != nil {
 		if ownerEmail := ResolveWorkspaceOwnerEmail(h.DataDir, wsID); ownerEmail != "" {
 			r2Pub := h.R2Publisher
@@ -1782,11 +1983,7 @@ func (h *DocHandler) collectPublicSubDocs(wsID string, rootDoc model.Document, m
 			continue
 		}
 		for _, blk := range curr.doc.Blocks {
-			if blk.Meta == nil {
-				continue
-			}
-			grp, _ := blk.Meta["group"].(string)
-			if blk.Type != "card" && blk.Type != "page" && grp != "card" && grp != "page" {
+			if !isSubDocCarrierBlock(blk) {
 				continue
 			}
 			subID, _ := blk.Meta["subDocId"].(string)
@@ -1857,8 +2054,16 @@ func (h *DocHandler) GetPublicSharedDoc(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	wsID, doc, err := h.FindDocLocation(docID)
-	if err != nil || doc.DeletedAt > 0 {
+	wsID, doc, statusCode, err := h.findDocLocationForRequest(r, docID)
+	if err != nil {
+		if statusCode == http.StatusBadRequest {
+			http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
+		} else {
+			http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		}
+		return
+	}
+	if doc.DeletedAt > 0 {
 		http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
 		return
 	}
@@ -1933,9 +2138,13 @@ func (h *DocHandler) SavePublicSharedDoc(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	wsID, existingDoc, err := h.FindDocLocation(docID)
+	wsID, existingDoc, statusCode, err := h.findDocLocationForRequest(r, docID)
 	if err != nil {
-		http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		if statusCode == http.StatusBadRequest {
+			http.Error(w, `{"error":"Invalid workspace ID"}`, http.StatusBadRequest)
+		} else {
+			http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		}
 		return
 	}
 
@@ -1964,15 +2173,23 @@ func (h *DocHandler) SavePublicSharedDoc(w http.ResponseWriter, r *http.Request)
 
 	unlock := h.lockWorkspace(wsID)
 
-	// 加鎖後重新讀取磁碟最新文件，避免併發寫入導致 oldSubDocIDs 過期或覆蓋既有欄位
+	// 加鎖後重新讀取磁碟最新文件並複驗寫入權限（防止權限降級或刪除造成的 TOCTOU 越權寫入）
 	docPath := h.getDocPath(wsID, docID)
 	var freshDoc model.Document
-	if err := storage.ReadJSON(docPath, &freshDoc); err == nil {
-		existingDoc = freshDoc
+	if err := storage.ReadJSON(docPath, &freshDoc); err != nil {
+		unlock()
+		http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		return
 	}
+	existingDoc = freshDoc
 	if existingDoc.DeletedAt > 0 {
 		unlock()
 		http.Error(w, `{"error":"Document not found"}`, http.StatusNotFound)
+		return
+	}
+	if freshRole := GetDocUserRole(reqWsRole, reqUserEmail, existingDoc); freshRole != "owner" && freshRole != "editor" {
+		unlock()
+		http.Error(w, `{"error":"Forbidden: 您沒有編輯此文章的權限"}`, http.StatusForbidden)
 		return
 	}
 
@@ -2045,10 +2262,14 @@ func (h *DocHandler) SavePublicSharedDoc(w http.ResponseWriter, r *http.Request)
 		dispatchWorkspaceMetaR2Sync(h.R2Queue, r2Pub, h.DataDir, wsID, ownerEmail)
 	}
 
+	isPrivilegedViewer := reqWsRole == "owner" || reqWsRole == "editor" || reqWsRole == "viewer" ||
+		(reqUserEmail != "" && existingDoc.OwnerEmail != "" && strings.EqualFold(existingDoc.OwnerEmail, reqUserEmail))
+	respDoc := sanitizeDocForPublicView(existingDoc, !isPrivilegedViewer)
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"code":              0,
-		"data":              existingDoc,
+		"data":              respDoc,
 		"deletedSubDocIds":  deletedSubDocIDs,
 		"restoredSubDocIds": restoredSubDocIDs,
 	})
@@ -2258,28 +2479,71 @@ func (h *DocHandler) ListSharedWithMeDocs(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// isSafeDocID 驗證文檔 ID 不含路徑分隔符或目錄穿越字元，防止拼接 docs/<id>.json 時越界讀寫
+// isSafeDocID 嚴格白名單驗證識別字：僅允許 ASCII 英數字、'_'、'-' 及單點 '.'（長度 1..128，不以 '.' 開頭，禁止 ".."、':'、'/'、'\'、'%'、空白與控制字元）
 func isSafeDocID(id string) bool {
-	trimmed := strings.TrimSpace(id)
-	if trimmed == "" || trimmed == "." || trimmed == ".." {
+	if len(id) == 0 || len(id) > 128 {
 		return false
 	}
-	if strings.ContainsAny(trimmed, "/\\") || strings.Contains(trimmed, "..") {
+	if id[0] == '.' || strings.Contains(id, "..") {
 		return false
 	}
-	return filepath.Base(trimmed) == trimmed
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
 }
 
-// extractBlockSubDocIDs 提取文檔區塊中所有卡片/子頁引用的有效 subDocId（去重、安全驗證且排除自身）
+// isSafePublicSlugSegment 驗證本地公開靜態頁檔名段（嚴格白名單：允許安全 ASCII 識別字或經清洗之 Unicode 字母/數字與 '_-.', 徹底禁止路徑穿越與控制字元）
+func isSafePublicSlugSegment(slug string) bool {
+	if isSafeDocID(slug) {
+		return true
+	}
+	if slug == "" || len(slug) > 240 || slug[0] == '.' || strings.Contains(slug, "..") {
+		return false
+	}
+	if strings.ContainsAny(slug, "/\\:%*?\"<>|\x00 \t\r\n") {
+		return false
+	}
+	runeCount := 0
+	for _, r := range slug {
+		runeCount++
+		if runeCount > 128 {
+			return false
+		}
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return filepath.Base(slug) == slug
+}
+
+// safeDeleteLocalPublicHTML 安全刪除指定工作區 public 目錄下之單一靜態 .html 檔，徹底防範透過未清洗 PublicSlug 達成任意路徑穿越刪檔
+func safeDeleteLocalPublicHTML(dataDir, wsID, slug string) {
+	if !isSafeDocID(wsID) || !isSafePublicSlugSegment(slug) {
+		return
+	}
+	publicDir := filepath.Clean(filepath.Join(dataDir, "workspaces", wsID, "public"))
+	targetPath := filepath.Clean(filepath.Join(publicDir, slug+".html"))
+	rel, err := filepath.Rel(publicDir, targetPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "..") || strings.ContainsAny(rel, "/\\") {
+		return
+	}
+	_ = storage.DeleteFile(targetPath)
+}
+
+// extractBlockSubDocIDs 提取文檔區塊中所有卡片/子頁/任務詳情頁引用的有效 subDocId（去重、安全驗證且排除自身）
 func extractBlockSubDocIDs(doc model.Document) []string {
 	seen := make(map[string]bool)
 	var ids []string
 	for _, blk := range doc.Blocks {
-		if blk.Meta == nil {
-			continue
-		}
-		grp, _ := blk.Meta["group"].(string)
-		if blk.Type != "card" && blk.Type != "page" && grp != "card" && grp != "page" {
+		if !isSubDocCarrierBlock(blk) {
 			continue
 		}
 		subID, _ := blk.Meta["subDocId"].(string)
@@ -2394,10 +2658,10 @@ func (h *DocHandler) cleanupDocLocalPublic(wsID, docID string, doc *model.Docume
 		slug = strings.TrimSpace(doc.PublicSlug)
 	}
 	if slug != "" {
-		_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", slug+".html"))
+		safeDeleteLocalPublicHTML(h.DataDir, wsID, slug)
 	}
 	if slug != docID {
-		_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", docID+".html"))
+		safeDeleteLocalPublicHTML(h.DataDir, wsID, docID)
 	}
 	if slug == "" {
 		return docID
@@ -2933,6 +3197,10 @@ func (h *DocHandler) MoveDoc(w http.ResponseWriter, r *http.Request) {
 	if req.TargetWorkspaceID == "" {
 		req.TargetWorkspaceID = wsID
 	}
+	if !isSafeDocID(wsID) || !isSafeDocID(docID) || !isSafeDocID(req.TargetWorkspaceID) {
+		http.Error(w, `{"error":"Invalid workspace or document ID"}`, http.StatusBadRequest)
+		return
+	}
 	req.TargetFolderID = normalizeFolderID(req.TargetFolderID)
 
 	// 檢查目標工作區權限 (如果跨工作區)
@@ -3126,10 +3394,10 @@ func (h *DocHandler) MoveDoc(w http.ResponseWriter, r *http.Request) {
 		doc.OutgoingLinks = filterCrossWorkspaceOutgoingLinks(doc.OutgoingLinks, movedSet, &targetMeta)
 		doc.WorkspaceID = req.TargetWorkspaceID
 
-		// 先清理來源本地公開 HTML，並若為公開文件則轉移全域 Slug 歸屬與重建目標區公開頁
-		_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", docID+".html"))
+		// 先安全清理來源本地公開 HTML，並若為公開文件則轉移全域 Slug 歸屬與重建目標區公開頁
+		safeDeleteLocalPublicHTML(h.DataDir, wsID, docID)
 		if doc.PublicSlug != "" && doc.PublicSlug != docID {
-			_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", doc.PublicSlug+".html"))
+			safeDeleteLocalPublicHTML(h.DataDir, wsID, doc.PublicSlug)
 		}
 		if doc.IsPublic {
 			slug := doc.PublicSlug
@@ -3208,9 +3476,9 @@ func (h *DocHandler) MoveDoc(w http.ResponseWriter, r *http.Request) {
 					subDoc.ParentDocID = docID
 				}
 
-				_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", subID+".html"))
+				safeDeleteLocalPublicHTML(h.DataDir, wsID, subID)
 				if subDoc.PublicSlug != "" && subDoc.PublicSlug != subID {
-					_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", subDoc.PublicSlug+".html"))
+					safeDeleteLocalPublicHTML(h.DataDir, wsID, subDoc.PublicSlug)
 				}
 				if subDoc.IsPublic {
 					subSlug := subDoc.PublicSlug

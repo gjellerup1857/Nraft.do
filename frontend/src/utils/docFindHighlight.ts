@@ -99,6 +99,8 @@ export function findMatchesInSegment(
   return results;
 }
 
+export const MAX_SEARCH_REGEX_LENGTH = 200;
+
 export function buildSearchRegex(
   query: string,
   patternType: 'text' | 'regex',
@@ -109,6 +111,7 @@ export function buildSearchRegex(
   if (!q) return null;
   try {
     if (patternType === 'regex') {
+      if (q.length > MAX_SEARCH_REGEX_LENGTH) return null;
       return new RegExp(q, caseSensitive ? 'g' : 'gi');
     }
     const normalizedQuery = ignoreDiacritics

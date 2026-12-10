@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"nraft.do/backend/internal/auth"
 	"nraft.do/backend/internal/model"
 	"nraft.do/backend/internal/publish"
@@ -332,9 +333,9 @@ func (h *MCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				title = "未命名筆記"
 			}
 			content, _ := callParams.Arguments["content"].(string)
-			nowNano := time.Now().UnixNano()
 			nowMs := time.Now().UnixMilli()
-			docID := fmt.Sprintf("doc-%d", nowNano)
+			docID := "doc-" + uuid.New().String()
+			blkID := "blk-" + uuid.New().String()
 
 			wUnlock := lockWorkspace(h.DataDir, wsID)
 			ownerEmail := ResolveWorkspaceOwnerEmail(h.DataDir, wsID)
@@ -352,7 +353,7 @@ func (h *MCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				UpdatedAt:         nowMs,
 				Blocks: []model.Block{
 					{
-						ID:      fmt.Sprintf("blk-%d", nowNano),
+						ID:      blkID,
 						Type:    "paragraph",
 						Content: content,
 					},

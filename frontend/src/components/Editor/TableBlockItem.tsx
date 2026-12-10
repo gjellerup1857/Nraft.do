@@ -211,6 +211,9 @@ function EditableTableHeader({
         if (isComposingRef.current || ie.isComposing) return;
         emit(e.currentTarget as HTMLElement, false);
       }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+      }}
       onBlur={readOnly ? undefined : (e) => {
         if (isComposingRef.current) return;
         emit(e.currentTarget as HTMLElement, true);
@@ -245,6 +248,25 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
   // 欄位寬度拖曳調整 (Resizable Columns)
   const initialWidths: number[] = block.meta?.columnWidths || headers.map(() => 140);
   const [columnWidths, setColumnWidths] = useState<number[]>(initialWidths);
+
+  const columnWidthsRef = useRef<number[]>(columnWidths);
+  columnWidthsRef.current = columnWidths;
+  const latestBlockRef = useRef<Block>(block);
+  latestBlockRef.current = block;
+  const latestIndexRef = useRef<number>(index);
+  latestIndexRef.current = index;
+  const latestOnUpdateRef = useRef(onUpdate);
+  latestOnUpdateRef.current = onUpdate;
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resizeCleanupRef.current) {
+        resizeCleanupRef.current();
+        resizeCleanupRef.current = null;
+      }
+    };
+  }, []);
 
   // 當 headers 數量變化時自動校準寬度陣列
   useEffect(() => {
@@ -974,33 +996,42 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
     if (readOnly) return;
     e.preventDefault();
     e.stopPropagation();
+    if (resizeCleanupRef.current) {
+      resizeCleanupRef.current();
+      resizeCleanupRef.current = null;
+    }
     const startX = e.clientX;
-    const startWidth = columnWidths[colIdx] || 140;
+    const startWidth = columnWidthsRef.current[colIdx] || 140;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const deltaX = moveEvent.clientX - startX;
       const newWidth = Math.max(60, startWidth + deltaX);
-      setColumnWidths((prev) => {
-        const updated = [...prev];
-        updated[colIdx] = newWidth;
-        return updated;
-      });
+      const updated = [...columnWidthsRef.current];
+      updated[colIdx] = newWidth;
+      columnWidthsRef.current = updated;
+      setColumnWidths(updated);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
     };
 
     const handleMouseUp = () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      setColumnWidths((finalWidths) => {
-        onUpdate(index, block.content || '', {
-          ...block.meta,
-          tableHeaders: headers,
-          tableRows: rows,
-          columnWidths: finalWidths,
-        });
-        return finalWidths;
+      cleanup();
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
+      const latestBlock = latestBlockRef.current;
+      latestOnUpdateRef.current(latestIndexRef.current, latestBlock.content || '', {
+        ...latestBlock.meta,
+        tableHeaders: headersRef.current,
+        tableRows: rowsRef.current,
+        columnWidths: [...columnWidthsRef.current],
       });
     };
 
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   };
@@ -1287,7 +1318,8 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
       target.tagName !== 'TD' &&
       target.tagName !== 'TH' &&
       target.tagName !== 'INPUT' &&
-      target.tagName !== 'TEXTAREA'
+      target.tagName !== 'TEXTAREA' &&
+      !target.isContentEditable
     ) {
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();

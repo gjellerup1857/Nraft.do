@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,13 +30,135 @@ const (
 	defaultGoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v3/userinfo"
 )
 
+type ipRateWindow struct {
+	count   int
+	resetAt time.Time
+}
+
 type AuthHandler struct {
-	DataDir            string
-	R2Publisher        *publish.R2Publisher
-	GoogleTokenInfoURL string       // 選填：僅供測試注入本地 mock OAuth tokeninfo 端點
-	GoogleUserInfoURL  string       // 選填：僅供測試注入本地 mock OAuth userinfo 端點
-	GoogleClientID     string       // 選填：覆蓋 GOOGLE_CLIENT_ID 環境變數以校驗 aud/azp
-	HTTPClient         *http.Client // 選填：預設 10s Timeout
+	DataDir              string
+	R2Publisher          *publish.R2Publisher
+	GoogleTokenInfoURL   string       // 選填：僅供測試注入本地 mock OAuth tokeninfo 端點
+	GoogleUserInfoURL    string       // 選填：僅供測試注入本地 mock OAuth userinfo 端點
+	GoogleClientID       string       // 選填：覆蓋 GOOGLE_CLIENT_ID 環境變數以校驗 aud/azp
+	HTTPClient           *http.Client // 選填：預設 10s Timeout
+	EnforceProdChecks    bool         // 選填：僅供測試於 go test 中強制啟用生產級安全檢核（非測試環境恆為開啟）
+	LoginRateLimitPerMin int          // 選填：覆蓋單一 IP 每分鐘登入嘗試次數上限（生產預設 60）
+
+	loginRateMu      sync.Mutex
+	loginRateBuckets map[string]*ipRateWindow
+}
+
+var (
+	dummyBcryptOnce sync.Once
+	dummyBcryptHash []byte
+)
+
+func getDummyBcryptHash() []byte {
+	dummyBcryptOnce.Do(func() {
+		h, err := bcrypt.GenerateFromPassword([]byte("nraft-constant-time-dummy-password"), bcrypt.DefaultCost)
+		if err == nil {
+			dummyBcryptHash = h
+		}
+	})
+	return dummyBcryptHash
+}
+
+func (h *AuthHandler) isStrictAuthMode() bool {
+	return !testing.Testing() || h.EnforceProdChecks
+}
+
+func extractClientIP(r *http.Request) string {
+	addr := strings.TrimSpace(r.RemoteAddr)
+	if addr == "" {
+		return "unknown"
+	}
+	if host, _, err := net.SplitHostPort(addr); err == nil && host != "" {
+		return host
+	}
+	return addr
+}
+
+func (h *AuthHandler) allowLoginAttempt(r *http.Request) bool {
+	limit := h.LoginRateLimitPerMin
+	if limit <= 0 {
+		if h.isStrictAuthMode() {
+			limit = 60
+		} else {
+			limit = 600
+		}
+	}
+	ip := extractClientIP(r)
+	now := time.Now()
+
+	h.loginRateMu.Lock()
+	defer h.loginRateMu.Unlock()
+
+	if h.loginRateBuckets == nil {
+		h.loginRateBuckets = make(map[string]*ipRateWindow)
+	}
+	if len(h.loginRateBuckets) > 2048 {
+		for k, win := range h.loginRateBuckets {
+			if now.After(win.resetAt) {
+				delete(h.loginRateBuckets, k)
+			}
+		}
+	}
+	win, exists := h.loginRateBuckets[ip]
+	if !exists || now.After(win.resetAt) {
+		h.loginRateBuckets[ip] = &ipRateWindow{
+			count:   1,
+			resetAt: now.Add(time.Minute),
+		}
+		return true
+	}
+	if win.count >= limit {
+		return false
+	}
+	win.count++
+	return true
+}
+
+func parseStrictEmail(raw string) (string, bool) {
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return "", false
+	}
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" || len(trimmed) > 254 {
+		return "", false
+	}
+	addr, err := mail.ParseAddress(trimmed)
+	if err != nil || addr == nil {
+		return "", false
+	}
+	normalized := strings.ToLower(strings.TrimSpace(addr.Address))
+	if normalized == "" || normalized != trimmed {
+		return "", false
+	}
+	atIdx := strings.LastIndex(normalized, "@")
+	if atIdx <= 0 || atIdx >= len(normalized)-1 {
+		return "", false
+	}
+	domain := normalized[atIdx+1:]
+	if !strings.Contains(domain, ".") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return "", false
+	}
+	return normalized, true
+}
+
+func decodeAuthPayload(w http.ResponseWriter, r *http.Request, dst interface{}) (int, string) {
+	if r.Body == nil {
+		return http.StatusBadRequest, "Invalid request payload"
+	}
+	limited := http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := json.NewDecoder(limited).Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return http.StatusRequestEntityTooLarge, "Request payload too large"
+		}
+		return http.StatusBadRequest, "Invalid request payload"
+	}
+	return http.StatusOK, ""
 }
 
 type RegisterRequest struct {
@@ -153,12 +279,31 @@ var errEmailAlreadyRegistered = errors.New("email already registered")
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Email) == "" || req.Password == "" {
-		writeAuthErrorJSON(w, http.StatusBadRequest, "Invalid request payload")
+	if status, msg := decodeAuthPayload(w, r, &req); status != http.StatusOK {
+		writeAuthErrorJSON(w, status, msg)
 		return
 	}
 
-	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	normalizedEmail, validEmail := parseStrictEmail(req.Email)
+	if !validEmail {
+		writeAuthErrorJSON(w, http.StatusBadRequest, "Invalid email format")
+		return
+	}
+	req.Email = normalizedEmail
+
+	pwLen := len([]byte(req.Password))
+	if pwLen == 0 {
+		writeAuthErrorJSON(w, http.StatusBadRequest, "Password is required")
+		return
+	}
+	if pwLen > 72 {
+		writeAuthErrorJSON(w, http.StatusBadRequest, "Password must not exceed 72 bytes")
+		return
+	}
+	if h.isStrictAuthMode() && pwLen < 6 {
+		writeAuthErrorJSON(w, http.StatusBadRequest, "Password must be at least 6 characters")
+		return
+	}
 
 	// 先在鎖外計算 bcrypt 雜湊，避免持鎖執行高 CPU 運算阻塞其他帳號操作
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -214,9 +359,15 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	if !h.allowLoginAttempt(r) {
+		w.Header().Set("Retry-After", "60")
+		writeAuthErrorJSON(w, http.StatusTooManyRequests, "Too many login attempts, please try again later")
+		return
+	}
+
 	var req LoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeAuthErrorJSON(w, http.StatusBadRequest, "Invalid request payload")
+	if status, msg := decodeAuthPayload(w, r, &req); status != http.StatusOK {
+		writeAuthErrorJSON(w, status, msg)
 		return
 	}
 
@@ -228,7 +379,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, exists := users[req.Email]
-	if !exists || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
+	isBcryptHash := exists && strings.HasPrefix(user.PasswordHash, "$2")
+	hashToCompare := getDummyBcryptHash()
+	if isBcryptHash {
+		hashToCompare = []byte(user.PasswordHash)
+	}
+	cmpErr := bcrypt.CompareHashAndPassword(hashToCompare, []byte(req.Password))
+	if !exists || !isBcryptHash || cmpErr != nil {
 		writeAuthErrorJSON(w, http.StatusUnauthorized, "Invalid email or password")
 		return
 	}
@@ -290,6 +447,22 @@ func (h *AuthHandler) expectedGoogleClientIDs() []string {
 	return out
 }
 
+// GetPublicAuthConfig 回傳前端登入頁所需之公開 OAuth Client ID（僅暴露非機密之公開識別碼）
+func (h *AuthHandler) GetPublicAuthConfig(w http.ResponseWriter, r *http.Request) {
+	clientID := ""
+	if ids := h.expectedGoogleClientIDs(); len(ids) > 0 {
+		clientID = ids[0]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"code": 0,
+		"data": map[string]interface{}{
+			"googleClientId": clientID,
+		},
+	})
+}
+
 // verifyGoogleIDToken 請求 Google TokenInfo 驗證 ID Token（含 QueryEscape、10s Timeout、EmailVerified 與 GOOGLE_CLIENT_ID Aud 檢核）
 func (h *AuthHandler) verifyGoogleIDToken(ctx context.Context, credential string) (*GoogleTokenInfo, int, string) {
 	cred := strings.TrimSpace(credential)
@@ -331,7 +504,23 @@ func (h *AuthHandler) verifyGoogleIDToken(ctx context.Context, credential string
 		return nil, http.StatusUnauthorized, "Google 認證失敗: 電子郵件尚未完成驗證"
 	}
 
-	if allowedAuds := h.expectedGoogleClientIDs(); len(allowedAuds) > 0 {
+	// [H-S10] 強制檢核 Google ID Token 發行者 (iss)
+	iss := strings.TrimSpace(tokenInfo.Iss)
+	isValidGoogleIss := iss == "https://accounts.google.com" || iss == "accounts.google.com"
+	if iss != "" {
+		if !isValidGoogleIss {
+			return nil, http.StatusUnauthorized, "Google 認證失敗: 無效的 Token 發行者 (iss)"
+		}
+	} else if h.isStrictAuthMode() || strings.TrimSpace(h.GoogleTokenInfoURL) == "" {
+		return nil, http.StatusUnauthorized, "Google 認證失敗: 缺少有效的 Token 發行者 (iss)"
+	}
+
+	allowedAuds := h.expectedGoogleClientIDs()
+	if len(allowedAuds) == 0 {
+		if h.isStrictAuthMode() && !strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_UNVERIFIED_GOOGLE_AUD")), "true") {
+			return nil, http.StatusServiceUnavailable, "Google OAuth 未完成安全配置：請管理員設定 GOOGLE_CLIENT_ID"
+		}
+	} else {
 		audMatched := false
 		tokenAud := strings.TrimSpace(tokenInfo.Aud)
 		for _, allowed := range allowedAuds {
@@ -483,10 +672,13 @@ func (h *AuthHandler) verifyGoogleAccessToken(ctx context.Context, accessToken s
 		}
 	}
 
-	if allowedAuds := h.expectedGoogleClientIDs(); len(allowedAuds) > 0 {
-		if !matchesAllowedClientID(allowedAuds, ti.Aud, ti.Azp) {
-			return nil, http.StatusUnauthorized, "Google 認證失敗: Token 受眾 (aud/azp) 與本應用程式不符"
+	allowedAuds := h.expectedGoogleClientIDs()
+	if len(allowedAuds) == 0 {
+		if h.isStrictAuthMode() && !strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_UNVERIFIED_GOOGLE_AUD")), "true") {
+			return nil, http.StatusServiceUnavailable, "Google OAuth 未完成安全配置：請管理員設定 GOOGLE_CLIENT_ID"
 		}
+	} else if !matchesAllowedClientID(allowedAuds, ti.Aud, ti.Azp) {
+		return nil, http.StatusUnauthorized, "Google 認證失敗: Token 受眾 (aud/azp) 與本應用程式不符"
 	}
 
 	userInfoEndpoint := strings.TrimSpace(h.GoogleUserInfoURL)
@@ -682,6 +874,20 @@ func (h *AuthHandler) completeVerifiedOAuthLogin(w http.ResponseWriter, r *http.
 	err := updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
 		user, exists := users[email]
 		if exists {
+			normProvider := strings.ToLower(strings.TrimSpace(provider))
+			prevProvider := strings.ToLower(strings.TrimSpace(user.Provider))
+			isPreviouslyVerifiedSameOAuth := prevProvider == normProvider &&
+				(strings.HasPrefix(user.PasswordHash, normProvider+"-oauth2-") || user.PasswordHash == "oauth-verified-locked")
+			if !isPreviouslyVerifiedSameOAuth {
+				// [H-S10] 合併既有未經此 OAuth 驗證的帳號時，強制遞增 TokenVersion 撤銷搶註者可能持有的所有舊 JWT
+				user.TokenVersion++
+				if prevProvider == "" || prevProvider == "password" || prevProvider == "sso" ||
+					strings.HasPrefix(user.PasswordHash, "$2") || strings.HasPrefix(user.PasswordHash, "sso-oauth-") {
+					// 鎖定舊密碼雜湊，阻斷搶註者事後以舊密碼登入
+					user.PasswordHash = "oauth-verified-locked"
+				}
+			}
+
 			user.Workspaces = h.mergeExistingWorkspaces(user.Workspaces, existingWS)
 			wsID := "default"
 			if len(user.Workspaces) > 0 {
@@ -753,7 +959,11 @@ func (h *AuthHandler) completeVerifiedOAuthLogin(w http.ResponseWriter, r *http.
 
 func (h *AuthHandler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 	var req GoogleAuthRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Credential) == "" {
+	if status, msg := decodeAuthPayload(w, r, &req); status != http.StatusOK {
+		writeAuthErrorJSON(w, status, msg)
+		return
+	}
+	if strings.TrimSpace(req.Credential) == "" {
 		writeAuthErrorJSON(w, http.StatusBadRequest, "Missing Google credential")
 		return
 	}
@@ -781,8 +991,8 @@ var errSSORequiresVerifiedToken = errors.New("sso requires verified oauth token"
 
 func (h *AuthHandler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 	var req SSORequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeAuthErrorJSON(w, http.StatusBadRequest, "Invalid request payload")
+	if status, msg := decodeAuthPayload(w, r, &req); status != http.StatusOK {
+		writeAuthErrorJSON(w, status, msg)
 		return
 	}
 
@@ -841,7 +1051,13 @@ func (h *AuthHandler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 無 OAuth 憑證模式：嚴格禁止登入或接管任何既有帳號、既有工作區或已受邀工作區成員
+	// [H-S10] 生產環境（未顯式設置 ALLOW_DEV_UNVERIFIED_SSO=true）一律拒絕無 OAuth 憑證之 SSO 請求
+	if h.isStrictAuthMode() && !strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_DEV_UNVERIFIED_SSO")), "true") {
+		writeAuthErrorJSON(w, http.StatusUnauthorized, "SSO 登入必須提供經官方驗證的 OAuth 憑證")
+		return
+	}
+
+	// 無 OAuth 憑證模式（僅限測試或顯式開啟開發旗標）：嚴格禁止登入或接管任何既有帳號、既有工作區或已受邀工作區成員
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 	if req.Email == "" {
 		req.Email = req.Provider + "_" + uuid.New().String()[:8] + "@sso.nraft.do"

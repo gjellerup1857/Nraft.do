@@ -110,6 +110,9 @@ func SanitizeSlug(slug string) string {
 		switch {
 		case r == '/' || r == '\\' || r == '#' || r == '?' || r == '&' || r == '%' || r == '+' || r == '=' || r == ' ' || r == '\t' || r == '\r' || r == '\n':
 			b.WriteRune('-')
+		case r < 0x20 || r == 0x7f:
+			// 過濾所有其餘 ASCII 控制字元，防範標頭／路徑注入
+			continue
 		case r == ':' || r == '*' || r == '"' || r == '<' || r == '>' || r == '|' || r == '\'' || r == '`':
 			b.WriteRune('-')
 		default:
@@ -118,6 +121,10 @@ func SanitizeSlug(slug string) string {
 	}
 
 	raw := b.String()
+	// 阻斷任何連續 ".." 路徑穿越序列
+	for strings.Contains(raw, "..") {
+		raw = strings.ReplaceAll(raw, "..", "-")
+	}
 	var cleaned strings.Builder
 	lastDash := false
 	for _, r := range raw {
@@ -132,8 +139,8 @@ func SanitizeSlug(slug string) string {
 		}
 	}
 
-	result := strings.Trim(cleaned.String(), "-")
-	if result == "" {
+	result := strings.Trim(cleaned.String(), "-.")
+	if result == "" || result == "." || result == ".." {
 		result = fmt.Sprintf("doc-%d", time.Now().Unix())
 	}
 	return result
@@ -833,17 +840,6 @@ func (p *R2Publisher) RestoreFromR2(ctx context.Context, dataDir string) error {
 	var mu sync.Mutex
 
 	// 階段 1：先還原 profile.json 與 meta.json
-	isSafeR2Segment := func(seg string) bool {
-		trimmed := strings.TrimSpace(seg)
-		if trimmed == "" || trimmed == "." || trimmed == ".." {
-			return false
-		}
-		if strings.ContainsAny(trimmed, "/\\") || strings.Contains(trimmed, "..") {
-			return false
-		}
-		return filepath.Base(trimmed) == trimmed
-	}
-
 	runKeyWorkers(phase1Keys, 12, func(key string) {
 		keyEmail := extractR2KeyUserEmail(key)
 
@@ -1155,6 +1151,22 @@ func (p *R2Publisher) RestoreFromR2(ctx context.Context, dataDir string) error {
 	return nil
 }
 
+// isSafeR2Segment 驗證自 R2 Key 解析出的單一路徑段（如 wsID / docID）不含路徑穿越與控制字元
+func isSafeR2Segment(seg string) bool {
+	if seg == "" || strings.TrimSpace(seg) != seg {
+		return false
+	}
+	if seg == "." || seg == ".." || seg[0] == '.' || strings.Contains(seg, "..") || strings.ContainsAny(seg, "/\\") {
+		return false
+	}
+	for i := 0; i < len(seg); i++ {
+		if seg[i] < 0x20 || seg[i] == 0x7f {
+			return false
+		}
+	}
+	return filepath.Base(seg) == seg
+}
+
 // WorkspaceLockFunc 提供外部注入的工作區寫鎖回呼，讓背景 R2 清理與即時 HTTP Handler 完全互斥
 type WorkspaceLockFunc func(wsID string) (unlock func())
 
@@ -1190,7 +1202,7 @@ func (p *R2Publisher) CleanupUnauthorizedR2ObjectsWithLock(ctx context.Context, 
 			continue
 		}
 		wsID := extractR2KeyWorkspaceID(key)
-		if wsID == "" {
+		if !isSafeR2Segment(wsID) {
 			continue
 		}
 		if _, exists := wsKeys[wsID]; !exists {
@@ -1219,6 +1231,9 @@ func (p *R2Publisher) CleanupUnauthorizedR2ObjectsWithLock(ctx context.Context, 
 		}
 		lastSlash := strings.LastIndex(key, "/")
 		docID = strings.TrimSuffix(key[lastSlash+1:], ".json")
+		if !isSafeR2Segment(docID) {
+			return "", "", "", ""
+		}
 		if docID == "doc-task-inbox-1" || docID == "doc-task-inbox-2" {
 			return "delete_fake", docID, "", ""
 		}

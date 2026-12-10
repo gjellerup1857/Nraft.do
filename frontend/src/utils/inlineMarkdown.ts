@@ -181,50 +181,75 @@ export function isSafeMediaUrl(url?: string | null): boolean {
 export function renderInlineMarkdown(rawText: string): string {
   if (!rawText) return '';
 
-  // 1. 先執行原生 HTML 安全轉義，徹底杜絕 XSS
-  let text = escapeHtml(rawText);
+  // 1. 先清除任何 NUL 控制字元防偽造佔位符，再執行原生 HTML 安全轉義，徹底杜絕 XSS
+  let text = escapeHtml(rawText.replace(/\u0000/g, ''));
 
   // 統一佔位符保護池：所有生成的安全 HTML 晶片/代碼/連結皆移入池中，防止後續格式正則撕裂屬性
   const protectedHtml: string[] = [];
-  const stashHtml = (html: string): string => {
+  const protectedPlainEscaped: string[] = [];
+  const PLACEHOLDER_TOKEN_RE = /\u0000PH_(\d+)\u0000/g;
+
+  const stashHtml = (html: string, plainEscaped = ''): string => {
     const idx = protectedHtml.length;
     protectedHtml.push(html);
+    protectedPlainEscaped.push(plainEscaped);
     return `\u0000PH_${idx}\u0000`;
+  };
+
+  // 將任何將寫入 HTML 雙引號屬性內的佔位符展開為已轉義純文字，確保絕不輸出 <tag> 或未轉義引號
+  const sanitizeAttrValue = (escapedVal: string): string => {
+    if (!escapedVal.includes('\u0000')) return escapedVal;
+    return escapedVal.replace(PLACEHOLDER_TOKEN_RE, (_, idxStr: string) => {
+      const idx = Number(idxStr);
+      return Number.isInteger(idx) && idx >= 0 && idx < protectedPlainEscaped.length
+        ? protectedPlainEscaped[idx]
+        : '';
+    });
   };
 
   // 2. 保護行內代碼（避免代碼內的 **、*、~~ 或 $$ 被解析或破壞）
   text = text.replace(/`([^`]+)`/g, (_, codeContent) =>
-    stashHtml(`<code class="nraft-inline-code">${codeContent}</code>`)
+    stashHtml(`<code class="nraft-inline-code">${codeContent}</code>`, `\`${codeContent}\``)
   );
 
   // 2.1 行內 TeX 數學公式 ($formula$)
-  text = text.replace(/(?<!\\)\$([^\$\n]+?)(?<!\\)\$/g, (_, texContent) =>
-    stashHtml(
-      `<span class="nraft-inline-tex" data-latex="${texContent}" contenteditable="false"><span class="tex-body">${texContent}</span></span>`
-    )
-  );
+  text = text.replace(/(?<!\\)\$([^\$\n]+?)(?<!\\)\$/g, (_, texContent) => {
+    const safeTex = sanitizeAttrValue(texContent);
+    return stashHtml(
+      `<span class="nraft-inline-tex" data-latex="${safeTex}" contenteditable="false"><span class="tex-body">${safeTex}</span></span>`,
+      `$${safeTex}$`
+    );
+  });
 
   // 3. 雙向連結、文件提及、日期晶片與成員晶片 (Nraft 特色語法)
-  text = text.replace(/@\[(.*?)\]\(([a-zA-Z0-9_\-]+)\)/g, (_, docTitle, docId) =>
-    stashHtml(
-      `<span class="nraft-mention-chip" contenteditable="false" data-doc-id="${docId}" data-doc-title="${docTitle}">@${docTitle}</span>`
-    )
-  );
-  text = text.replace(/\[\[(.*?)\|([a-zA-Z0-9_\-]+)\]\]/g, (_, docTitle, docId) =>
-    stashHtml(
-      `<span class="nraft-mention-chip" contenteditable="false" data-doc-id="${docId}" data-doc-title="${docTitle}">${docTitle}</span>`
-    )
-  );
-  text = text.replace(/@\{date:([^|}\s]+)(?:\|([^}]+))?\}/g, (_, dateVal, rawLabel) => {
-    const label = rawLabel || dateVal;
+  text = text.replace(/@\[(.*?)\]\(([a-zA-Z0-9_\-]+)\)/g, (_, docTitle, docId) => {
+    const safeDocTitle = sanitizeAttrValue(docTitle);
     return stashHtml(
-      `<span class="nraft-mention-chip nraft-date-chip" contenteditable="false" data-date="${dateVal}" data-date-label="${label}">${INLINE_CALENDAR_SVG_HTML}${label}</span>`
+      `<span class="nraft-mention-chip" contenteditable="false" data-doc-id="${docId}" data-doc-title="${safeDocTitle}">@${safeDocTitle}</span>`,
+      `@${safeDocTitle}`
+    );
+  });
+  text = text.replace(/\[\[(.*?)\|([a-zA-Z0-9_\-]+)\]\]/g, (_, docTitle, docId) => {
+    const safeDocTitle = sanitizeAttrValue(docTitle);
+    return stashHtml(
+      `<span class="nraft-mention-chip" contenteditable="false" data-doc-id="${docId}" data-doc-title="${safeDocTitle}">${safeDocTitle}</span>`,
+      safeDocTitle
+    );
+  });
+  text = text.replace(/@\{date:([^|}\s]+)(?:\|([^}]+))?\}/g, (_, dateVal, rawLabel) => {
+    const safeDateVal = sanitizeAttrValue(dateVal);
+    const safeLabel = sanitizeAttrValue(rawLabel || dateVal);
+    return stashHtml(
+      `<span class="nraft-mention-chip nraft-date-chip" contenteditable="false" data-date="${safeDateVal}" data-date-label="${safeLabel}">${INLINE_CALENDAR_SVG_HTML}${safeLabel}</span>`,
+      safeLabel
     );
   });
   text = text.replace(/@\{member:([^|}]+)(?:\|([^}]+))?\}/g, (_, memberId, rawLabel) => {
-    const label = rawLabel || memberId;
+    const safeMemberId = sanitizeAttrValue(memberId);
+    const safeLabel = sanitizeAttrValue(rawLabel || memberId);
     return stashHtml(
-      `<span class="nraft-mention-chip nraft-member-chip" contenteditable="false" data-member="${memberId}" data-member-label="${label}">@${label}</span>`
+      `<span class="nraft-mention-chip nraft-member-chip" contenteditable="false" data-member="${safeMemberId}" data-member-label="${safeLabel}">@${safeLabel}</span>`,
+      `@${safeLabel}`
     );
   });
 
@@ -234,17 +259,19 @@ export function renderInlineMarkdown(rawText: string): string {
   );
 
   // 4. 標籤
-  text = text.replace(/(^|\s)#([^\s#@<>"'&]+)(?=\s|$)/g, (_, leading, tag) =>
-    `${leading}${stashHtml(`<span class="nraft-tag-chip" contenteditable="false" data-tag="${tag}">#${tag}</span>`)}`
-  );
+  text = text.replace(/(^|\s)#([^\s#@<>"'&]+)(?=\s|$)/g, (_, leading, tag) => {
+    const safeTag = sanitizeAttrValue(tag);
+    return `${leading}${stashHtml(`<span class="nraft-tag-chip" contenteditable="false" data-tag="${safeTag}">#${safeTag}</span>`, `#${safeTag}`)}`;
+  });
 
   // 5. Markdown 超連結: [title](url)（僅保護開關標籤與 href，保留連結文字內部的行內格式渲染）
   text = text.replace(/(?<!!)\[(.*?)\]\(([^\s\)]+)\)/g, (fullMatch, linkLabel, rawEscapedUrl) => {
-    const candidateUrl = rawEscapedUrl.replace(/&amp;/g, '&');
+    const safeEscapedUrl = sanitizeAttrValue(rawEscapedUrl);
+    const candidateUrl = safeEscapedUrl.replace(/&amp;/g, '&');
     if (!isSafeInlineUrl(candidateUrl)) {
       return fullMatch;
     }
-    return `${stashHtml(`<a class="nraft-inline-link" href="${rawEscapedUrl}" target="_blank" rel="noopener noreferrer">`)}${linkLabel}${stashHtml('</a>')}`;
+    return `${stashHtml(`<a class="nraft-inline-link" href="${safeEscapedUrl}" target="_blank" rel="noopener noreferrer">`)}${linkLabel}${stashHtml('</a>')}`;
   });
 
   // 6. 粗體: **text** 或 __text__
@@ -303,10 +330,12 @@ export function renderInlineMarkdown(rawText: string): string {
   text = text.replace(/(?<!\*)\*(?!\*)([^\*\n]+?)(?<!\*)\*(?!\*)/g, '<em class="nraft-inline-italic">$1</em>');
   text = text.replace(/(?<!\w)_(?!_)([^_\n]+?)(?<!_)_(?!\w)/g, '<em class="nraft-inline-italic">$1</em>');
 
-  // 10. 統一以回呼函式還原受保護 HTML（防止 $$ / $& 等字串替換特例吞字）
+  // 10. 統一以全域替換還原受保護 HTML（避免殘留第二個佔位符，亦不觸發 $$ / $& 字串特例）
   for (let idx = protectedHtml.length - 1; idx >= 0; idx--) {
-    const html = protectedHtml[idx];
-    text = text.replace(`\u0000PH_${idx}\u0000`, () => html);
+    const token = `\u0000PH_${idx}\u0000`;
+    if (text.includes(token)) {
+      text = text.split(token).join(protectedHtml[idx]);
+    }
   }
 
   // 11. 換行符轉為 <br/>
@@ -1586,7 +1615,8 @@ export function removeInlineLinkSelection(savedRange?: Range | null): boolean {
   }
 
   if (outerLink) {
-    const href = outerLink.getAttribute('href') || '';
+    const rawHref = (outerLink.getAttribute('href') || '').trim();
+    const safeHref = isSafeInlineUrl(rawHref) ? rawHref : '';
     const afterRange = document.createRange();
     afterRange.selectNodeContents(outerLink);
     afterRange.setStart(targetRange.endContainer, targetRange.endOffset);
@@ -1603,24 +1633,32 @@ export function removeInlineLinkSelection(savedRange?: Range | null): boolean {
 
     midFrag.querySelectorAll('a, .nraft-inline-link').forEach((el) => unwrapElementInPlace(el as HTMLElement));
     const parent = outerLink.parentNode!;
-    const makeAnchor = () => {
+    const makeAnchor = (hrefVal: string) => {
       const a = document.createElement('a');
       a.className = 'nraft-inline-link';
-      a.setAttribute('href', href);
+      a.setAttribute('href', hrefVal);
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
       return a;
     };
     if ((beforeFrag.textContent || '').length > 0) {
-      const bLink = makeAnchor();
-      bLink.appendChild(beforeFrag);
-      parent.insertBefore(bLink, outerLink);
+      if (safeHref) {
+        const bLink = makeAnchor(safeHref);
+        bLink.appendChild(beforeFrag);
+        parent.insertBefore(bLink, outerLink);
+      } else {
+        parent.insertBefore(beforeFrag, outerLink);
+      }
     }
     parent.insertBefore(midFrag, outerLink);
     if ((afterFrag.textContent || '').length > 0) {
-      const aLink = makeAnchor();
-      aLink.appendChild(afterFrag);
-      parent.insertBefore(aLink, outerLink);
+      if (safeHref) {
+        const aLink = makeAnchor(safeHref);
+        aLink.appendChild(afterFrag);
+        parent.insertBefore(aLink, outerLink);
+      } else {
+        parent.insertBefore(afterFrag, outerLink);
+      }
     }
     parent.removeChild(outerLink);
   } else {
@@ -1918,8 +1956,8 @@ export function serializeDomToMarkdown(root: HTMLElement): string {
     }
 
     if (tagName === 'A' || el.classList.contains('nraft-inline-link')) {
-      const href = el.getAttribute('href') || '';
-      return href ? `[${inner}](${href})` : inner;
+      const href = (el.getAttribute('href') || '').trim();
+      return href && isSafeInlineUrl(href) ? `[${inner}](${href})` : inner;
     }
 
     return inner;

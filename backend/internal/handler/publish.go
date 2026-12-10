@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,11 +104,12 @@ func (h *PublishHandler) PublishDoc(w http.ResponseWriter, r *http.Request) {
 		publicURL = h.R2Publisher.PublicSingleHTMLURL(slug)
 	}
 
-	// 若變更了 PublicSlug，在鎖內先核驗並釋放舊 Slug 歸屬與刪除本地舊 HTML
-	canDeleteOldR2Slug := false
-	if oldSlug != "" && oldSlug != slug {
-		_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", oldSlug+".html"))
-		canDeleteOldR2Slug = releasePublicSlugIfOwned(h.DataDir, wsID, docID, oldSlug)
+	slugChanged := oldSlug != "" && oldSlug != slug
+	// 若未啟用 R2（純本機模式），直接於鎖內安全刪除舊 Slug 本機 HTML 並釋放舊歸屬；
+	// 若已啟用 R2，延後至 R2 上傳確認無 409 衝突後再清理舊檔與釋放舊歸屬，避免回滾殘留不一致。
+	if slugChanged && h.R2Publisher == nil {
+		safeDeleteLocalPublicHTML(h.DataDir, wsID, oldSlug)
+		releasePublicSlugIfOwned(h.DataDir, wsID, docID, oldSlug)
 	}
 
 	metaPath := filepath.Join(h.DataDir, "workspaces", wsID, "meta.json")
@@ -201,17 +203,20 @@ func (h *PublishHandler) PublishDoc(w http.ResponseWriter, r *http.Request) {
 			fbUnlock()
 		}
 
-		if canDeleteOldR2Slug {
-			r2Pub := h.R2Publisher
-			oldSlugCopy := oldSlug
-			dispatchR2Job(h.R2Queue, "pub-del:"+wsID+":"+oldSlugCopy, func(ctx context.Context) error {
-				err := r2Pub.DeleteSingleHTMLForWorkspace(ctx, wsID, docID, oldSlugCopy)
-				if errors.Is(err, publish.ErrSlugOwnedByAnotherWorkspace) {
-					return nil
-				}
-				logR2SyncErr("DeleteSingleHTML", wsID, oldSlugCopy, err)
-				return err
-			})
+		if slugChanged {
+			safeDeleteLocalPublicHTML(h.DataDir, wsID, oldSlug)
+			if releasePublicSlugIfOwned(h.DataDir, wsID, docID, oldSlug) {
+				r2Pub := h.R2Publisher
+				oldSlugCopy := oldSlug
+				dispatchR2Job(h.R2Queue, "pub-del:"+wsID+":"+oldSlugCopy, func(ctx context.Context) error {
+					err := r2Pub.DeleteSingleHTMLForWorkspace(ctx, wsID, docID, oldSlugCopy)
+					if errors.Is(err, publish.ErrSlugOwnedByAnotherWorkspace) {
+						return nil
+					}
+					logR2SyncErr("DeleteSingleHTML", wsID, oldSlugCopy, err)
+					return err
+				})
+			}
 		}
 
 		if ownerEmail != "" {
@@ -277,9 +282,9 @@ func (h *PublishHandler) Unpublish(w http.ResponseWriter, r *http.Request) {
 		doc.PublicURL = ""
 		_ = storage.WriteJSONAtomic(docPath, doc)
 
-		// 刪除本地靜態 HTML 檔案並檢查全域 Slug 歸屬（防跨區誤刪他人 R2 公開頁）
+		// 刪除本地靜態 HTML 檔案並檢查全域 Slug 歸屬（防跨區誤刪他人 R2 公開頁與路徑穿越刪檔）
 		if oldSlug != "" {
-			_ = storage.DeleteFile(filepath.Join(h.DataDir, "workspaces", wsID, "public", oldSlug+".html"))
+			safeDeleteLocalPublicHTML(h.DataDir, wsID, oldSlug)
 			canDeleteR2Slug = releasePublicSlugIfOwned(h.DataDir, wsID, docID, oldSlug)
 		}
 	}
@@ -656,7 +661,7 @@ func RenderSitePageHTML(siteName string, currentDoc model.Document, allDocs []mo
 
 	var navItems strings.Builder
 	for _, navDoc := range allDocs {
-		if !isSafeDocID(navDoc.ID) {
+		if strings.Contains(navDoc.ID, ":") || !isSafeDocID(navDoc.ID) {
 			continue
 		}
 		navTitle := strings.TrimSpace(navDoc.Title)
@@ -807,11 +812,12 @@ func renderBlockWithLabel(blk model.Block, orderedLabel string) string {
 
 var (
 	reInlineCode             = regexp.MustCompile("`([^`\\n]+)`")
-	reInlineMentionDoc       = regexp.MustCompile(`@\[([^\[\]\n]*)\]\(([a-zA-Z0-9_\-]+)\)`)
-	reInlineBracketDoc       = regexp.MustCompile(`\[\[([^\[\]\n|]*)\|([a-zA-Z0-9_\-]+)\]\]`)
-	reInlineDateChip         = regexp.MustCompile(`@\{date:([^|}\s]+)(?:\|([^}]+))?\}`)
-	reInlineMemberChip       = regexp.MustCompile(`@\{member:([^|}]+)(?:\|([^}]+))?\}`)
+	reInlineMentionDoc       = regexp.MustCompile(`@\[([^\[\]\n\x00]*)\]\(([a-zA-Z0-9_\-]+)\)`)
+	reInlineBracketDoc       = regexp.MustCompile(`\[\[([^\[\]\n|\x00]*)\|([a-zA-Z0-9_\-]+)\]\]`)
+	reInlineDateChip         = regexp.MustCompile(`@\{date:([^|}\s\x00]+)(?:\|([^}\x00]+))?\}`)
+	reInlineMemberChip       = regexp.MustCompile(`@\{member:([^|}\x00]+)(?:\|([^}\x00]+))?\}`)
 	reInlineCommentChip      = regexp.MustCompile(`@\{cmt:[a-zA-Z0-9_-]+\|([^}]+)\}`)
+	reInlinePlaceholder      = regexp.MustCompile("\x00PH_([0-9]+)\x00")
 	reInlineLink             = regexp.MustCompile(`\[([^\[\]\n]+)\]\(([^\s\)\n]+)\)`)
 	reInlineHighlightTyped   = regexp.MustCompile(`(?s)==\[hl:([a-z-]+)\](.+?)==`)
 	reInlineHighlightDefault = regexp.MustCompile(`(?s)==(.+?)==`)
@@ -909,7 +915,7 @@ func renderEscapedInlineStyles(escaped string) string {
 		return fmt.Sprintf("\x00PH_%d\x00", idx)
 	}
 
-	out := escaped
+	out := strings.ReplaceAll(escaped, "\x00", "")
 
 	// 1. 優先保護行內代碼，避免內部的 **、*、~~、== 或 URL 被誤解析
 	out = reInlineCode.ReplaceAllStringFunc(out, func(m string) string {
@@ -1006,9 +1012,15 @@ func renderEscapedInlineStyles(escaped string) string {
 	out = reInlineStrike.ReplaceAllString(out, `<del>$1</del>`)
 	out = reInlineItalic.ReplaceAllString(out, `<em>$1</em>`)
 
-	// 6. 反向還原受保護片段
-	for i := len(protected) - 1; i >= 0; i-- {
-		out = strings.ReplaceAll(out, fmt.Sprintf("\x00PH_%d\x00", i), protected[i])
+	// 6. 單趟正規式還原受保護片段（絕不重掃已替換內容，徹底防範佔位符指數級展開 DoS）
+	if len(protected) > 0 {
+		out = reInlinePlaceholder.ReplaceAllStringFunc(out, func(m string) string {
+			idx, err := strconv.Atoi(m[4 : len(m)-1])
+			if err != nil || idx < 0 || idx >= len(protected) {
+				return m
+			}
+			return protected[idx]
+		})
 	}
 	return out
 }
@@ -1272,6 +1284,15 @@ func renderBlockWithContext(blk model.Block, orderedLabel string, docDividerStyl
 		textClass := ""
 		if canceled {
 			textClass = ` class="todo-canceled"`
+		}
+		subID := strings.TrimSpace(extractMetaString(blk.Meta, "subDocId"))
+		if subID != "" && !strings.Contains(subID, ":") && isSafeDocID(subID) {
+			excerptHTML := ""
+			if ex := strings.TrimSpace(extractMetaString(blk.Meta, "cardExcerpt")); ex != "" && !isPlaceholderCardExcerpt(ex) {
+				excerptHTML = fmt.Sprintf(`<div class="todo-item-excerpt" style="font-size:0.85em;color:#64748b;margin-top:2px;">%s</div>`, html.EscapeString(ex))
+			}
+			href := html.EscapeString(subID + ".html")
+			return fmt.Sprintf("<div class=\"todo-item todo-item--detail\"><input type=\"checkbox\" %s disabled/> <div><a href=\"%s\"%s>%s</a>%s</div></div>\n", state, href, textClass, content, excerptHTML)
 		}
 		return fmt.Sprintf("<div class=\"todo-item\"><input type=\"checkbox\" %s disabled/> <span%s>%s</span></div>\n", state, textClass, content)
 	case "list":

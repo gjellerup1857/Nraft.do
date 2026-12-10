@@ -805,8 +805,20 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
   return new Uint8Array(0);
 }
 
+const SAFE_TEXTBUNDLE_IMAGE_EXT: Record<string, string> = {
+  png: 'png',
+  jpeg: 'jpg',
+  jpg: 'jpg',
+  gif: 'gif',
+  webp: 'webp',
+  avif: 'avif',
+  bmp: 'bmp',
+  ico: 'ico',
+  'x-icon': 'ico',
+};
+
 /**
- * 打包符合 TextBundle v2 規範的標準 .textpack ZIP 檔案（含 info.json、text.markdown 與內嵌 assets）
+ * 打包符合 TextBundle v2 規範的標準 .textpack ZIP 檔案（含 info.json、text.markdown 與內嵌安全點陣 assets，禁止 SVG）
  */
 export function buildTextBundleZip(doc: Document): Uint8Array {
   const encoder = new TextEncoder();
@@ -815,11 +827,18 @@ export function buildTextBundleZip(doc: Document): Uint8Array {
 
   const rewrittenBlocks: Block[] = (doc.blocks || []).map((blk) => {
     if (blk?.type === 'image' && typeof blk.content === 'string') {
-      const match = blk.content.trim().match(/^data:image\/([a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
+      const trimmedContent = blk.content.trim();
+      if (!isSafeMediaUrl(trimmedContent)) {
+        return blk;
+      }
+      const match = trimmedContent.match(/^data:image\/([a-zA-Z0-9.+-]+);base64,([\s\S]+)$/i);
       if (match) {
-        assetIndex += 1;
         const rawSubtype = match[1].toLowerCase();
-        const ext = rawSubtype === 'jpeg' ? 'jpg' : rawSubtype === 'svg+xml' ? 'svg' : rawSubtype;
+        const ext = SAFE_TEXTBUNDLE_IMAGE_EXT[rawSubtype];
+        if (!ext) {
+          return blk;
+        }
+        assetIndex += 1;
         const assetPath = `assets/image-${assetIndex}.${ext}`;
         try {
           const binary = decodeBase64ToBytes(match[2].replace(/\s+/g, ''));

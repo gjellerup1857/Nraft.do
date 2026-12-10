@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"nraft.do/backend/internal/auth"
 	"nraft.do/backend/internal/model"
 	"nraft.do/backend/internal/publish"
 	"nraft.do/backend/internal/storage"
@@ -106,9 +107,13 @@ func (h *AttachmentHandler) UploadAttachment(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 限制請求體與檔案上限 (50MB)
+	// 限制請求體與檔案上限 (50MB)，並確保請求結束時清理 MultipartForm 暫存檔
 	r.Body = http.MaxBytesReader(w, r.Body, 52<<20)
-	if err := r.ParseMultipartForm(50 << 20); err != nil {
+	parseErr := r.ParseMultipartForm(50 << 20)
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	if parseErr != nil {
 		http.Error(w, "file too large or invalid form data", http.StatusBadRequest)
 		return
 	}
@@ -308,6 +313,49 @@ func (h *AttachmentHandler) DownloadAttachment(w http.ResponseWriter, r *http.Re
 	if !isSafeDocID(wsID) || !isSafeAttachmentID(attachmentID) {
 		http.Error(w, "invalid workspace id or attachment id", http.StatusBadRequest)
 		return
+	}
+
+	// IDOR 防護：非工作區成員（例如僅受邀單篇文章的外部協作者）僅可下載至少被一篇可見文件引用的附件
+	if userID := strings.TrimSpace(auth.GetUserID(r)); userID != "" {
+		wsRole, _ := r.Context().Value(WorkspaceRoleKey).(string)
+		userEmail, _ := r.Context().Value(UserEmailKey).(string)
+		if wsRole == "" && userEmail == "" {
+			wsRole, userEmail, _ = GetWorkspaceUserRole(h.DataDir, userID, wsID)
+		}
+		if wsRole == "" {
+			rUnlock := rLockWorkspace(h.DataDir, wsID)
+			var wsMeta model.WorkspaceMeta
+			metaErr := storage.ReadJSON(filepath.Join(h.DataDir, "workspaces", wsID, "meta.json"), &wsMeta)
+			hasAccess := false
+			if metaErr == nil {
+				filteredMeta, allowed := FilterMetaForUser(h.DataDir, wsID, wsRole, userEmail, wsMeta)
+				if allowed {
+					for docID, summary := range filteredMeta.DocMeta {
+						if summary.DeletedAt > 0 || !isSafeDocID(docID) {
+							continue
+						}
+						var doc model.Document
+						if storage.ReadJSON(filepath.Join(h.DataDir, "workspaces", wsID, "docs", docID+".json"), &doc) != nil || doc.DeletedAt > 0 {
+							continue
+						}
+						for _, refID := range extractDocAttachmentIDs(doc) {
+							if refID == attachmentID {
+								hasAccess = true
+								break
+							}
+						}
+						if hasAccess {
+							break
+						}
+					}
+				}
+			}
+			rUnlock()
+			if !hasAccess {
+				http.Error(w, `{"error":"Forbidden: 您沒有此附件的下載權限"}`, http.StatusForbidden)
+				return
+			}
+		}
 	}
 
 	dir := h.attachmentsDir(wsID)

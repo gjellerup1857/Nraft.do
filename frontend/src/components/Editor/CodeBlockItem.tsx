@@ -196,6 +196,10 @@ export function CodeBlockItem({
 }: CodeBlockItemProps) {
   const [selectedLang, setSelectedLang] = useState<string>(block.meta?.language || 'auto');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setSelectedLang(block.meta?.language || 'auto');
+  }, [block.meta?.language]);
   const [isEditing, setIsEditing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastCmdATimeRef = useRef<number>(0);

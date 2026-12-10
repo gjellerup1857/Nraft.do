@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useEffect, useState, useRef } from 'preact/hooks';
+import { isSafeInlineUrl } from '../../utils/inlineMarkdown';
 import { AlertTriangleIcon, CheckCircleIcon } from './LineIcons';
 
 const ERROR_KEYWORDS = ['失敗', '錯誤', '異常', '無效', '無法', '警告', '請先', '尚未', '權限不足', '過期', '超限'];
@@ -72,11 +73,11 @@ export function Toast({ message, onClose, autoFadeDelayMs = 500 }: ToastProps) {
       </div>
       <div class="nraft-toast__content">
         <div class="nraft-toast__title">{message.text}</div>
-        {message.url && (
+        {message.url && isSafeInlineUrl(message.url) && (
           <a
             href={message.url}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             class="nraft-toast__url"
             title={message.url}
           >

@@ -10,6 +10,8 @@ export interface BlockContextMenuProps {
   onClose: () => void;
   onOpenCardStyle?: (block: Block, index: number) => void;
   onConvertType?: (index: number, newType: 'card' | 'page') => void;
+  onConvertTodoToDetail?: (index: number) => void;
+  onOpenTodoDetail?: (subDocId: string, title: string) => void;
   onAddComment?: (index: number) => void;
   onAddReaction?: (index: number, reaction: string) => void;
   onSetReminder?: (index: number, reminder: string) => void;
@@ -35,6 +37,8 @@ export function BlockContextMenu({
   onClose,
   onOpenCardStyle,
   onConvertType,
+  onConvertTodoToDetail,
+  onOpenTodoDetail,
   onAddComment,
   onAddReaction,
   onSetReminder,
@@ -69,6 +73,8 @@ export function BlockContextMenu({
   useEffect(() => () => cancelSubClose(), []);
 
   const isCard = block.type === 'card' || block.meta?.group === 'card';
+  const isTodo = block.type === 'todo';
+  const todoSubDocId = isTodo && typeof block.meta?.subDocId === 'string' ? block.meta.subDocId.trim() : '';
 
   // 視窗邊界防溢出定位（並計算子選單是否應向左展開避免超出右側邊界）
   useEffect(() => {
@@ -129,6 +135,50 @@ export function BlockContextMenu({
         e.stopPropagation();
       }}
     >
+      {/* 0. 待辦任務專屬操作：開啟詳情頁 / 轉換為含詳情頁的任務 */}
+      {isTodo && todoSubDocId && onOpenTodoDetail && (
+        <div
+          class="nui-block-context-menu__item"
+          data-testid="block-context-open-todo-detail"
+          onClick={() => {
+            onClose();
+            // 已存在詳情頁只導航不強推母頁舊標題，避免倒蓋詳情頁最新標題
+            onOpenTodoDetail(todoSubDocId, '');
+          }}
+        >
+          <span class="nui-block-context-menu__icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="M8.5 12h7" />
+              <path d="M12.5 8.5L16 12l-3.5 3.5" />
+            </svg>
+          </span>
+          <span class="nui-block-context-menu__label">開啟任務詳情頁</span>
+        </div>
+      )}
+      {isTodo && !todoSubDocId && onConvertTodoToDetail && (
+        <div
+          class="nui-block-context-menu__item"
+          data-testid="block-context-convert-todo-detail"
+          onClick={() => {
+            onClose();
+            onConvertTodoToDetail(index);
+          }}
+        >
+          <span class="nui-block-context-menu__icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="M8.5 12h7" />
+              <path d="M12.5 8.5L16 12l-3.5 3.5" />
+            </svg>
+          </span>
+          <span class="nui-block-context-menu__label">轉換為含詳情頁的任務</span>
+        </div>
+      )}
+      {isTodo && (onOpenTodoDetail || onConvertTodoToDetail) && (
+        <div class="nui-block-context-menu__divider" />
+      )}
+
       {/* 1. 卡片樣式 (開啟 CardStyleModal) */}
       <div
         class="nui-block-context-menu__item"

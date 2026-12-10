@@ -107,7 +107,9 @@ export const customWorkspaceTags = signal<string[]>(
   (() => {
     try {
       const saved = localStorage.getItem('nraft_workspace_tags');
-      return saved ? JSON.parse(saved) : [];
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
     } catch {
       return [];
     }
@@ -402,7 +404,12 @@ export const STARRED_STORAGE_KEY = 'nraft_starred_docs';
 function readStarredFromStorage(): Record<string, boolean> {
   try {
     const saved = localStorage.getItem(STARRED_STORAGE_KEY);
-    return saved ? JSON.parse(saved) : { 'doc-0': true };
+    if (!saved) return { 'doc-0': true };
+    const parsed = JSON.parse(saved);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    return { 'doc-0': true };
   } catch {
     return { 'doc-0': true };
   }

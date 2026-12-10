@@ -147,7 +147,7 @@ describe('M1 Auth & Google OAuth2 SSO recovery', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('SSOPopup surfaces backend error and sends SSO_USE_PASSWORD to opener when switching to password login', async () => {
+  it('SSOPopup blocks unverified SSO login without OAuth token and sends SSO_USE_PASSWORD to opener when switching to password login', async () => {
     const postMessageMock = vi.fn();
     const closeMock = vi.fn();
     Object.defineProperty(window, 'opener', {
@@ -156,16 +156,8 @@ describe('M1 Auth & Google OAuth2 SSO recovery', () => {
     });
     vi.stubGlobal('close', closeMock);
 
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({
-          error: '此信箱已關聯既有工作區或成員權限，請改用密碼登入或提供已驗證的 OAuth 憑證',
-        }),
-      })
-    );
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
 
     render(h(SSOPopup, {}), container);
     const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
@@ -173,20 +165,20 @@ describe('M1 Auth & Google OAuth2 SSO recovery', () => {
     emailInput.dispatchEvent(new Event('input', { bubbles: true }));
     await flushPromises();
 
+    // [H-S10] 安全規格：輔助彈窗不顯示假冒 Google 網址列，也不允許免 OAuth 憑證直呼 /api/v1/auth/sso
+    expect(container.textContent).not.toContain('accounts.google.com/v3/signin');
+    const errBanner = container.querySelector('.g-error-notice');
+    expect(errBanner).toBeTruthy();
+
+    const switchBtn = container.querySelector('[data-testid="sso-switch-password-btn"]') as HTMLButtonElement;
+    expect(switchBtn).toBeTruthy();
     const form = container.querySelector('form') as HTMLFormElement;
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flushPromises();
-    await flushPromises();
 
-    const errBanner = container.querySelector('.g-error-notice');
-    expect(errBanner?.textContent).toContain('此信箱已關聯既有工作區或成員權限');
-
-    const switchBtn = errBanner?.querySelector('button') as HTMLButtonElement;
-    expect(switchBtn).toBeTruthy();
-    switchBtn.click();
-
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(postMessageMock).toHaveBeenCalledWith(
-      { type: 'SSO_USE_PASSWORD', email: 'existing@example.com' },
+      expect.objectContaining({ type: 'SSO_USE_PASSWORD', email: 'existing@example.com' }),
       window.location.origin
     );
     expect(closeMock).toHaveBeenCalled();

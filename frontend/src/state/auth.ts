@@ -25,14 +25,93 @@ import {
   showAISidebar,
   showShareModal,
   showExportModal,
+  aiCustomConfig,
+  aiAvailableModels,
+  aiModelsError,
+  normalizeAiConfig,
+  customWorkspaceTags,
+  starredDocsMap,
 } from './ui';
 
-export const token = signal<string | null>(localStorage.getItem('nraft_token'));
-export const currentUser = signal<User | null>(
-  localStorage.getItem('nraft_user') ? JSON.parse(localStorage.getItem('nraft_user')!) : null
-);
+const SENSITIVE_LOCAL_STORAGE_KEYS = [
+  'nraft_ai_config',
+  'nraft_recent_google_accounts',
+  'nraft_starred_docs',
+  'nraft_workspace_tags',
+] as const;
+
+const SENSITIVE_LOCAL_STORAGE_PREFIXES = [
+  'nraft_ai_conversations_v1:',
+  'nraft_ai_conv_pending_',
+  'nraft_installed_plugins_',
+  'nraft_custom_plugins_',
+] as const;
+
+function safeGetStorageItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function readStoredUser(): User | null {
+  try {
+    const raw = localStorage.getItem('nraft_user');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      localStorage.removeItem('nraft_user');
+      return null;
+    }
+    return parsed as User;
+  } catch {
+    try {
+      localStorage.removeItem('nraft_user');
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  }
+}
+
+export function purgeSensitiveLocalState(): void {
+  try {
+    for (const key of SENSITIVE_LOCAL_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (
+        key === 'nraft_ai_conversations_v1' ||
+        SENSITIVE_LOCAL_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  aiCustomConfig.value = normalizeAiConfig({});
+  aiAvailableModels.value = [];
+  aiModelsError.value = '';
+  customWorkspaceTags.value = [];
+  starredDocsMap.value = {};
+
+  resetWorkspaceDocCaches();
+  void LocalDocStore.clearAll();
+}
+
+export const token = signal<string | null>(safeGetStorageItem('nraft_token'));
+export const currentUser = signal<User | null>(readStoredUser());
 export const currentWorkspaceId = signal<string>(
-  localStorage.getItem('nraft_ws') || 'default'
+  safeGetStorageItem('nraft_ws') || 'default'
 );
 export const authNoticeMessage = signal<string | null>(null);
 
@@ -42,10 +121,11 @@ export function setAuthSession(newToken: string, user: User, wsId: string) {
   const prevEmail = currentUser.value?.email?.toLowerCase();
   const nextEmail = user?.email?.toLowerCase();
   const isAccountChanged = Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
+  const isFromUnauthenticated = !prevEmail;
   const isWorkspaceChanged = prevWsId !== wsId;
 
-  if (isAccountChanged) {
-    LocalDocStore.clearAll();
+  if (isAccountChanged || isFromUnauthenticated) {
+    purgeSensitiveLocalState();
   }
   if (isWorkspaceChanged || prevEmail !== nextEmail) {
     workspaceMeta.value = null;
@@ -140,13 +220,17 @@ export function clearAuthSession(options?: ClearAuthOptions) {
   showExportModal.value = false;
   authNoticeMessage.value = options?.notice ?? null;
 
-  LocalDocStore.clearAll();
-  localStorage.removeItem('nraft_token');
-  localStorage.removeItem('nraft_user');
-  localStorage.removeItem('nraft_ws');
-  localStorage.removeItem('nraft_active_doc_id');
-  localStorage.removeItem('nraft_active_folder_id');
-  localStorage.removeItem('nraft_last_view');
+  purgeSensitiveLocalState();
+  try {
+    localStorage.removeItem('nraft_token');
+    localStorage.removeItem('nraft_user');
+    localStorage.removeItem('nraft_ws');
+    localStorage.removeItem('nraft_active_doc_id');
+    localStorage.removeItem('nraft_active_folder_id');
+    localStorage.removeItem('nraft_last_view');
+  } catch {
+    // ignore storage errors
+  }
 }
 
 // 監聽全域 API 401 失效事件：JWT 過期或簽章失效時自動清除殘留憑證並引導回登入頁
