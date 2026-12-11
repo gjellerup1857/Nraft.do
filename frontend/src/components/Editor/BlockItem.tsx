@@ -879,21 +879,7 @@ function BlockItemImpl({
       if (clickTarget?.closest('.nraft-mention-chip, .nraft-tag-chip, a.nraft-inline-link')) {
         return;
       }
-      const targetEl = contentRef.current || (e.currentTarget as HTMLElement);
-      if (!targetEl) return;
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        const sel = window.getSelection();
-        if (sel) {
-          const range = window.document.createRange();
-          range.selectNodeContents(targetEl);
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      } catch {
-        // ignore selection edge errors
-      }
+      // 保留瀏覽器原生雙擊詞彙斷詞選取（中英文智慧選詞，三擊才選整段），絕不呼叫 preventDefault 或全選整塊內容
       onFocusSelect?.(index);
     },
     onCompositionStart: readOnly ? undefined : handleCompositionStart,

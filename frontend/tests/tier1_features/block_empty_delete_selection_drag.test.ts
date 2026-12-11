@@ -130,7 +130,7 @@ describe('空白區塊 Delete 刪除、雙擊全選、拖選複製、六圓點�
     expect(rows[0].id).toBe('block-b-second');
   });
 
-  it('TC-BLK-DBL-03: 連續兩下點擊內容區塊精確選取該整個區塊的全部內容', async () => {
+  it('TC-BLK-DBL-03: 雙擊文字區塊保留瀏覽器原生詞彙斷詞選取，不攔截 dblclick 亦不強制全選整段文字', async () => {
     const doc = makeDoc([
       { id: 'b-para', type: 'paragraph', content: '自然語言查詢功能目標：透過對話直接產生報表與分析' },
       { id: 'b-head', type: 'heading', content: '第二章 系統架構設計', meta: { level: 2 } },
@@ -149,20 +149,90 @@ describe('空白區塊 Delete 刪除、雙擊全選、拖選複製、六圓點�
     );
     await flushAsync(40);
 
+    // 模擬瀏覽器原生雙擊先選取單一詞彙「功能目標」，接著觸發 dblclick
     const pEl = container.querySelector('.nraft-block-item__paragraph') as HTMLElement;
+    const pTextNode = pEl.firstChild as Text;
+    const sel = window.getSelection()!;
+    const wordRange = document.createRange();
+    wordRange.setStart(pTextNode, 6);
+    wordRange.setEnd(pTextNode, 10); // 「功能目標」
+    sel.removeAllRanges();
+    sel.addRange(wordRange);
+
     const dblEvt = new MouseEvent('dblclick', { bubbles: true, cancelable: true });
     pEl.dispatchEvent(dblEvt);
     await flushAsync(20);
 
-    expect(dblEvt.defaultPrevented).toBe(true);
-    const sel = window.getSelection();
-    expect(sel?.toString()).toBe('自然語言查詢功能目標：透過對話直接產生報表與分析');
+    // 絕不可呼叫 preventDefault() 或覆寫成整段文字全選
+    expect(dblEvt.defaultPrevented).toBe(false);
+    expect(window.getSelection()?.toString()).toBe('功能目標');
 
-    // 再測試標題雙擊也能選中整個標題文字
+    // 再測試標題雙擊同樣保留原詞彙選取而不全選整行
     const hEl = container.querySelector('.nraft-block-item__heading--h2') as HTMLElement;
-    hEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const hTextNode = hEl.firstChild as Text;
+    const headWordRange = document.createRange();
+    headWordRange.setStart(hTextNode, 4);
+    headWordRange.setEnd(hTextNode, 8); // 「系統架構」
+    sel.removeAllRanges();
+    sel.addRange(headWordRange);
+
+    const hDblEvt = new MouseEvent('dblclick', { bubbles: true, cancelable: true });
+    hEl.dispatchEvent(hDblEvt);
     await flushAsync(20);
-    expect(window.getSelection()?.toString()).toBe('第二章 系統架構設計');
+    expect(hDblEvt.defaultPrevented).toBe(false);
+    expect(window.getSelection()?.toString()).toBe('系統架構');
+  });
+
+  it('TC-BLK-HOVER-SOCIAL-03B: 內容區塊 hover 表情／留言操作列不因段落焦點 (:focus-within) 殘留，選完表情後收起並釋放焦點', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const scss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/main.scss'), 'utf8');
+
+    // 1. 驗證 main.scss 已移除 .nraft-block-item:focus-within 顯示 .nui-block-social-hover-actions 的規則
+    expect(scss).not.toContain('&:focus-within > .nraft-block-item__content > .nui-block-social-hover-actions');
+    expect(scss).toContain('&:hover > .nraft-block-item__content > .nui-block-social-hover-actions');
+    expect(scss).toContain('&:has(:focus-visible)');
+
+    // 2. 驗證互動行為：未開彈窗時不帶 .is-visible；開啟表情選單後點選表情即收起 .is-visible 並釋放按鈕焦點
+    const doc = makeDoc([
+      { id: 'b-hover-1', type: 'paragraph', content: '測試 hover 社群懸浮列' },
+    ]);
+    render(
+      h(BlockEditor, {
+        document: doc,
+        allDocs: [doc],
+        backlinks: [],
+        canEdit: true,
+        onSave: () => {},
+        onDocLinkClick: () => {},
+        onQuickCreateDoc: async (t) => makeDoc([], t),
+      }),
+      container
+    );
+    await flushAsync(40);
+
+    const hoverActions = container.querySelector('[data-testid="block-social-hover-actions-b-hover-1"]') as HTMLElement;
+    expect(hoverActions).not.toBeNull();
+    expect(hoverActions.classList.contains('is-visible')).toBe(false);
+
+    // 聚焦編輯段落時，不應替懸浮操作列加上 is-visible
+    const pEl = container.querySelector('.nraft-block-item__paragraph') as HTMLElement;
+    pEl.focus();
+    await flushAsync(20);
+    expect(hoverActions.classList.contains('is-visible')).toBe(false);
+
+    // 點擊新增表情開啟選擇器 -> 顯示 .is-visible；選完表情後立即關閉 .is-visible 且按鈕不殘留焦點
+    const reactBtn = container.querySelector('[data-testid="block-hover-add-reaction-b-hover-1"]') as HTMLButtonElement;
+    reactBtn.click();
+    await flushAsync(20);
+    expect(hoverActions.classList.contains('is-visible')).toBe(true);
+
+    const firstEmojiBtn = container.querySelector('[data-testid="block-hover-reaction-picker-b-hover-1"] button') as HTMLButtonElement;
+    expect(firstEmojiBtn).not.toBeNull();
+    firstEmojiBtn.click();
+    await flushAsync(20);
+    expect(hoverActions.classList.contains('is-visible')).toBe(false);
+    expect(hoverActions.contains(document.activeElement)).toBe(false);
   });
 
   it('TC-BLK-DRAGSEL-04: 拖拽鼠標跨越多個內容區塊進行多選，並能複製全部內容至剪貼簿與一鍵刪除', async () => {

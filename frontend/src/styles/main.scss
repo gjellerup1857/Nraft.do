@@ -30506,13 +30506,14 @@ html[data-theme='dark'] {
 }
 
 // 任意內容區塊（編輯模式與唯讀／未登入訪客模式）：右側 Hover 懸浮社群操作列（☺+ / 💬）
+// 僅於滑鼠實際懸停、彈窗開啟 (.is-visible) 或鍵盤 Tab 聚焦內部按鈕 (:focus-visible) 時顯示，
+// 避免編輯器 contentEditable 持有焦點 (:focus-within) 時移開滑鼠仍殘留遮擋文字
 .nraft-block-item {
   .nraft-block-item__content {
     position: relative;
   }
 
-  &:hover > .nraft-block-item__content > .nui-block-social-hover-actions,
-  &:focus-within > .nraft-block-item__content > .nui-block-social-hover-actions {
+  &:hover > .nraft-block-item__content > .nui-block-social-hover-actions {
     opacity: 1;
     pointer-events: auto;
     transform: translateY(0);
@@ -30537,6 +30538,12 @@ html[data-theme='dark'] {
   pointer-events: none;
   transform: translateY(-2px);
   transition: opacity 0.14s ease, transform 0.14s ease;
+
+  &:has(:focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
 
   &.is-visible {
     opacity: 1;

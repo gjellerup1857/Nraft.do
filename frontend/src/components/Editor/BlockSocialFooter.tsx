@@ -789,6 +789,10 @@ export function BlockSocialHoverActions({
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    setShowPicker(false);
+  }, [blockId]);
+
+  useEffect(() => {
     if (!showPicker) return;
     const handleOutside = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
@@ -821,7 +825,10 @@ export function BlockSocialHoverActions({
           data-testid={`block-hover-add-reaction-${blockId}`}
           title="新增表情回應"
           aria-label="新增表情回應"
-          onClick={() => setShowPicker((prev) => !prev)}
+          onClick={(e) => {
+            setShowPicker((prev) => !prev);
+            (e.currentTarget as HTMLButtonElement).blur();
+          }}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-9-9" />
@@ -840,8 +847,9 @@ export function BlockSocialHoverActions({
           data-testid={`block-hover-add-comment-${blockId}`}
           title="新增評論"
           aria-label="新增評論"
-          onClick={() => {
+          onClick={(e) => {
             setShowPicker(false);
+            (e.currentTarget as HTMLButtonElement).blur();
             onOpenCommentPopover(blockId);
           }}
         >
@@ -862,9 +870,10 @@ export function BlockSocialHoverActions({
               key={em}
               type="button"
               class="nui-block-reaction-picker__item"
-              onClick={() => {
+              onClick={(e) => {
                 onToggleReaction(blockIndex, em);
                 setShowPicker(false);
+                (e.currentTarget as HTMLButtonElement).blur();
               }}
             >
               {em}
