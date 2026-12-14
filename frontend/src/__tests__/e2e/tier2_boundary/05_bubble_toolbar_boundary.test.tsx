@@ -36,7 +36,7 @@ describe('Tier 2 - F5 Boundary: Bubble Toolbar & Inline Formatting (邊界與極
     expect(toolbar.style.left).toBe('10px');
   });
 
-  it('TC-T2-F5-02: 視窗最頂端 (y = 0) 時 top 樣式正常計算', () => {
+  it('TC-T2-F5-02: 視窗近頂端 (y = 10) 時自動翻轉至選區下方且 top >= 56px 不產生負值', () => {
     const { container, unmount } = mountTestComponent(
       h(BubbleToolbar, {
         coords: { x: 200, y: 10 },
@@ -46,7 +46,10 @@ describe('Tier 2 - F5 Boundary: Bubble Toolbar & Inline Formatting (邊界與極
     unmountFn = unmount;
 
     const toolbar = container.querySelector('.nraft-bubble-toolbar') as HTMLElement;
-    expect(toolbar.style.top).toBe('-32px');
+    const topPx = parseInt(toolbar.style.top, 10);
+    expect(topPx).toBeGreaterThanOrEqual(56);
+    expect(topPx).toBeGreaterThan(10);
+    expect(toolbar.style.top).toBe('56px');
   });
 
   it('TC-T2-F5-03: 超連結取消輸入 (prompt 返回 null) 不執行 createLink', () => {

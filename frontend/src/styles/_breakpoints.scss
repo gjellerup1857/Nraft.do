@@ -2,7 +2,7 @@
 // Nraft.do RWD 斷點常數與響應式 Mixin 系統
 // ==============================================================================
 
-// 斷點維度定義 (符合 Nraft.do 原廠 RWD 規範)
+// 斷點維度定義 (與 responsive.ts 767.98 / 1023.98 同步對齊，Mixin 採 Media Queries Level 4 嚴格範圍語法根治 Blink 1/64px 進位重疊)
 $breakpoint-mobile-max: 767.98px;
 $breakpoint-tablet-min: 768px;
 $breakpoint-tablet-max: 1023.98px;
@@ -11,28 +11,28 @@ $breakpoint-wide-min: 1280px;
 
 // 1. 純手機端 (< 768px)
 @mixin mobile {
-  @media screen and (max-width: #{$breakpoint-mobile-max}) {
+  @media screen and (width < #{$breakpoint-tablet-min}) {
     @content;
   }
 }
 
-// 2. 平板端 (768px ~ 1023.98px)
+// 2. 平板端 (768px <= width < 1024px)
 @mixin tablet {
-  @media screen and (min-width: #{$breakpoint-tablet-min}) and (max-width: #{$breakpoint-tablet-max}) {
+  @media screen and (#{$breakpoint-tablet-min} <= width < #{$breakpoint-desktop-min}) {
     @content;
   }
 }
 
-// 3. 手機及平板端 (<= 1023.98px)
+// 3. 手機及平板端 (< 1024px)
 @mixin tablet-down {
-  @media screen and (max-width: #{$breakpoint-tablet-max}) {
+  @media screen and (width < #{$breakpoint-desktop-min}) {
     @content;
   }
 }
 
 // 4. 桌面及寬螢幕 (>= 1024px)
 @mixin desktop {
-  @media screen and (min-width: #{$breakpoint-desktop-min}) {
+  @media screen and (width >= #{$breakpoint-desktop-min}) {
     @content;
   }
 }

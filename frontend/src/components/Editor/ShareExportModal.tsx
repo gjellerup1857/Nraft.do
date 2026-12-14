@@ -729,7 +729,7 @@ export function ShareExportModal({
                         </span>
                         <div class="collab-text-info">
                           <span class="collab-display-name">
-                            {m.name || m.email.split('@')[0]}
+                            <span class="collab-display-name__text">{m.name || m.email.split('@')[0]}</span>
                             {m.role === 'owner' ? (
                               <span class="collab-badge collab-badge--owner">空間擁有者</span>
                             ) : (
@@ -755,7 +755,7 @@ export function ShareExportModal({
                       </span>
                       <div class="collab-text-info">
                         <span class="collab-display-name">
-                          {ownerName}
+                          <span class="collab-display-name__text">{ownerName}</span>
                           <span class="collab-badge collab-badge--owner">擁有者</span>
                         </span>
                         <span class="collab-email-address">{ownerEmail}</span>
@@ -778,7 +778,7 @@ export function ShareExportModal({
                       </span>
                       <div class="collab-text-info">
                         <span class="collab-display-name">
-                          {c.name || c.email}
+                          <span class="collab-display-name__text">{c.name || c.email}</span>
                           <span class="collab-badge collab-badge--external">文件協作者</span>
                         </span>
                         <span class="collab-email-address">{c.email}</span>

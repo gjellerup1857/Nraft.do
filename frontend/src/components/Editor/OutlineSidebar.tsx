@@ -1152,8 +1152,8 @@ export function OutlineSidebar({
                 ? 'nraft-outline-item--h2'
                 : 'nraft-outline-item--h3';
 
-            // 若處於巢狀子頁面內，在原縮排基礎上加上深度 offset
-            const indentEm = (level === 1 ? 0 : level === 2 ? 1 : 2) + depth;
+            // 若處於巢狀子頁面內，在原縮排基礎上加上深度 offset，並夾緊上限 5em 防止深層子頁擠扁標題
+            const indentEm = Math.min((level === 1 ? 0 : level === 2 ? 1 : 2) + depth, 5);
             const paddingLeft = indentEm > 0 ? `calc(8px + ${indentEm}em)` : '8px';
 
             const rawText = cleanContent(blk.content);
@@ -1195,7 +1195,8 @@ export function OutlineSidebar({
           const hasStructure = !isCyclicRef && depth < MAX_OUTLINE_DEPTH && checkHasStructure(blk, visited, depth);
           const isExpanded = expandedCardIds.has(blk.id);
 
-          const cardPaddingLeft = depth > 0 ? `calc(8px + ${depth}em)` : '8px';
+          const cardIndentEm = Math.min(depth, 5);
+          const cardPaddingLeft = cardIndentEm > 0 ? `calc(8px + ${cardIndentEm}em)` : '8px';
 
           return (
             <Fragment key={blk.id}>

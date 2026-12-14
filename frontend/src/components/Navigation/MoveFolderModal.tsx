@@ -91,7 +91,7 @@ export function MoveFolderModal({
       <Fragment key={item.id}>
         <div
           class={`nui-move-folder-item ${isSelected ? 'nui-move-folder-item--selected' : ''} ${isForbidden ? 'nui-move-folder-item--disabled' : ''}`}
-          style={{ paddingLeft: `${16 + depth * 18}px` }}
+          style={{ paddingLeft: `${16 + Math.min(depth, 5) * 16}px` }}
           aria-disabled={isForbidden ? 'true' : undefined}
           data-testid={`move-folder-target-${item.id}`}
           onClick={() => {

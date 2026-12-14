@@ -1102,6 +1102,18 @@ export function CalendarView({
     });
   };
 
+  const selectedDayCell: DayGridItem = {
+    year: selectedDayInfo.year,
+    month: selectedDayInfo.month,
+    day: selectedDayInfo.day,
+    dateStr: selectedDateStr,
+    isCurrentMonth: selectedDayInfo.year === viewYear && selectedDayInfo.month === viewMonth,
+    isToday: selectedDateStr === todayDateStr,
+    weekdayZh: selectedDayInfo.weekdayZh,
+    weekdayFullZh: selectedDayInfo.weekdayFullZh,
+  };
+  const selectedDailyNote = getDailyNoteForDay(selectedDayCell);
+
   return (
     <div class="nraft-nui-calendar-container">
       {/* ============================================================== */}
@@ -1293,6 +1305,24 @@ export function CalendarView({
             aria-pressed={showTimelineSplit}
           >
             <span>時間軸</span>
+          </button>
+
+          <button
+            type="button"
+            class={`nui-cal-filter-pill nui-cal-mobile-overdue-btn ws-filter-pill ${overdueEntries.length > 0 ? 'ws-filter-pill--danger nui-cal-mobile-overdue-btn--has-overdue' : ''} ${showOverdueDrawer ? 'active is-active' : ''}`}
+            data-testid="calendar-mobile-overdue-btn"
+            onClick={() => setShowOverdueDrawer((prev) => !prev)}
+            title="檢視逾期任務"
+            aria-label={`檢視逾期任務 (${overdueEntries.length})`}
+            aria-expanded={showOverdueDrawer}
+          >
+            <span>逾期</span>
+            <span
+              class={`ws-count-pill ${overdueEntries.length > 0 ? 'ws-count-pill--danger' : ''}`}
+              data-testid="calendar-mobile-overdue-count"
+            >
+              {overdueEntries.length}
+            </span>
           </button>
         </div>
       </header>
@@ -1833,6 +1863,51 @@ export function CalendarView({
             </div>
           </div>
         )}
+      </div>
+
+      {/* 手機端選中日期底部快捷操作列（緊鄰 Floating Dock 上方，恢復新增任務與每日筆記建立／開啟） */}
+      <div
+        class="nui-cal-mobile-day-bar"
+        data-testid="calendar-mobile-day-bar"
+        role="region"
+        aria-label="所選日期快捷操作"
+      >
+        <div class="nui-cal-mobile-day-bar__date">
+          <span class="nui-cal-mobile-day-bar__label">
+            {selectedDayInfo.month + 1}月{selectedDayInfo.day}日
+          </span>
+          <span class="nui-cal-mobile-day-bar__sub">
+            {selectedDateStr === todayDateStr ? '今天' : selectedDayInfo.weekdayZh}
+          </span>
+        </div>
+        <div class="nui-cal-mobile-day-bar__actions">
+          <button
+            type="button"
+            class="nui-cal-mobile-day-bar__btn nui-cal-mobile-day-bar__btn--primary"
+            data-testid="calendar-mobile-add-task-btn"
+            onClick={() => {
+              setQuickTaskTitle('');
+              setQuickTaskFlag(false);
+              setQuickTaskError(null);
+              setShowQuickTaskModal(true);
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span>任務</span>
+          </button>
+          <button
+            type="button"
+            class="nui-cal-mobile-day-bar__btn"
+            data-testid="calendar-mobile-daily-note-btn"
+            onClick={() => void handleOpenOrCreateDailyNote(selectedDayCell)}
+          >
+            <CalendarIcon size={14} />
+            <span>{selectedDailyNote ? '開啟每日筆記' : '建立每日筆記'}</span>
+          </button>
+        </div>
       </div>
 
       {/* ============================================================== */}

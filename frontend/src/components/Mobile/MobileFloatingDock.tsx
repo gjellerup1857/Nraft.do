@@ -1,7 +1,9 @@
 import { h } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import {
   activeView,
   mobileExplorerView,
+  sidebarCollapsed,
   showAISidebar,
   showFormatPanel,
   showWorkspaceSettingsModal,
@@ -17,11 +19,42 @@ import {
   PlusIcon,
 } from '../Common/LineIcons';
 
+const KEYBOARD_HEIGHT_DELTA_THRESHOLD = 140;
+
+const detectSoftKeyboardOpen = (): boolean => {
+  if (typeof window === 'undefined' || !window.visualViewport) {
+    return false;
+  }
+  return window.innerHeight - window.visualViewport.height > KEYBOARD_HEIGHT_DELTA_THRESHOLD;
+};
+
 interface MobileFloatingDockProps {
   onNewDoc: () => void;
 }
 
 export function MobileFloatingDock({ onNewDoc }: MobileFloatingDockProps) {
+  const [isSoftKeyboardOpen, setIsSoftKeyboardOpen] = useState<boolean>(detectSoftKeyboardOpen);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) {
+      setIsSoftKeyboardOpen(false);
+      return;
+    }
+    const vv = window.visualViewport;
+    const syncSoftKeyboard = () => {
+      setIsSoftKeyboardOpen(detectSoftKeyboardOpen());
+    };
+    syncSoftKeyboard();
+    vv.addEventListener('resize', syncSoftKeyboard);
+    vv.addEventListener('scroll', syncSoftKeyboard);
+    window.addEventListener('resize', syncSoftKeyboard);
+    return () => {
+      vv.removeEventListener('resize', syncSoftKeyboard);
+      vv.removeEventListener('scroll', syncSoftKeyboard);
+      window.removeEventListener('resize', syncSoftKeyboard);
+    };
+  }, []);
+
   if (!isMobile.value) {
     return null;
   }
@@ -30,8 +63,10 @@ export function MobileFloatingDock({ onNewDoc }: MobileFloatingDockProps) {
   const isTasksActive = activeView.value === 'tasks';
   const isCalendarActive = activeView.value === 'calendar';
 
-  // 當全螢幕側邊抽屜或模態窗開啟時，自動下潛避讓，防止遮擋抽屜底部輸入框與操作列
+  // 當左側抽屜、全螢幕側邊抽屜、模態窗或手機軟鍵盤彈出時，自動下潛避讓，防止遮擋輸入列與抽屜操作列
   const isOverlayOpen =
+    !sidebarCollapsed.value ||
+    isSoftKeyboardOpen ||
     showAISidebar.value ||
     (activeView.value === 'editor' && showFormatPanel.value) ||
     showWorkspaceSettingsModal.value ||

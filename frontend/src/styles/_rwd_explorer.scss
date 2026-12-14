@@ -47,7 +47,8 @@
 
   // 3. 手機端 (< 768px)
   @include mobile {
-    padding: 16px 14px calc(24px + var(--safe-area-bottom, 0px)) 14px !important;
+    padding: 16px 14px calc(96px + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px))) 14px !important;
+    scroll-padding-bottom: calc(96px + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)));
   }
 
   // 頂部標題與操作工具列
@@ -55,15 +56,17 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     margin-bottom: 24px;
-    gap: 12px;
+    gap: 10px;
 
     @include mobile {
       flex-direction: row !important;
+      flex-wrap: wrap !important;
       align-items: center !important;
       justify-content: space-between !important;
       margin-bottom: 16px;
-      gap: 10px;
+      gap: 8px !important;
     }
 
     // 左側標題與新增按鈕
@@ -121,12 +124,17 @@
     .nui-view-header-right {
       display: flex;
       align-items: center;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
+      max-width: 100%;
       flex-shrink: 0;
 
       @include mobile {
-        width: 100%;
-        justify-content: space-between;
+        width: auto;
+        max-width: 100%;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 6px;
       }
 
       .nui-view-segmented-control {
@@ -137,8 +145,8 @@
         gap: 2px;
 
         @include mobile {
-          flex: 1;
-          justify-content: space-around;
+          flex: 0 1 auto;
+          justify-content: center;
         }
 
         .seg-btn {
@@ -149,9 +157,13 @@
           touch-action: manipulation;
 
           @include mobile {
-            flex: 1;
-            height: 34px;
-            min-width: 40px;
+            height: 36px;
+            min-width: 36px;
+          }
+
+          @include touch-device {
+            min-height: 36px;
+            min-width: 36px;
           }
         }
       }
@@ -164,35 +176,31 @@
     min-width: 0;
   }
 
-  // 核心卡片網格 (自適應斷點階梯排版)
+  // 核心卡片網格 (容器自適應欄寬，消除 1280px 三欄並存壓成細長條問題)
   .nui-cards-grid {
     display: grid;
     width: 100%;
     transition: gap 0.2s ease;
 
-    // 大寬螢幕 (>= 1280px)：5 欄
-    @include wide {
-      grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-      gap: 18px !important;
-    }
-
-    // 一般桌面端 (1024px ~ 1279.98px)：4 欄
+    // 桌面端 (>= 1024px)：容器自適應，單卡最小 185px
     @include desktop {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr)) !important;
       gap: 16px;
     }
 
-    // 平板端 (768px ~ 1023.98px)：3 欄，寬度較小時自動 2 欄
-    @include tablet {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-      gap: 14px !important;
-
-      @media (max-width: 860px) {
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      }
+    // 大寬螢幕 (>= 1280px)：同步容器自適應並拉寬間距
+    @include wide {
+      grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr)) !important;
+      gap: 18px !important;
     }
 
-    // 手機端 (< 768px)：強制 2 欄並排卡片瀑布流 (100% 像素級對齊圖 2 & 圖 3 原廠規格)
+    // 平板端 (768px ~ 1023.98px)：容器自適應 2~3 欄
+    @include tablet {
+      grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr)) !important;
+      gap: 14px !important;
+    }
+
+    // 手機端 (< 768px)：維持 2 欄並排卡片瀑布流
     @include mobile {
       grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
       gap: 10px !important;
@@ -435,6 +443,13 @@
   }
 }
 
+.nui-all-docs-page:has(.ws-floating-bar) .nui-docs-main-container {
+  @include mobile {
+    padding-bottom: calc(168px + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px))) !important;
+    scroll-padding-bottom: calc(168px + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+}
+
 // ==============================================================================
 // 2. 任務中心 (TasksHub) 響應式適配
 // ==============================================================================
@@ -546,9 +561,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     padding: 20px 28px 16px;
     flex-shrink: 0;
-    gap: 12px;
+    gap: 10px 12px;
+    row-gap: 10px;
 
     @include tablet {
       padding: 16px 20px 12px;
@@ -590,8 +607,17 @@
         touch-action: manipulation;
 
         @include mobile {
-          width: 32px;
-          height: 32px;
+          width: 36px;
+          height: 36px;
+          min-width: 36px;
+          min-height: 36px;
+        }
+
+        @include touch-device {
+          width: 36px;
+          height: 36px;
+          min-width: 36px;
+          min-height: 36px;
         }
       }
 
@@ -613,6 +639,18 @@
       align-items: center;
       gap: 10px;
       flex-shrink: 0;
+      max-width: 100%;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+
+      &:has(.nui-more-dropdown) {
+        overflow: visible;
+      }
 
       @include mobile {
         width: 100%;
@@ -622,10 +660,17 @@
 
       .nui-kanban-toggle-btn {
         @include mobile {
-          padding: 4px 8px !important;
+          padding: 4px 10px !important;
           margin-left: 0 !important;
-          font-size: 11.5px !important;
+          font-size: 12px !important;
+          min-height: 36px;
+          height: 36px;
           flex-shrink: 0 !important;
+        }
+
+        @include touch-device {
+          min-height: 36px;
+          height: 36px;
         }
       }
 
@@ -664,9 +709,14 @@
           @include mobile {
             flex: 1 0 auto;
             text-align: center;
-            padding: 0 6px !important;
+            padding: 0 8px !important;
             font-size: 12px !important;
-            height: 28px;
+            min-height: 36px;
+            height: 36px;
+          }
+
+          @include touch-device {
+            min-height: 36px;
           }
 
           &--active {
@@ -690,6 +740,20 @@
           align-items: center;
           justify-content: center;
           touch-action: manipulation;
+
+          @include mobile {
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
+          }
+
+          @include touch-device {
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
+          }
         }
       }
     }
@@ -707,12 +771,17 @@
     }
 
     @include mobile {
-      padding: 0 12px calc(88px + var(--safe-area-bottom, 0px));
-      scroll-padding-bottom: calc(88px + var(--safe-area-bottom, 0px));
+      padding: 0 12px calc(104px + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px))) !important;
+      scroll-padding-bottom: calc(104px + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)));
     }
 
-    // 手機端 Kanban 看板：改為橫向 Scroll-Snap 滑動卡片欄，不再將 3 欄擠在 375px 內
+    // 平板與手機端 Kanban 看板適配
     .nui-tasks-kanban-board {
+      @include tablet {
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important;
+        gap: 12px !important;
+      }
+
       @include mobile {
         display: flex !important;
         grid-template-columns: none !important;
@@ -733,6 +802,37 @@
           min-width: min(290px, 82vw) !important;
           scroll-snap-align: center;
         }
+      }
+    }
+
+    // 行內快速新增與批量按鈕觸控熱區
+    @include mobile {
+      .nui-tasks-quick-add-bar__schedule-pill,
+      .nui-tasks-quick-add-bar__submit,
+      .nui-task-batch-btn {
+        min-height: 36px;
+        height: 36px;
+      }
+
+      .nui-section-more-btn {
+        min-width: 36px;
+        min-height: 36px;
+        justify-content: center;
+      }
+    }
+
+    @include touch-device {
+      .nui-tasks-quick-add-bar__schedule-pill,
+      .nui-tasks-quick-add-bar__submit,
+      .nui-task-batch-btn {
+        min-height: 36px;
+        height: 36px;
+      }
+
+      .nui-section-more-btn {
+        min-width: 36px;
+        min-height: 36px;
+        justify-content: center;
       }
     }
 
@@ -760,8 +860,11 @@
       }
 
       @include mobile {
-        padding: 8px 10px;
+        padding: 10px 10px;
         min-height: 48px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 6px 8px;
       }
 
       &:active {
@@ -775,7 +878,16 @@
         min-width: 0;
         flex: 1;
 
+        @include mobile {
+          flex: 1 1 0;
+          min-width: 0;
+          flex-wrap: wrap;
+          align-items: flex-start;
+          gap: 6px 10px;
+        }
+
         .nui-task-check {
+          position: relative;
           width: 20px;
           height: 20px;
           border-radius: 50%;
@@ -790,6 +902,21 @@
           @include mobile {
             width: 22px;
             height: 22px;
+            margin-top: 1px;
+
+            &::after {
+              content: '';
+              position: absolute;
+              inset: -8px;
+            }
+          }
+
+          @include touch-device {
+            &::after {
+              content: '';
+              position: absolute;
+              inset: -8px;
+            }
           }
 
           &.checked {
@@ -805,11 +932,14 @@
           line-height: 1.4;
           white-space: normal;
           word-break: break-word;
+          overflow-wrap: break-word;
           min-width: 0;
           flex: 1;
 
           @include mobile {
             font-size: 13.5px;
+            flex: 1;
+            min-width: 0;
           }
 
           &.checked {
@@ -820,6 +950,17 @@
           &.canceled {
             color: var(--gm-on-surface-muted);
             text-decoration: line-through;
+          }
+        }
+
+        .nui-task-badges-group {
+          @include mobile {
+            flex: 1 0 100%;
+            flex-basis: 100%;
+            padding-left: 30px;
+            margin-top: 4px;
+            flex-wrap: wrap;
+            min-width: 0;
           }
         }
 
@@ -845,6 +986,7 @@
           opacity: 0.85 !important;
         }
 
+        .nui-task-schedule-trigger-btn,
         .nui-task-more-menu-btn,
         .nui-task-enter-circle-btn {
           width: 28px;
@@ -860,8 +1002,17 @@
           touch-action: manipulation;
 
           @include mobile {
-            width: 32px;
-            height: 32px;
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
+          }
+
+          @include touch-device {
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
           }
 
           &:hover,
@@ -871,6 +1022,57 @@
           }
         }
       }
+    }
+
+    // 行內排程彈層：手機端改為底部固定抽屜避免超出視窗左右邊界
+    .nui-task-inline-schedule-popover {
+      @include mobile {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        top: auto !important;
+        bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+        width: auto !important;
+        max-height: 70dvh;
+        overflow-y: auto;
+        z-index: 6050 !important;
+        padding: 14px;
+        box-sizing: border-box;
+
+        .inline-sched-field {
+          flex-wrap: wrap;
+          align-items: stretch;
+          gap: 6px;
+
+          label {
+            width: 100%;
+          }
+
+          input {
+            flex: 1 1 160px;
+            min-height: 36px;
+            font-size: 13px;
+          }
+
+          .inline-sched-clear {
+            min-height: 36px;
+            padding: 0 10px;
+          }
+        }
+
+        .inline-sched-actions {
+          margin-top: 6px;
+
+          button {
+            min-height: 36px;
+            padding: 0 14px;
+          }
+        }
+      }
+    }
+
+    .nui-inbox-section-dropdown {
+      max-width: calc(100vw - 24px);
     }
 
     // 摺疊區塊
@@ -1011,6 +1213,15 @@
       }
     }
   }
+
+  // 批次懸浮列開啟時補足手機端底部安全留白（:has 與 class 雙保險）
+  &--has-floating-bar .nraft-nui-tasks-content,
+  &:has(.ws-floating-bar) .nraft-nui-tasks-content {
+    @include mobile {
+      padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px)) !important;
+      scroll-padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+    }
+  }
 }
 
 // 任務詳細頁面 (Task Detail View) 響應式適配
@@ -1023,16 +1234,27 @@
   overflow: hidden;
 
   .task-detail-topbar {
+    @include tablet-down {
+      padding: 0 12px !important;
+      min-height: 44px;
+
+      .topbar-back-btn,
+      .topbar-icon-btn {
+        min-height: 36px;
+        min-width: 36px;
+      }
+    }
+
     @include mobile {
       padding: 0 10px !important;
-      height: 40px !important;
+      height: 44px !important;
 
       .topbar-back-label {
         display: none;
       }
 
       .topbar-center-title {
-        max-width: 58vw;
+        max-width: 52vw;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1043,33 +1265,44 @@
   .task-inbox-mobile-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(15, 23, 42, 0.35);
+    background: var(--gm-scrim);
     z-index: 35;
   }
 
   .task-detail-body {
     display: flex;
     flex: 1;
+    min-width: 0;
     overflow: hidden;
     position: relative;
     width: 100%;
 
-    // 左側任務收件匣側邊欄
+    // 左側任務收件匣側邊欄（平板與手機統一抽屜化，桌面可收折）
     .task-inbox-sidebar {
-      @include mobile {
+      &--collapsed {
+        display: none !important;
+      }
+
+      @include tablet-down {
         position: absolute !important;
         top: 0;
         left: 0;
         bottom: 0;
         z-index: 40;
-        width: 82vw !important;
+        width: 300px !important;
         min-width: 0 !important;
-        max-width: 320px !important;
-        box-shadow: 4px 0 20px rgba(0, 0, 0, 0.15);
+        max-width: 82vw !important;
+        background: var(--gm-surface-shell) !important;
+        box-shadow: var(--gm-elevation-3);
 
         &--mobile-hidden {
           display: none !important;
         }
+      }
+
+      @include mobile {
+        width: 82vw !important;
+        max-width: 320px !important;
       }
 
       .nraft-sidebar-resizer {
@@ -1082,31 +1315,133 @@
     // 中央畫布
     .task-canvas-container {
       flex: 1;
+      min-width: 0;
       overflow-y: auto;
       overflow-x: hidden;
       width: 100%;
+      container-type: inline-size;
+      box-sizing: border-box;
+
+      @media screen and (max-width: 899.98px) {
+        padding: 20px 20px !important;
+      }
 
       @include tablet {
-        padding: 20px 24px !important;
+        padding: 20px 20px !important;
       }
 
       @include mobile {
-        padding: 12px 10px calc(24px + var(--safe-area-bottom, 0px)) !important;
+        padding: 12px 12px calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+        scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
         background: var(--gm-surface-canvas) !important;
       }
 
       .task-card-canvas {
+        min-width: 0;
+        width: 100%;
+        max-width: 780px;
+        box-sizing: border-box;
+        overflow-x: hidden;
+
+        @media screen and (max-width: 899.98px) {
+          padding: 24px 24px !important;
+        }
+
+        @include tablet {
+          padding: 24px 24px !important;
+        }
+
         @include mobile {
-          padding: 14px 12px !important;
-          border-radius: 10px !important;
+          padding: 18px 16px !important;
+          border-radius: var(--gm-radius-md, 12px) !important;
           border: none !important;
           box-shadow: none !important;
         }
 
-        .task-canvas-title-row .task-canvas-title-input {
-          @include mobile {
-            font-size: 1.35rem !important;
+        .task-canvas-title-row {
+          min-width: 0;
+          width: 100%;
+
+          .task-canvas-title-input {
+            min-width: 0;
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            overflow-wrap: anywhere;
+
+            @include mobile {
+              font-size: 1.35rem !important;
+            }
           }
+        }
+
+        .task-canvas-metadata-bar {
+          display: flex !important;
+          flex-wrap: wrap !important;
+          align-items: center !important;
+          gap: 8px !important;
+          row-gap: 8px !important;
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
+
+          .meta-tag,
+          .meta-tag-date-picker {
+            min-height: 34px;
+            height: auto !important;
+            white-space: nowrap;
+            flex-shrink: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+          }
+
+          .meta-date-prefix {
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+          }
+
+          .meta-date-input {
+            min-width: 0;
+            max-width: 100%;
+          }
+
+          .meta-date-clear-btn {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 24px;
+            min-height: 24px;
+            flex-shrink: 0;
+
+            &::after {
+              content: '';
+              position: absolute;
+              inset: -6px;
+            }
+
+            @include mobile {
+              min-width: 32px;
+              min-height: 32px;
+            }
+
+            @include touch-device {
+              min-width: 32px;
+              min-height: 32px;
+            }
+          }
+        }
+      }
+
+      @container (max-width: 899.98px) {
+        .task-card-canvas {
+          padding: 24px 24px !important;
+        }
+      }
+
+      @container (max-width: 480px) {
+        .task-card-canvas {
+          padding: 18px 16px !important;
         }
       }
     }
@@ -1116,17 +1451,39 @@
 // 新任務彈窗 (New Task Popover) 響應式適配
 .nui-new-task-overlay {
   @include mobile {
-    padding: 12px !important;
+    padding: 0 !important;
     align-items: flex-end !important;
   }
 
   .nui-new-task-popover {
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    box-sizing: border-box;
+
+    @include touch-device {
+      .popover-inbox-pill,
+      .popover-close-btn,
+      .tag-btn,
+      .split-btn-action,
+      .split-btn-arrow {
+        min-height: 36px;
+      }
+    }
+
     @include mobile {
       width: 100% !important;
       max-width: 100% !important;
+      max-height: 88dvh !important;
+      overflow-y: auto !important;
       border-radius: 16px 16px 0 0 !important;
-      padding: 16px 14px calc(16px + var(--safe-area-bottom, 0px)) !important;
+      padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
       margin: 0 !important;
+
+      .popover-inbox-pill,
+      .popover-close-btn,
+      .tag-btn {
+        min-height: 36px;
+      }
 
       .popover-bottom-bar {
         flex-direction: column;
@@ -1136,14 +1493,22 @@
         .bottom-left-tags {
           width: 100%;
           justify-content: flex-start;
+          flex-wrap: wrap;
         }
 
         .split-btn-group {
           width: 100%;
 
-          .create-task-main-btn {
+          .split-btn-action {
             flex: 1;
-            height: 38px;
+            height: 40px;
+            min-height: 40px;
+          }
+
+          .split-btn-arrow {
+            width: 40px;
+            height: 40px;
+            min-height: 40px;
           }
         }
       }
@@ -1204,6 +1569,15 @@
         justify-content: space-between;
       }
 
+      .nui-cal-sidebar-expand-btn {
+        @include tablet-down {
+          min-width: 36px !important;
+          min-height: 36px !important;
+          width: 36px !important;
+          height: 36px !important;
+        }
+      }
+
       .nui-calendar-add-circle-btn {
         width: 28px;
         height: 28px;
@@ -1215,8 +1589,17 @@
         flex-shrink: 0;
 
         @include mobile {
-          width: 32px;
-          height: 32px;
+          width: 36px;
+          height: 36px;
+          min-width: 36px;
+          min-height: 36px;
+        }
+
+        @include touch-device {
+          width: 36px;
+          height: 36px;
+          min-width: 36px;
+          min-height: 36px;
         }
       }
 
@@ -1249,8 +1632,17 @@
           touch-action: manipulation;
 
           @include mobile {
-            width: 32px;
-            height: 32px;
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
+          }
+
+          @include touch-device {
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
           }
         }
 
@@ -1295,13 +1687,66 @@
         @include mobile {
           padding: 4px 10px;
           font-size: 0.78rem;
+          min-height: 36px;
+          height: 36px;
           flex-shrink: 0;
+        }
+
+        @include touch-device {
+          min-height: 36px;
+          height: 36px;
         }
       }
 
       .nui-cal-icon-action-btn {
         touch-action: manipulation;
         flex-shrink: 0;
+
+        @include mobile {
+          min-width: 36px;
+          min-height: 36px;
+        }
+
+        @include touch-device {
+          min-width: 36px;
+          min-height: 36px;
+        }
+      }
+    }
+  }
+
+  // 雙欄迷你日曆與每日筆記時間軸響應式與觸控熱區
+  .nui-calendar-two-column-layout {
+    grid-template-columns: minmax(220px, 268px) minmax(240px, 1fr);
+
+    @include tablet-down {
+      grid-template-columns: 1fr;
+      max-height: 46dvh;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+
+    .mini-cal-day-btn {
+      @include mobile {
+        min-height: 32px;
+        height: 32px;
+      }
+
+      @include touch-device {
+        min-height: 34px;
+        height: 34px;
+      }
+    }
+
+    .nui-create-today-note-btn {
+      @include mobile {
+        min-height: 32px;
+        height: 32px;
+      }
+
+      @include touch-device {
+        min-height: 34px;
+        height: 34px;
       }
     }
   }
@@ -1324,6 +1769,11 @@
       background: var(--gm-surface-canvas);
       width: 100%;
 
+      @include mobile {
+        padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+        scroll-padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+      }
+
       // 星期列表頭 (吸頂保持可見)
       .nui-calendar-weekdays-row {
         position: sticky;
@@ -1338,7 +1788,7 @@
         width: 100%;
 
         @include mobile {
-          height: 28px;
+          height: 30px;
         }
 
         .weekday-cell {
@@ -1354,9 +1804,11 @@
           overflow: hidden;
 
           @include mobile {
-            padding: 4px 2px;
-            font-size: 0.72rem;
+            padding: 4px 2px !important;
+            font-size: 11.5px !important;
             font-weight: 500;
+            white-space: nowrap !important;
+            justify-content: center !important;
           }
         }
       }
@@ -1393,8 +1845,8 @@
           }
 
           @include mobile {
-            min-height: 64px;
-            max-height: 85px;
+            min-height: 72px !important;
+            max-height: 92px;
           }
 
           // 7 個日期格子
@@ -1450,7 +1902,7 @@
                 width: 100%;
 
                 @include mobile {
-                  max-height: 38px;
+                  max-height: 44px;
                 }
 
                 .cal-daily-note-chip,
@@ -1468,6 +1920,40 @@
                     padding: 1px 3px;
                     font-size: 9.5px;
                     border-radius: 3px;
+                  }
+
+                  .cal-task-title {
+                    flex: 1;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                  }
+
+                  .cal-task-source-tag {
+                    @include mobile {
+                      display: none !important;
+                    }
+                  }
+
+                  .cal-task-checkbox {
+                    position: relative;
+
+                    @include mobile {
+                      &::after {
+                        content: '';
+                        position: absolute;
+                        inset: -8px;
+                      }
+                    }
+
+                    @include touch-device {
+                      &::after {
+                        content: '';
+                        position: absolute;
+                        inset: -8px;
+                      }
+                    }
                   }
 
                   .cal-task-checkbox__state-sr {
@@ -1490,17 +1976,30 @@
                 flex-direction: column;
                 gap: 3px;
                 margin-top: 2px;
+                min-width: 0;
+                width: 100%;
 
                 @include mobile {
-                  display: none; // 手機端格子過窄，快捷操作由下方浮動卡片處理或簡化
+                  display: none; // 手機端改由底部常駐 .nui-cal-mobile-day-bar 提供快捷操作
                 }
 
                 .cal-quick-action-pill {
                   padding: 2px 6px;
                   font-size: 11px;
+                  max-width: 100%;
+                  min-width: 0;
+                  width: 100%;
+                  box-sizing: border-box;
                   white-space: nowrap;
                   overflow: hidden;
                   text-overflow: ellipsis;
+
+                  > span {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                  }
                 }
               }
             }
@@ -1562,7 +2061,8 @@
           border: 1px solid var(--gm-outline-variant);
 
           @include mobile {
-            padding: 4px 12px;
+            // 手機端已提供底部 .nui-cal-mobile-day-bar，隱藏月曆格內重複浮標避免遮擋
+            display: none !important;
           }
 
           .date-main {
@@ -1624,8 +2124,50 @@
         width: 88vw;
         max-width: 320px;
         box-shadow: var(--gm-elevation-3);
+
+        .drawer-content {
+          padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+        }
+      }
+
+      .overdue-check-btn {
+        position: relative;
+
+        @include mobile {
+          &::after {
+            content: '';
+            position: absolute;
+            inset: -8px;
+          }
+        }
+
+        @include touch-device {
+          &::after {
+            content: '';
+            position: absolute;
+            inset: -8px;
+          }
+        }
+      }
+
+      .overdue-today-btn,
+      .drawer-close-btn {
+        @include mobile {
+          min-height: 34px;
+        }
+
+        @include touch-device {
+          min-height: 34px;
+        }
       }
     }
+  }
+}
+
+@media print {
+  .nui-cal-mobile-day-bar,
+  .nui-cal-mobile-overdue-btn {
+    display: none !important;
   }
 }
 

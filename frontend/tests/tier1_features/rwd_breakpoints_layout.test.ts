@@ -114,12 +114,42 @@ describe('Worker 1: 全域斷點架構與響應式視窗狀態測試套件', () 
   });
 
   describe('TC-RWD-04: 全域 CSS 變數動態更新', () => {
-    it('resize 時應將 --app-viewport-height 寫入 documentElement.style', () => {
-      Object.defineProperty(window, 'innerHeight', { writable: true, configurable: true, value: 720 });
-      updateViewportDimensions();
+    it('當不支援原生 100dvh 時，resize 應將 --app-viewport-height fallback 寫入 documentElement.style；支援 100dvh 時不覆寫', () => {
+      const originalCSS = globalThis.CSS;
+      try {
+        // 1. CSS.supports('height', '100dvh') === false：寫入行內 --app-viewport-height 備援
+        document.documentElement.style.removeProperty('--app-viewport-height');
+        Object.defineProperty(globalThis, 'CSS', {
+          writable: true,
+          configurable: true,
+          value: { supports: vi.fn(() => false) },
+        });
+        Object.defineProperty(window, 'innerHeight', { writable: true, configurable: true, value: 720 });
+        updateViewportDimensions();
 
-      const docHeight = document.documentElement.style.getPropertyValue('--app-viewport-height');
-      expect(docHeight).toBe('720px');
+        const fallbackHeight = document.documentElement.style.getPropertyValue('--app-viewport-height');
+        expect(fallbackHeight).toBe('720px');
+
+        // 2. CSS.supports('height', '100dvh') === true：不覆寫原生 100dvh
+        document.documentElement.style.removeProperty('--app-viewport-height');
+        Object.defineProperty(globalThis, 'CSS', {
+          writable: true,
+          configurable: true,
+          value: { supports: vi.fn((prop: string, val: string) => prop === 'height' && val === '100dvh') },
+        });
+        Object.defineProperty(window, 'innerHeight', { writable: true, configurable: true, value: 844 });
+        updateViewportDimensions();
+
+        const dvhHeight = document.documentElement.style.getPropertyValue('--app-viewport-height');
+        expect(dvhHeight).toBe('');
+      } finally {
+        Object.defineProperty(globalThis, 'CSS', {
+          writable: true,
+          configurable: true,
+          value: originalCSS,
+        });
+        document.documentElement.style.removeProperty('--app-viewport-height');
+      }
     });
   });
 

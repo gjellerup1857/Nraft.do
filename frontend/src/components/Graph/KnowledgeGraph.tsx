@@ -70,6 +70,8 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
   const [zoomPercent, setZoomPercent] = useState<number>(100);
   const viewportRef = useRef<{ width: number; height: number }>({ width: 960, height: 640 });
   const hasFittedRealSizeRef = useRef<boolean>(false);
+  const lastFitWidthRef = useRef<number>(0);
+  const userInteractedRef = useRef<boolean>(false);
 
   // 排除軟刪除與歷史遺留根目錄資料夾
   const activeFolders = useMemo(
@@ -87,6 +89,24 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
   }, [activeFolders]);
 
   const rawNodes = useMemo(() => data?.nodes || [], [data?.nodes]);
+
+  const filteredSourceNodes = useMemo(
+    () =>
+      selectedFolder === 'all'
+        ? rawNodes
+        : selectedFolder === '__uncategorized__'
+          ? rawNodes.filter(
+              (n) =>
+                !n.folderId ||
+                n.folderId === 'folder-root' ||
+                n.folderId === 'root' ||
+                !folderNameMap.has(n.folderId)
+            )
+          : rawNodes.filter((n) => n.folderId === selectedFolder),
+    [rawNodes, selectedFolder, folderNameMap]
+  );
+
+  const isEmpty = filteredSourceNodes.length === 0;
 
   const folderNodeCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -134,8 +154,11 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
 
       const curW = viewportRef.current.width;
       const curH = viewportRef.current.height;
+      const isCompactViewport = curW < 768;
+      const topMinY = isCompactViewport ? 64 : 14;
+      const bottomReserve = isCompactViewport ? 150 : 136;
       const clampedX = Math.min(Math.max(14, x + 18), Math.max(14, curW - 284));
-      const clampedY = Math.min(Math.max(14, y + 18), Math.max(14, curH - 136));
+      const clampedY = Math.min(Math.max(topMinY, y + 18), Math.max(topMinY, curH - bottomReserve));
 
       el.style.left = `${clampedX}px`;
       el.style.top = `${clampedY}px`;
@@ -170,7 +193,7 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
     [folderNameMap]
   );
 
-  // ResizeObserver 動態適配滿版容器尺寸（僅更新 viewBox 與首次置中，不銷毀模擬或重置拖曳結果）
+  // ResizeObserver 動態適配滿版容器尺寸（僅更新 viewBox，於未手動操作且寬度變動 > 48px 時自動重新置中）
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -185,11 +208,16 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
       if (svgRef.current) {
         const svgSel = d3.select(svgRef.current);
         svgSel.attr('viewBox', `0 0 ${nextW} ${nextH}`);
-        svgSel.select('.nraft-graph-empty-text').attr('x', nextW / 2).attr('y', nextH / 2);
       }
-      if (rawW > 0 && rawH > 0 && !hasFittedRealSizeRef.current) {
-        hasFittedRealSizeRef.current = true;
-        fitViewRef.current?.(false);
+      if (rawW > 0 && rawH > 0) {
+        if (!hasFittedRealSizeRef.current) {
+          hasFittedRealSizeRef.current = true;
+          lastFitWidthRef.current = nextW;
+          fitViewRef.current?.(false);
+        } else if (Math.abs(nextW - lastFitWidthRef.current) > 48 && !userInteractedRef.current) {
+          lastFitWidthRef.current = nextW;
+          fitViewRef.current?.(false);
+        }
       }
     };
 
@@ -214,9 +242,12 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
     const rawW = Math.round(rect.width || canvasRef.current.clientWidth || 0);
     const rawH = Math.round(rect.height || canvasRef.current.clientHeight || 0);
     if (rawW > 0 && rawH > 0) {
-      viewportRef.current = { width: Math.max(320, rawW), height: Math.max(260, rawH) };
+      const nextW = Math.max(320, rawW);
+      viewportRef.current = { width: nextW, height: Math.max(260, rawH) };
       hasFittedRealSizeRef.current = true;
+      lastFitWidthRef.current = nextW;
     }
+    userInteractedRef.current = false;
     const width = viewportRef.current.width;
     const height = viewportRef.current.height;
 
@@ -225,30 +256,10 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
     svgSelection.attr('viewBox', `0 0 ${width} ${height}`);
 
     // 1. 依資料夾篩選節點（指向非活躍資料夾的節點歸入未分類，與下拉計數一致）
-    const filteredNodes: GraphNode[] = (
-      selectedFolder === 'all'
-        ? rawNodes
-        : selectedFolder === '__uncategorized__'
-          ? rawNodes.filter(
-              (n) =>
-                !n.folderId ||
-                n.folderId === 'folder-root' ||
-                n.folderId === 'root' ||
-                !folderNameMap.has(n.folderId)
-            )
-          : rawNodes.filter((n) => n.folderId === selectedFolder)
-    ).map((n) => ({ ...n }));
+    const filteredNodes: GraphNode[] = filteredSourceNodes.map((n) => ({ ...n }));
 
     if (filteredNodes.length === 0) {
       fitViewRef.current = null;
-      svgSelection
-        .append('text')
-        .attr('class', 'nraft-graph-empty-text')
-        .attr('x', width / 2)
-        .attr('y', height / 2)
-        .attr('text-anchor', 'middle')
-        .attr('font-size', '14px')
-        .text('目前尚無筆記節點，點擊左側「+ 新增文件」開始建立關聯');
       return;
     }
 
@@ -302,6 +313,9 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
       .zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.25, 4])
       .on('zoom', (event) => {
+        if (event.sourceEvent) {
+          userInteractedRef.current = true;
+        }
         g.attr('transform', event.transform);
         const nextPct = Math.round((event.transform?.k || 1) * 100);
         setZoomPercent((prev) => (prev === nextPct ? prev : nextPct));
@@ -457,6 +471,7 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
             d.fy = d.y;
           })
           .on('drag', (event, d) => {
+            userInteractedRef.current = true;
             d.fx = event.x;
             d.fy = event.y;
           })
@@ -550,12 +565,25 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
 
       const contentW = Math.max(120, maxX - minX);
       const contentH = Math.max(120, maxY - minY);
-      const scale = Math.min(1.25, Math.max(0.45, Math.min((curW - 72) / contentW, (curH - 72) / contentH)));
+      const isCompactViewport = curW < 768;
+      const sidePad = isCompactViewport ? 24 : 36;
+      const topPad = isCompactViewport ? 64 : 36;
+      const bottomPad = isCompactViewport ? 136 : 36;
+      const rawAvailW = curW - sidePad * 2;
+      const rawAvailH = curH - topPad - bottomPad;
+      const availW = Math.max(120, rawAvailW);
+      const availH = Math.max(120, rawAvailH);
+      const scale = Math.min(1.25, Math.max(0.45, Math.min(availW / contentW, availH / contentH)));
       const midX = (minX + maxX) / 2;
       const midY = (minY + maxY) / 2;
+      const safeCenterY = rawAvailH > 0 ? topPad + rawAvailH / 2 : curH / 2;
       const tx = curW / 2 - midX * scale;
-      const ty = curH / 2 - midY * scale;
+      const ty = safeCenterY - midY * scale;
       const targetTransform = d3.zoomIdentity.translate(tx, ty).scale(scale);
+
+      if (hasFittedRealSizeRef.current) {
+        lastFitWidthRef.current = curW;
+      }
 
       if (animate) {
         svgSelection.transition().duration(280).call(zoom.transform as any, targetTransform);
@@ -585,14 +613,16 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
     return () => {
       simulation.stop();
     };
-  }, [rawNodes, data?.links, selectedFolder, currentDocId, folderNameMap, showTooltip, hideTooltip]);
+  }, [filteredSourceNodes, data?.links, currentDocId, folderNameMap, showTooltip, hideTooltip]);
 
   const handleZoomBy = useCallback((factor: number) => {
     if (!svgRef.current || !zoomBehaviorRef.current) return;
+    userInteractedRef.current = true;
     d3.select(svgRef.current).transition().duration(180).call(zoomBehaviorRef.current.scaleBy as any, factor);
   }, []);
 
   const handleFitView = useCallback(() => {
+    userInteractedRef.current = false;
     fitViewRef.current?.(true);
   }, []);
 
@@ -635,6 +665,14 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
       {/* 滿版淡點陣互動畫布 */}
       <div ref={canvasRef} class="nraft-visual-container__canvas">
         <svg ref={svgRef} class="nraft-visual-container__svg" width="100%" height="100%" />
+
+        {isEmpty && (
+          <div class="nraft-visual-empty-state" role="status" aria-live="polite">
+            <p class="nraft-visual-empty-state__text">
+              目前尚無筆記節點，點擊『+ 新增』開始建立關聯
+            </p>
+          </div>
+        )}
 
         {/* 深淺色自適應毛玻璃 Tooltip（D3 直接操作 DOM，零 Preact 重繪） */}
         <div
@@ -679,6 +717,7 @@ export function KnowledgeGraph({ data, folders, currentDocId, onNodeClick }: Kno
           class="nraft-visual-container__ctrl-btn nraft-visual-container__ctrl-btn--text"
           onClick={handleFitView}
           title="自動置中並適應視窗大小"
+          aria-label="自動置中並適應視窗大小"
         >
           <MaximizeIcon size={13} />
           <span>適應畫面</span>

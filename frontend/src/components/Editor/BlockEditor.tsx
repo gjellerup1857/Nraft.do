@@ -130,7 +130,7 @@ import {
   normalizeFolderId,
   bumpDocContentMutationSeq,
 } from '../../state/docs';
-import { breakpoint, isMobile, isTablet, isDesktop } from '../../state/responsive';
+import { breakpoint, isMobile, isTablet, isTabletDown, isDesktop } from '../../state/responsive';
 import { MaximizeIcon, MinimizeIcon } from '../Common/LineIcons';
 import { AppBrandIcon, playUISound } from '../../utils/soundHaptics';
 import { registerDocumentPrintLifecycle } from '../../utils/docExport';
@@ -2432,7 +2432,7 @@ export function BlockEditor({
 
   const openImageFormatInspector = () => {
     setInspectorTab('format');
-    if (!isReadOnly && !isMobile.value) {
+    if (!isReadOnly && isDesktop.value) {
       openInspectorDrawer('format');
     }
   };
@@ -3355,8 +3355,8 @@ export function BlockEditor({
     } else {
       docBreadcrumbs.value = [];
       activeView.value = 'explorer';
-      // 桌面端自動展開側邊欄，移動端保持收起避免覆蓋檔案總管內容
-      if (!isMobile.value) {
+      // 僅桌面端自動展開側邊欄，手機與平板端保持收起避免覆蓋檔案總管內容
+      if (isDesktop.value) {
         sidebarCollapsed.value = false;
       }
     }
@@ -6030,7 +6030,9 @@ export function BlockEditor({
                       type="button"
                       class="daily-cal-icon-btn"
                       onClick={() => {
-                        sidebarCollapsed.value = false;
+                        if (!isTabletDown.value) {
+                          sidebarCollapsed.value = false;
+                        }
                         activeView.value = 'calendar';
                       }}
                       title="返回月曆視圖"

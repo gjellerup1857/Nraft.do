@@ -55,6 +55,8 @@
 .nui-modal-backdrop {
   position: fixed;
   inset: 0;
+  padding: 16px;
+  box-sizing: border-box;
   background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -71,8 +73,8 @@
   }
 
   @include mobile {
-    align-items: flex-end;
-    padding: 0;
+    align-items: flex-end !important;
+    padding: 0 !important;
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     background: rgba(0, 0, 0, 0.55);
@@ -82,6 +84,16 @@
 // 建立新工作區空間專屬卡片層級
 .nui-create-ws-modal {
   z-index: 12001 !important;
+}
+
+// 全站系統彈窗橫屏／矮視口防裁切滾動保護（>= 768px 含矮筆電與手機橫屏）
+.nui-create-ws-modal,
+.nui-members-modal,
+.nui-move-modal,
+.nui-delete-folder-modal {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 // 工作區設定內部空間切換下拉選單 (精準貼齊 sidebar，絕對不被右側內容遮擋或截斷)
@@ -231,7 +243,7 @@ body.light-theme .nraft-settings-ws-dropdown {
         flex-direction: column;
         border-right: none !important;
         transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
-        position: absolute;
+        position: absolute !important;
         top: 0;
         left: 0;
         bottom: 0;
@@ -270,9 +282,11 @@ body.light-theme .nraft-settings-ws-dropdown {
         min-width: 100% !important;
         max-width: 100% !important;
         height: 100% !important;
+        padding: 0 !important;
+        box-sizing: border-box;
         display: flex;
         flex-direction: column;
-        position: absolute;
+        position: absolute !important;
         top: 0;
         left: 0;
         bottom: 0;
@@ -314,32 +328,58 @@ body.light-theme .nraft-settings-ws-dropdown {
     }
 
     .nraft-settings-main__header {
-      padding: 14px 16px !important;
+      padding: 12px 16px !important;
+      margin-bottom: 0 !important;
+      gap: 8px;
+      box-sizing: border-box;
       position: sticky;
       top: 0;
-      background: inherit;
+      background: var(--gm-surface-canvas);
       z-index: 10;
-      border-bottom: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.08));
+      border-bottom: 1px solid var(--gm-outline-variant);
 
       body.dark-theme &,
       [data-resolved-theme="dark"] & {
-        border-bottom-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.08));
+        border-bottom-color: var(--gm-outline-variant);
       }
+    }
+
+    .nraft-settings-main__header-left {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .nraft-settings-main__title {
+      min-width: 0;
+      flex: 1;
+      font-size: 16px !important;
+      line-height: 1.3;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .nraft-settings-close-btn {
+      flex-shrink: 0;
+      min-width: 36px;
+      min-height: 36px;
     }
 
     .nraft-settings-mobile-back-btn {
       display: inline-flex !important;
       align-items: center;
       gap: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
       font-size: 15px;
       font-weight: 600;
-      color: var(--color-primary, #007aff);
+      color: var(--gm-primary);
       background: transparent;
       border: none;
       cursor: pointer;
       padding: 6px 8px;
-      border-radius: 8px;
-      min-height: 44px;
+      border-radius: var(--gm-radius-sm);
+      min-height: 36px;
 
       &:active {
         opacity: 0.7;
@@ -348,16 +388,29 @@ body.light-theme .nraft-settings-ws-dropdown {
 
     .nraft-settings-main__content {
       padding: 16px !important;
+      box-sizing: border-box;
     }
 
     .nraft-settings-theme-cards {
-      grid-template-columns: repeat(3, 1fr) !important;
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
       gap: 8px !important;
     }
 
     .nraft-settings-app-icons {
-      grid-template-columns: repeat(2, 1fr) !important;
+      display: grid !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
       gap: 10px !important;
+    }
+
+    .nraft-accent-dot {
+      width: 36px !important;
+      height: 36px !important;
+    }
+
+    .nraft-accent-ext-dot {
+      width: 32px !important;
+      height: 32px !important;
     }
   }
 
@@ -374,13 +427,36 @@ body.light-theme .nraft-settings-ws-dropdown {
       max-width: 210px !important;
     }
 
+    .nraft-settings-main {
+      padding: 0 !important;
+      box-sizing: border-box;
+    }
+
+    .nraft-settings-main__header {
+      padding: 12px 16px !important;
+      margin-bottom: 0 !important;
+      box-sizing: border-box;
+      border-bottom: 1px solid var(--gm-outline-variant);
+    }
+
     .nraft-settings-main__content {
-      padding: 24px 28px !important;
+      padding: 20px 24px !important;
+      box-sizing: border-box;
     }
 
     .nraft-settings-mobile-back-btn,
     .nraft-settings-sidebar__mobile-header {
       display: none !important;
+    }
+  }
+
+  @include tablet-down {
+    .nraft-ai-params-grid {
+      grid-template-columns: 1fr !important;
+
+      > * {
+        min-width: 0;
+      }
     }
   }
 
@@ -419,10 +495,19 @@ body.light-theme .nraft-settings-ws-dropdown {
       font-size: 17px !important;
     }
 
-    &__close-btn {
-      width: 32px !important;
-      height: 32px !important;
+    &__close-btn,
+    .nui-move-back-btn {
+      width: 36px !important;
+      height: 36px !important;
+      min-width: 36px !important;
+      min-height: 36px !important;
       font-size: 14px !important;
+    }
+
+    .nui-move-chevron {
+      min-width: 36px !important;
+      min-height: 36px !important;
+      flex-shrink: 0;
     }
 
     .nui-move-list-container {
@@ -574,6 +659,14 @@ body.light-theme .nraft-settings-ws-dropdown {
 // 任務與區塊上下文選單手機端自適應
 .nui-task-context-menu,
 .nui-block-context-menu {
+  box-sizing: border-box;
+
+  // 僅於矮視口或手機端啟用內部垂直捲動，確保桌面常規高度視口不裁切橫向飛出的 .nui-block-context-menu__sub
+  @media (max-height: 540px), (width < 768px) {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+
   @include mobile {
     position: fixed !important;
     left: 0 !important;
@@ -601,6 +694,10 @@ body.light-theme .nraft-settings-ws-dropdown {
       margin: 2px 0 !important;
     }
 
+    .nui-block-context-menu__item--has-sub {
+      flex-wrap: wrap !important;
+    }
+
     .nui-block-context-menu__sub,
     .nui-task-context-submenu {
       position: static !important;
@@ -616,6 +713,10 @@ body.light-theme .nraft-settings-ws-dropdown {
         background: var(--gm-surface-container-high, rgba(255, 255, 255, 0.05)) !important;
         border-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.1)) !important;
       }
+    }
+
+    .nui-block-context-menu__sub--reactions {
+      flex-wrap: wrap;
     }
   }
 }
@@ -650,13 +751,14 @@ body.light-theme .nraft-settings-ws-dropdown {
       margin-top: 18px !important;
       display: flex !important;
       flex-direction: row !important;
+      flex-wrap: wrap !important;
       gap: 10px !important;
 
       button {
-        flex: 1;
+        flex: 1 1 auto;
         min-height: 44px;
         font-size: 15px;
-        border-radius: 9999px;
+        border-radius: var(--gm-radius-pill);
       }
     }
 
@@ -673,6 +775,47 @@ body.light-theme .nraft-settings-ws-dropdown {
   }
 }
 
+// CreateWorkspaceModal 手機端單欄類型選擇（消除雙欄直排擠壓）
+.nui-create-ws-modal {
+  @include mobile {
+    .ws-type-selector {
+      grid-template-columns: 1fr !important;
+    }
+  }
+}
+
+// WorkspaceMembersModal 手機端直式堆疊與消除雙層巢狀捲動
+.nui-members-modal {
+  @include mobile {
+    .invite-inputs-row {
+      flex-direction: column !important;
+      align-items: stretch !important;
+
+      .invite-email-input,
+      .invite-role-select,
+      .invite-submit-btn {
+        width: 100%;
+        box-sizing: border-box;
+      }
+    }
+
+    .ws-magic-link-card__row {
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+
+    .ws-magic-link-card__copy-btn {
+      justify-content: center;
+      min-height: 40px;
+    }
+
+    .members-scroll-area {
+      max-height: none !important;
+      overflow-y: visible !important;
+    }
+  }
+}
+
 // ==============================================================================
 // 8. 插件市場 (Plugin Marketplace) 與登入頁行動端響應式適配
 // ==============================================================================
@@ -681,6 +824,23 @@ body.light-theme .nraft-settings-ws-dropdown {
   @include mobile {
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
 
+    .nraft-plugins-hero {
+      padding: 16px;
+    }
+
+    .nraft-plugins-hero__info,
+    .nraft-plugins-config-row__info,
+    .nraft-plugins-config-input--text {
+      min-width: 0 !important;
+      width: 100% !important;
+      box-sizing: border-box;
+    }
+
+    .nraft-plugins-hero__cta {
+      width: 100%;
+      justify-content: center;
+    }
+
     .nraft-plugin-categories,
     .nraft-plugins-categories {
       flex-wrap: nowrap !important;
@@ -688,6 +848,9 @@ body.light-theme .nraft-settings-ws-dropdown {
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
       padding-bottom: 4px;
+      padding-right: 20px;
+      mask-image: linear-gradient(to right, var(--gm-on-surface) 0, var(--gm-on-surface) calc(100% - 24px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, var(--gm-on-surface) 0, var(--gm-on-surface) calc(100% - 24px), transparent 100%);
 
       &::-webkit-scrollbar {
         display: none;
@@ -698,9 +861,21 @@ body.light-theme .nraft-settings-ws-dropdown {
       }
     }
 
+    .nraft-plugins-cat-chip,
+    .nraft-plugins-chip-btn {
+      min-height: 36px;
+    }
+
     .nraft-plugin-grid,
     .nraft-plugin-cards-grid {
       grid-template-columns: 1fr !important;
+    }
+  }
+
+  @include touch-device {
+    .nraft-plugins-cat-chip,
+    .nraft-plugins-chip-btn {
+      min-height: 36px;
     }
   }
 }
@@ -715,6 +890,18 @@ body.light-theme .nraft-settings-ws-dropdown {
     bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
     max-width: calc(100vw - 24px) !important;
     width: max-content;
-    white-space: nowrap;
+    white-space: normal;
+    border-radius: var(--gm-radius-lg, 16px);
+    align-items: center;
+
+    .nraft-toast__content {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .nraft-toast__title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 }

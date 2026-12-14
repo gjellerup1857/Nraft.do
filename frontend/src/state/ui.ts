@@ -1,5 +1,10 @@
 import { signal } from '@preact/signals';
 import type { AIModelOption, AIProviderType, WorkspaceSettings } from '../types';
+import {
+  BREAKPOINTS,
+  isInitialTabletDown,
+  registerViewportChangeHandler,
+} from './responsive';
 
 export type ActiveView = 'editor' | 'graph' | 'mindmap' | 'explorer' | 'folders' | 'settings' | 'tasks' | 'calendar' | 'shared';
 
@@ -29,8 +34,10 @@ export interface AppTab {
   closable?: boolean;
 }
 
+const INITIAL_TABLET_DOWN = isInitialTabletDown();
+
 export const activeView = signal<ActiveView>('explorer'); // 預設為卡片視圖
-export const sidebarCollapsed = signal<boolean>(false);
+export const sidebarCollapsed = signal<boolean>(INITIAL_TABLET_DOWN);
 export const showAISidebar = signal<boolean>(false);
 export const isSharedDocView = signal<boolean>(false);
 
@@ -50,6 +57,8 @@ export const resetSidebarWidths = () => {
   aiSidebarWidth.value = DEFAULT_AI_SIDEBAR_WIDTH;
 };
 
+export const MIN_MAIN_CONTENT_WIDTH = 360;
+
 export const startSidebarResize = (
   e: MouseEvent,
   panelSide: 'left' | 'right',
@@ -66,10 +75,49 @@ export const startSidebarResize = (
     document.body.classList.add('is-resizing-sidebar');
   }
 
+  // 依據目前視口與另一側已展開側欄寬度動態夾緊上限，確保主工作區至少保留 360px
+  const getDynamicMaxWidth = (): number => {
+    if (typeof window === 'undefined' || !Number.isFinite(window.innerWidth) || window.innerWidth <= 0) {
+      return maxWidth;
+    }
+    if (window.innerWidth < BREAKPOINTS.DESKTOP_MIN) {
+      return Math.max(minWidth, Math.min(maxWidth, Math.floor(window.innerWidth - 48)));
+    }
+
+    const leftOccupied = sidebarCollapsed.value
+      ? (isSharedDocView.value ? 0 : DESKTOP_SIDEBAR_RAIL_WIDTH)
+      : leftSidebarWidth.value;
+    const inspectorOccupied =
+      activeView.value === 'editor' && showFormatPanel.value && !isSharedDocView.value
+        ? inspectorSidebarWidth.value
+        : 0;
+    const aiOccupied =
+      showAISidebar.value && !isSharedDocView.value
+        ? aiSidebarWidth.value
+        : 0;
+
+    let otherOccupiedWidth = 0;
+    if (targetSignal === leftSidebarWidth) {
+      otherOccupiedWidth = inspectorOccupied + aiOccupied;
+    } else if (targetSignal === inspectorSidebarWidth) {
+      otherOccupiedWidth = leftOccupied + aiOccupied;
+    } else if (targetSignal === aiSidebarWidth) {
+      otherOccupiedWidth = leftOccupied + inspectorOccupied;
+    } else if (panelSide === 'left') {
+      otherOccupiedWidth = inspectorOccupied + aiOccupied;
+    } else {
+      otherOccupiedWidth = leftOccupied;
+    }
+
+    const availableForTarget = window.innerWidth - otherOccupiedWidth - MIN_MAIN_CONTENT_WIDTH;
+    return Math.max(minWidth, Math.min(maxWidth, Math.floor(availableForTarget)));
+  };
+
   const onMouseMove = (moveEvent: MouseEvent) => {
     const deltaX = moveEvent.clientX - startX;
     const rawNext = panelSide === 'left' ? startWidth + deltaX : startWidth - deltaX;
-    const clamped = Math.max(minWidth, Math.min(maxWidth, Math.round(rawNext)));
+    const effectiveMaxWidth = getDynamicMaxWidth();
+    const clamped = Math.max(minWidth, Math.min(effectiveMaxWidth, Math.round(rawNext)));
     targetSignal.value = clamped;
   };
 
@@ -141,12 +189,25 @@ export const activeTabId = signal<string>('tab-all');
 
 // 編輯器進階面板 (對應圖 4 格式面板、大綱目錄與右側評論側邊欄)
 export type EditorRightSidebarMode = 'inspector' | 'comments';
-export const showFormatPanel = signal<boolean>(true); // 右側邊欄是否展開（涵蓋樣式與檢閱器 / 評論）
+export const showFormatPanel = signal<boolean>(!INITIAL_TABLET_DOWN); // 右側邊欄是否展開（涵蓋樣式與檢閱器 / 評論）
 export const editorRightSidebarMode = signal<EditorRightSidebarMode>('inspector');
 export const openRightCommentsSidebar = () => {
   editorRightSidebarMode.value = 'comments';
   showFormatPanel.value = true;
 };
+
+// 單向訂閱 responsive.ts 視口切換事件：切入平板／手機或首次於小屏同步時，統一收合左右與 AI 側欄避免初始抽屜遮罩
+registerViewportChangeHandler((payload) => {
+  const shouldCollapseOnInitialSync =
+    Boolean(payload.isInitialSync) &&
+    (payload.width < BREAKPOINTS.TABLET_MIN ||
+      (Boolean(payload.isFirstViewportSync) && payload.width < BREAKPOINTS.DESKTOP_MIN));
+  if (payload.crossedIntoTabletDown || payload.crossedIntoMobile || shouldCollapseOnInitialSync) {
+    sidebarCollapsed.value = true;
+    showFormatPanel.value = false;
+    showAISidebar.value = false;
+  }
+});
 export const showOutlineSidebar = signal<boolean>(true); // 左側「大綱目錄」
 export const outlineActiveTab = signal<'outline' | 'todo' | 'files' | 'search'>('outline'); // 大綱側邊欄當前分頁
 export interface DocFindHighlightState {

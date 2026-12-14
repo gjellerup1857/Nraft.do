@@ -35,8 +35,13 @@
   }
 
   @include mobile {
-    right: -6px;
-    max-width: calc(100vw - 20px);
+    position: fixed !important;
+    top: calc(48px + env(safe-area-inset-top, 0px) + 6px);
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 
   &__header {
@@ -53,6 +58,12 @@
   &__list {
     padding: 6px 12px 14px;
     gap: 6px;
+
+    @include mobile {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+    }
   }
 }
 
@@ -61,8 +72,23 @@
   height: 32px;
   border-radius: var(--gm-radius-pill, 9999px);
   color: var(--gm-on-surface-variant);
+  touch-action: manipulation;
   transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
               color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  @include mobile {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  @include touch-device {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
 
   &:hover,
   &.is-active {
@@ -377,6 +403,15 @@
     padding: 5px 14px;
     background: var(--gm-primary-container);
     color: var(--gm-on-primary-container);
+    touch-action: manipulation;
+
+    @include mobile {
+      min-height: 36px;
+    }
+
+    @include touch-device {
+      min-height: 36px;
+    }
 
     &:hover {
       filter: brightness(0.96);
@@ -448,6 +483,21 @@
     justify-content: center;
     border-radius: var(--gm-radius-pill, 9999px);
     color: var(--gm-on-surface-muted);
+    touch-action: manipulation;
+
+    @include mobile {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    @include touch-device {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
 
     &:hover {
       background: color-mix(in oklab, var(--gm-danger) 12%, transparent);
@@ -500,6 +550,21 @@
     border-radius: var(--gm-radius-pill, 9999px);
     background: var(--gm-surface-container-high);
     color: var(--gm-on-surface-variant);
+    touch-action: manipulation;
+
+    @include mobile {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    @include touch-device {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
 
     &:hover {
       background: var(--gm-surface-container-highest);
@@ -557,6 +622,7 @@
 // 2. TaskReminderBanner（20px 圓角浮動卡、去紫色）
 // ------------------------------------------------------------------------------
 .nraft-reminder-banner {
+  top: calc(56px + env(safe-area-inset-top, 0px));
   padding: 12px 14px;
   gap: 12px;
   border-radius: var(--gm-radius-xl, 20px);
@@ -566,6 +632,7 @@
   box-shadow: var(--gm-elevation-3);
 
   @include mobile {
+    top: calc(52px + env(safe-area-inset-top, 0px));
     left: 12px;
     right: 12px;
     max-width: none;
@@ -597,7 +664,16 @@
     padding: 5px 14px;
     background: var(--gm-primary);
     color: var(--gm-on-primary);
+    touch-action: manipulation;
     transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    @include mobile {
+      min-height: 36px;
+    }
+
+    @include touch-device {
+      min-height: 36px;
+    }
 
     &:hover {
       background: var(--gm-primary-hover);
@@ -614,8 +690,23 @@
     justify-content: center;
     color: var(--gm-on-surface-muted);
     opacity: 1;
+    touch-action: manipulation;
     transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
                 color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    @include mobile {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    @include touch-device {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
 
     &:hover {
       background: var(--gm-surface-container-high);
@@ -809,10 +900,12 @@ body.dark-theme,
 // ------------------------------------------------------------------------------
 .nui-mobile-floating-dock-container,
 html:not([data-theme="dark"]) body:not(.dark-theme) .nui-mobile-floating-dock-container,
+html[data-theme="dark"] body .nui-mobile-floating-dock-container,
 html[data-resolved-theme="dark"] body .nui-mobile-floating-dock-container,
 body.light-theme .nui-mobile-floating-dock-container,
 body.dark-theme .nui-mobile-floating-dock-container {
   gap: 10px;
+  padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
   transition: transform var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
               opacity var(--gm-duration-fast, 150ms) ease;
 
@@ -894,12 +987,20 @@ body.dark-theme .nui-mobile-floating-dock-container {
 
 // ------------------------------------------------------------------------------
 // 4. MobileHomeView（--gm-surface-shell 底托起 20px 圓角 --gm-surface-canvas 分組卡片＋18px 最近編輯卡片）
+// 解除手機首頁容器鎖死捲動，並以雙類名權重確保覆蓋後載入的 _rwd_explorer.scss 舊規則
 // ------------------------------------------------------------------------------
-.nui-mobile-home-container {
+.nui-all-docs-page.nui-all-docs-page--mobile-home {
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  background: var(--gm-surface-shell) !important;
+}
+
+.nui-mobile-home-container.nui-mobile-home-container {
   min-height: 100%;
   background: var(--gm-surface-shell);
   color: var(--gm-on-surface);
-  padding: 14px 14px 104px 14px;
+  padding: 14px 14px calc(104px + env(safe-area-inset-bottom, 0px)) 14px;
 
   .nui-mobile-home-header {
     padding: 0 4px;
@@ -985,10 +1086,12 @@ body.dark-theme .nui-mobile-floating-dock-container {
       .section-actions {
         .section-icon-btn,
         .section-toggle-btn {
-          min-width: 28px;
-          height: 28px;
+          min-width: 36px;
+          min-height: 36px;
+          height: 36px;
           border-radius: var(--gm-radius-pill, 9999px);
           color: var(--gm-on-surface-muted);
+          touch-action: manipulation;
           transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
                       color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
 
@@ -1001,7 +1104,9 @@ body.dark-theme .nui-mobile-floating-dock-container {
 
         .section-icon-btn--text {
           width: auto;
-          padding: 4px 10px;
+          min-height: 36px;
+          height: 36px;
+          padding: 4px 12px;
           gap: 3px;
           font-size: 12.5px;
           font-weight: 600;
@@ -1123,14 +1228,17 @@ body.dark-theme .nui-mobile-floating-dock-container {
 }
 
 .nui-mobile-folder-more-btn {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
   border-radius: var(--gm-radius-pill, 9999px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--gm-on-surface-muted);
+  touch-action: manipulation;
   transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
               color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
 

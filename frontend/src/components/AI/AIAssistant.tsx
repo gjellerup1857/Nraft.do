@@ -18,6 +18,7 @@ import {
   showAISidebar,
   showFormatPanel,
   showHistoryPanel,
+  sidebarCollapsed,
   aiCustomConfig,
   saveAiCustomConfig,
   aiAvailableModels,
@@ -37,7 +38,7 @@ import {
   startSidebarResize,
   tasksRefreshTrigger,
 } from '../../state/ui';
-import { isMobile, isTabletDown } from '../../state/responsive';
+import { isMobile, isTabletDown, viewportWidth } from '../../state/responsive';
 import { AIChatImage, AIChatMessage, AIConversation, Document } from '../../types';
 import {
   AI_MAX_IMAGES_PER_MESSAGE,
@@ -108,6 +109,7 @@ import {
 } from '../Common/LineIcons';
 
 const GEMINI_DRAWER_DEFAULT_WIDTH = 416;
+const COMPACT_DESKTOP_DRAWER_DEFAULT_WIDTH = 340;
 const MAX_REFERENCED_DOCS = 5;
 
 type ChatMessage = AIChatMessage;
@@ -2207,10 +2209,21 @@ export function AIAssistant() {
       ? `已連結工作區內 ${activeTopDocs.length} 篇活躍筆記，隨時提問、整理重點或發想靈感。`
       : '隨時輸入提問、貼上截圖或使用 @ 引用文件開始協作。';
 
-  const effectiveDrawerWidth =
-    aiSidebarWidth.value === DEFAULT_AI_SIDEBAR_WIDTH
-      ? GEMINI_DRAWER_DEFAULT_WIDTH
-      : aiSidebarWidth.value;
+  const currentViewportW = viewportWidth.value;
+  const defaultDrawerWidth =
+    currentViewportW < 1280 ? COMPACT_DESKTOP_DRAWER_DEFAULT_WIDTH : GEMINI_DRAWER_DEFAULT_WIDTH;
+  const maxDrawerWidth = Math.max(
+    300,
+    Math.min(
+      680,
+      currentViewportW < 1280
+        ? Math.min(380, Math.floor(currentViewportW * 0.36))
+        : Math.floor(currentViewportW * 0.45)
+    )
+  );
+  const rawDrawerWidth =
+    aiSidebarWidth.value === DEFAULT_AI_SIDEBAR_WIDTH ? defaultDrawerWidth : aiSidebarWidth.value;
+  const effectiveDrawerWidth = Math.max(300, Math.min(rawDrawerWidth, maxDrawerWidth));
 
   // 手勢向右滑動關閉助理抽屜 (Swipe right to close drawer)
   const touchStartX = useRef<number | null>(null);
@@ -2242,13 +2255,19 @@ export function AIAssistant() {
     touchStartY.current = null;
   };
 
-  // 視口寬度 < 1680px 時展開 AI 抽屜自動收合右側檢閱器／歷史面板，防止四欄擠壓
+  // 視口寬度 < 1680px 時展開 AI 抽屜自動收合右側檢閱器／歷史面板，防止四欄擠壓；
+  // 1024px <= width < 1280px 開啟 AI 時自動將左欄切為 Mini Rail，避免三欄擠壓編輯區
   useEffect(() => {
-    if (showAISidebar.value && typeof window !== 'undefined' && window.innerWidth < 1680) {
+    if (!showAISidebar.value || typeof window === 'undefined') return;
+    const width = window.innerWidth;
+    if (width < 1680) {
       showFormatPanel.value = false;
       showHistoryPanel.value = false;
     }
-  }, [showAISidebar.value]);
+    if (width >= 1024 && width < 1280) {
+      sidebarCollapsed.value = true;
+    }
+  }, [showAISidebar.value, viewportWidth.value]);
 
   // ESC 鍵優先級：燈箱 -> 右鍵選單 -> 手機底部操作表 -> Popover -> 全寬退回抽屜 -> 行動端收合抽屜
   useEffect(() => {
@@ -2349,9 +2368,9 @@ export function AIAssistant() {
             class="nraft-sidebar-resizer nraft-sidebar-resizer--left"
             onMouseDown={(e) => {
               if (aiSidebarWidth.value === DEFAULT_AI_SIDEBAR_WIDTH) {
-                aiSidebarWidth.value = GEMINI_DRAWER_DEFAULT_WIDTH;
+                aiSidebarWidth.value = defaultDrawerWidth;
               }
-              startSidebarResize(e as any, 'right', aiSidebarWidth, 300, 680);
+              startSidebarResize(e as any, 'right', aiSidebarWidth, 300, maxDrawerWidth);
             }}
             onDblClick={() => (aiSidebarWidth.value = DEFAULT_AI_SIDEBAR_WIDTH)}
             title="拖曳伸縮助理寬度（雙擊恢復默認寬度）"

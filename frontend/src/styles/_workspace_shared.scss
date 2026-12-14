@@ -218,9 +218,15 @@
   }
 
   @include mobile {
-    height: 30px;
-    padding: 0 11px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 12px;
     font-size: 12.5px;
+  }
+
+  @include touch-device {
+    min-height: 36px;
+    height: 36px;
   }
 }
 
@@ -498,6 +504,16 @@
       color var(--gm-duration-fast) var(--gm-motion-emphasized),
       transform var(--gm-duration-fast) var(--gm-motion-emphasized);
 
+    @include mobile {
+      min-height: 36px;
+      height: 36px;
+    }
+
+    @include touch-device {
+      min-height: 36px;
+      height: 36px;
+    }
+
     &:hover:not(:disabled) {
       background: var(--gm-surface-container-high);
     }
@@ -568,9 +584,24 @@
     color: var(--gm-on-surface-muted);
     cursor: pointer;
     flex-shrink: 0;
+    touch-action: manipulation;
     transition:
       background var(--gm-duration-fast) var(--gm-motion-emphasized),
       color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    @include mobile {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    @include touch-device {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
 
     &:hover {
       background: var(--gm-surface-container);

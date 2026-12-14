@@ -50,7 +50,7 @@ import {
   toastMessage,
 } from '../../src/state/ui';
 import { currentUser, currentWorkspaceId, token } from '../../src/state/auth';
-import { breakpoint } from '../../src/state/responsive';
+import { breakpoint, viewportWidth } from '../../src/state/responsive';
 import {
   createMockBlock,
   createMockDocument,
@@ -104,6 +104,7 @@ describe('App 主流程、狀態層、TasksHub、FileExplorer 與 CalendarView �
     openTabs.value = [{ id: 'tab-all', title: '所有文件', type: 'all', closable: false }];
     activeTabId.value = 'tab-all';
     breakpoint.value = 'desktop';
+    viewportWidth.value = 1280;
     clearBreadcrumbNavTarget();
     resetWorkspaceDocCaches();
     resetNotificationsState();
@@ -115,6 +116,7 @@ describe('App 主流程、狀態層、TasksHub、FileExplorer 與 CalendarView �
       unmountFn = null;
     }
     vi.useRealTimers();
+    viewportWidth.value = window.innerWidth;
     resetWorkspaceDocCaches();
     resetNotificationsState();
     window.history.replaceState(null, '', '/');

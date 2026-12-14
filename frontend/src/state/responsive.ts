@@ -2,7 +2,6 @@
 // Nraft.do RWD 視窗狀態與響應式斷點系統 (Preact Signals)
 // ==============================================================================
 import { signal, computed } from '@preact/signals';
-import { sidebarCollapsed, showFormatPanel } from './ui';
 
 export type Breakpoint = 'mobile' | 'tablet' | 'desktop';
 
@@ -15,6 +14,32 @@ export const BREAKPOINTS = {
   WIDE_MIN: 1280,
 } as const;
 
+export interface ViewportChangePayload {
+  width: number;
+  height: number;
+  prevWidth: number;
+  breakpoint: Breakpoint;
+  crossedIntoTabletDown: boolean;
+  crossedIntoMobile: boolean;
+  isInitialSync?: boolean;
+  isFirstViewportSync?: boolean;
+}
+
+export type ViewportChangeHandler = (payload: ViewportChangePayload) => void;
+
+const viewportChangeHandlers = new Set<ViewportChangeHandler>();
+
+export const registerViewportChangeHandler = (fn: ViewportChangeHandler): (() => void) => {
+  viewportChangeHandlers.add(fn);
+  return () => {
+    viewportChangeHandlers.delete(fn);
+  };
+};
+
+// 初始載入是否為平板或手機斷點 (< 1024px)
+export const isInitialTabletDown = (): boolean =>
+  typeof window !== 'undefined' && window.innerWidth < BREAKPOINTS.DESKTOP_MIN;
+
 // 1. 視窗原始尺寸 Signals
 export const viewportWidth = signal<number>(
   typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -23,10 +48,10 @@ export const viewportHeight = signal<number>(
   typeof window !== 'undefined' ? window.innerHeight : 800
 );
 
-// 2. 斷點類型 Signal
+// 2. 斷點類型 Signal (嚴格消除 1023.98px ~ 1024px 亞像素死區)
 export const getBreakpoint = (width: number): Breakpoint => {
   if (width < BREAKPOINTS.TABLET_MIN) return 'mobile';
-  if (width <= BREAKPOINTS.TABLET_MAX) return 'tablet';
+  if (width < BREAKPOINTS.DESKTOP_MIN) return 'tablet';
   return 'desktop';
 };
 
@@ -39,6 +64,7 @@ export const isMobile = computed<boolean>(() => breakpoint.value === 'mobile');
 export const isTablet = computed<boolean>(() => breakpoint.value === 'tablet');
 export const isTabletDown = computed<boolean>(() => breakpoint.value === 'mobile' || breakpoint.value === 'tablet');
 export const isDesktop = computed<boolean>(() => breakpoint.value === 'desktop');
+export const isWide = computed<boolean>(() => viewportWidth.value >= BREAKPOINTS.WIDE_MIN);
 
 // 4. 觸控式裝置檢測 Signal
 export const isTouchDevice = signal<boolean>(
@@ -46,23 +72,24 @@ export const isTouchDevice = signal<boolean>(
     ('ontouchstart' in window || navigator.maxTouchPoints > 0)
 );
 
-// 5. 視窗尺寸改變監聽器 (帶 requestAnimationFrame 節流與智慧側邊欄折疊)
+// 5. 視窗尺寸改變監聽器 (帶 requestAnimationFrame 節流與單向事件回調通知)
 let isInitialized = false;
 let hasSyncedViewport = false;
 let rafId: number | null = null;
 let lastWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
 
-// 首次於平板或手機端載入模組時，首繪前預設折疊側邊欄與右側格式面板，避免平板出現初始抽屜遮罩
-if (typeof window !== 'undefined' && window.innerWidth <= BREAKPOINTS.TABLET_MAX) {
-  sidebarCollapsed.value = true;
-  showFormatPanel.value = false;
-}
+const notifyViewportChange = (payload: ViewportChangePayload) => {
+  viewportChangeHandlers.forEach((handler) => {
+    handler(payload);
+  });
+};
 
 export const updateViewportDimensions = () => {
   if (typeof window === 'undefined') return;
 
   const newWidth = window.innerWidth;
   const newHeight = window.innerHeight;
+  const prevWidth = lastWidth;
 
   viewportWidth.value = newWidth;
   viewportHeight.value = newHeight;
@@ -70,23 +97,32 @@ export const updateViewportDimensions = () => {
   const nextBreakpoint = getBreakpoint(newWidth);
   breakpoint.value = nextBreakpoint;
 
-  // 智慧側邊欄策略：
-  // 1) 當視窗從桌面 (> 1023.98px) 縮進平板或手機端 (<= 1023.98px) 時自動收合，避免平板抽屜遮罩擋住畫布；
-  // 2) 當視窗從平板縮小進入手機端 (< 768px) 時亦自動收合。
+  // 跨斷點事件通知：
+  // 1) 當視窗從桌面 (>= 1024px) 縮進平板或手機端 (< 1024px)；
+  // 2) 當視窗從平板縮小進入手機端 (< 768px)。
   const crossedIntoTabletDown =
-    newWidth <= BREAKPOINTS.TABLET_MAX && lastWidth > BREAKPOINTS.TABLET_MAX;
+    newWidth < BREAKPOINTS.DESKTOP_MIN && prevWidth >= BREAKPOINTS.DESKTOP_MIN;
   const crossedIntoMobile =
-    newWidth < BREAKPOINTS.TABLET_MIN && lastWidth >= BREAKPOINTS.TABLET_MIN;
+    newWidth < BREAKPOINTS.TABLET_MIN && prevWidth >= BREAKPOINTS.TABLET_MIN;
 
-  if (crossedIntoTabletDown || crossedIntoMobile) {
-    sidebarCollapsed.value = true;
-    showFormatPanel.value = false;
-  }
   lastWidth = newWidth;
   hasSyncedViewport = true;
 
-  // 更新 CSS 變數以支援動態視窗高度 (100dvh 備援)
-  if (typeof document !== 'undefined') {
+  notifyViewportChange({
+    width: newWidth,
+    height: newHeight,
+    prevWidth,
+    breakpoint: nextBreakpoint,
+    crossedIntoTabletDown,
+    crossedIntoMobile,
+  });
+
+  // 僅在瀏覽器不支援原生 100dvh 時寫入行內 --app-viewport-height 備援，避免覆蓋原生 100dvh
+  const supportsDvh =
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('height', '100dvh');
+  if (typeof document !== 'undefined' && !supportsDvh) {
     document.documentElement.style.setProperty('--app-viewport-height', `${newHeight}px`);
   }
 };
@@ -99,15 +135,16 @@ export const initResponsiveListener = (): (() => void) => {
     const isFirstViewportSync = !hasSyncedViewport;
     updateViewportDimensions();
 
-    // 首次初始化於平板或手機端（<= 1023.98px）時預設折疊側邊欄；
-    // 若呼叫端先前已主動同步尺寸並顯式展開平板側邊欄（如抽屜元件測試），則不倒蓋使用者／測試意圖
-    if (
-      window.innerWidth < BREAKPOINTS.TABLET_MIN ||
-      (isFirstViewportSync && window.innerWidth <= BREAKPOINTS.TABLET_MAX)
-    ) {
-      sidebarCollapsed.value = true;
-      showFormatPanel.value = false;
-    }
+    notifyViewportChange({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      prevWidth: lastWidth,
+      breakpoint: breakpoint.value,
+      crossedIntoTabletDown: false,
+      crossedIntoMobile: false,
+      isInitialSync: true,
+      isFirstViewportSync,
+    });
   }
 
   const handleResize = () => {

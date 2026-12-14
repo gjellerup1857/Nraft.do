@@ -12,10 +12,15 @@
 // 1. AuthPage（D5：雙主題柔和極光 ＋ 28px 對稱雙欄極簡登入卡）
 // ==============================================================================
 .nui-auth-page {
+  height: 100dvh;
+  min-height: 100dvh;
+  align-items: flex-start;
+  box-sizing: border-box;
   background: var(--gm-surface-shell, #f0f4f9);
   color: var(--gm-on-surface, #1f1f1f);
-  padding: 20px;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   transition: background-color var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized);
 
   // 深色主題底色對齊 Gemini #131314
@@ -27,6 +32,7 @@
 
   // 降噪極光氛圍層（Light 溫潤透亮、Dark 深邃低噪）
   .nui-auth-aurora {
+    position: fixed;
     .aurora-glow {
       filter: blur(96px);
       opacity: 0.72;
@@ -131,6 +137,8 @@
   .nui-auth-card {
     width: min(460px, 92vw);
     max-width: 94vw;
+    margin: auto 0;
+    box-sizing: border-box;
     background: var(--gm-surface-elevated, #ffffff);
     backdrop-filter: blur(24px) saturate(140%);
     -webkit-backdrop-filter: blur(24px) saturate(140%);
@@ -144,6 +152,12 @@
     gap: 24px;
     text-align: center;
     user-select: text;
+
+    @include mobile {
+      width: 100%;
+      max-width: 100%;
+      padding: 24px 20px 22px;
+    }
 
     body.dark-theme &,
     [data-resolved-theme="dark"] & {
@@ -838,6 +852,11 @@ body .nraft-settings-layout,
     background: var(--gm-outline-variant) !important;
   }
 
+  .nraft-settings-list-row {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
   .nraft-settings-list-row--clickable {
     cursor: pointer;
     border-radius: var(--gm-radius-md, 12px);
@@ -858,6 +877,8 @@ body .nraft-settings-layout,
     display: flex;
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
+    flex: 1;
   }
 
   .nraft-settings-list-row__desc {
@@ -1005,7 +1026,7 @@ body .nraft-settings-layout,
       align-items: flex-start;
       gap: 12px;
       flex: 1;
-      min-width: 210px;
+      min-width: min(210px, 100%);
     }
 
     &__icon {
@@ -1390,7 +1411,8 @@ body .nraft-settings-layout,
     justify-content: space-between;
     align-items: center;
     width: 100%;
-    gap: 12px;
+    gap: 10px;
+    flex-wrap: wrap;
   }
 
   .nraft-settings-revoke-confirm {
@@ -1530,7 +1552,7 @@ body .nraft-settings-layout,
 
   &__info {
     flex: 1;
-    min-width: 220px;
+    min-width: min(220px, 100%);
   }
 
   &__title-row {
@@ -1615,6 +1637,7 @@ body .nraft-settings-layout,
   &__modes {
     display: flex;
     gap: 6px;
+    flex-wrap: wrap;
   }
 }
 
@@ -1661,6 +1684,18 @@ body .nraft-settings-layout,
   display: grid;
   gap: 10px;
 
+  > * {
+    min-width: 0;
+  }
+
+  input,
+  select,
+  textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
   &--meta {
     grid-template-columns: 80px 1fr 150px;
   }
@@ -1673,7 +1708,7 @@ body .nraft-settings-layout,
     grid-template-columns: 190px 1fr;
   }
 
-  @include mobile {
+  @include tablet-down {
     grid-template-columns: 1fr !important;
   }
 }
@@ -1767,6 +1802,8 @@ body .nraft-settings-layout,
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition:
     background-color var(--gm-duration-fast, 150ms) ease,
     color var(--gm-duration-fast, 150ms) ease,
@@ -1793,7 +1830,7 @@ body .nraft-settings-layout,
 // 雙欄卡片牆（展開設定時以 --expanded 橫跨全欄）
 .nraft-plugin-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
   gap: 12px;
   align-items: start;
 
@@ -1821,6 +1858,8 @@ body .nraft-settings-layout,
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
   transition:
     border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
     background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
@@ -2036,7 +2075,7 @@ body .nraft-settings-layout,
 
   &__info {
     flex: 1;
-    min-width: 180px;
+    min-width: min(180px, 100%);
   }
 
   &__label {
@@ -2072,7 +2111,8 @@ body .nraft-settings-layout,
 
   &--text {
     flex: 1;
-    min-width: 220px;
+    min-width: min(220px, 100%);
+    box-sizing: border-box;
   }
 }
 
@@ -2312,13 +2352,21 @@ body .nraft-settings-layout,
       border: 1px solid var(--gm-outline-variant);
       border-radius: var(--gm-radius-md, 12px);
       padding: 10px 14px;
+      flex-wrap: wrap;
+      gap: 8px;
 
       .space-label {
         color: var(--gm-on-surface-muted);
+        flex-shrink: 0;
       }
 
       .space-name {
         color: var(--gm-on-surface);
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .space-type-tag {
@@ -2326,6 +2374,7 @@ body .nraft-settings-layout,
         color: var(--gm-on-primary-container);
         border-radius: var(--gm-radius-pill, 9999px);
         padding: 2px 9px;
+        flex-shrink: 0;
       }
     }
 
@@ -2455,9 +2504,15 @@ body .nraft-settings-layout,
           border: 1px solid var(--gm-outline-variant);
           border-radius: var(--gm-radius-md, 12px);
           padding: 10px 12px;
+          flex-wrap: wrap;
+          gap: 8px;
 
           .member-left {
+            min-width: 0;
+            flex: 1;
+
             .member-avatar-circle {
+              flex-shrink: 0;
               background: var(--gm-primary-container);
               color: var(--gm-on-primary-container);
 
@@ -2473,9 +2528,18 @@ body .nraft-settings-layout,
             }
 
             .member-details {
+              min-width: 0;
+              flex: 1;
+
               .member-name-row {
+                min-width: 0;
+                flex-wrap: wrap;
+
                 .name {
                   color: var(--gm-on-surface);
+                  overflow: hidden;
+                  text-overflow: ellipsis;
+                  white-space: nowrap;
                 }
 
                 .owner-pill {
@@ -2483,16 +2547,23 @@ body .nraft-settings-layout,
                   color: var(--gm-on-warning-container);
                   border-radius: var(--gm-radius-pill, 9999px);
                   padding: 1px 7px;
+                  flex-shrink: 0;
                 }
               }
 
               .email {
                 color: var(--gm-on-surface-muted);
+                display: block;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
               }
             }
           }
 
           .member-right {
+            flex-shrink: 0;
+            flex-wrap: wrap;
             .role-pill {
               font-size: 0.72rem;
               font-weight: 600;
@@ -2592,15 +2663,33 @@ body .nraft-settings-layout,
 .nui-move-modal {
   padding: 22px 24px 20px;
 
+  &__header {
+    gap: 8px;
+  }
+
+  &__title-box {
+    min-width: 0;
+    flex: 1;
+
+    > svg {
+      flex-shrink: 0;
+    }
+  }
+
   &__title {
     color: var(--gm-on-surface);
     font-weight: 700;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__close-btn,
   .nui-move-back-btn {
     width: 30px;
     height: 30px;
+    flex-shrink: 0;
     border-radius: var(--gm-radius-pill, 9999px);
     color: var(--gm-on-surface-variant);
 
@@ -2619,6 +2708,7 @@ body .nraft-settings-layout,
   }
 
   .nui-move-action-item {
+    gap: 8px;
     background: var(--gm-surface-container-low);
     border: 1px solid var(--gm-outline-variant);
     border-radius: var(--gm-radius-md, 12px);
@@ -2626,6 +2716,15 @@ body .nraft-settings-layout,
     &:hover {
       background: var(--gm-surface-container-high);
     }
+  }
+
+  .nui-move-action-left {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nui-move-action-right {
+    flex-shrink: 0;
   }
 
   .nui-move-action-icon,
@@ -2638,9 +2737,27 @@ body .nraft-settings-layout,
     color: var(--gm-on-surface-muted);
   }
 
-  .nui-move-action-text,
+  .nui-move-action-text {
+    color: var(--gm-on-surface);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nui-move-ws-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
   .nui-move-ws-name {
     color: var(--gm-on-surface);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nui-move-current-ws-badge {
@@ -2664,7 +2781,12 @@ body .nraft-settings-layout,
     }
   }
 
+  .nui-move-folder-name {
+    min-width: 0;
+  }
+
   .nui-move-ws-item {
+    gap: 8px;
     border-radius: var(--gm-radius-md, 12px);
 
     &:hover {
@@ -2677,12 +2799,15 @@ body .nraft-settings-layout,
   }
 
   .nui-move-ws-icon {
+    flex-shrink: 0;
     background: var(--gm-surface-container);
     color: var(--gm-on-surface-variant);
     border-radius: var(--gm-radius-sm, 8px);
   }
 
   .nui-move-ws-badge {
+    flex-shrink: 0;
+    white-space: nowrap;
     background: var(--gm-primary-container);
     color: var(--gm-on-primary-container);
     border-radius: var(--gm-radius-pill, 9999px);

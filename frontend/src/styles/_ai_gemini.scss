@@ -22,6 +22,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  container-type: inline-size;
   overflow: hidden;
   background: var(--gm-surface-canvas);
   color: var(--gm-on-surface);
@@ -74,7 +75,7 @@
 
     .nraft-ai-assistant__inline-actions {
       @include desktop {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
         gap: 10px;
       }
     }
@@ -142,6 +143,7 @@
   }
 
   &__header-top {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -170,9 +172,9 @@
     flex-shrink: 0;
   }
 
-  // 近 5 筆會話快速切換膠囊
+  // 近 5 筆會話快速切換膠囊（Popover 相對整列 __header-top 定位，不以 100vw 超出窄抽屜）
   &__conv-pill-wrap {
-    position: relative;
+    position: static;
     min-width: 0;
     flex: 0 1 auto;
   }
@@ -220,7 +222,9 @@
     position: absolute;
     top: calc(100% + 8px);
     left: 0;
-    width: min(264px, calc(100vw - 32px));
+    right: 0;
+    width: auto;
+    max-width: min(280px, 100%);
     padding: 8px;
     border-radius: var(--gm-radius-lg, 16px);
     background: var(--gm-surface-elevated);
@@ -776,7 +780,7 @@
     }
   }
 
-  // 建議 Prompt Chips 2×2（全寬 4 欄）
+  // 建議 Prompt Chips 2×2（全寬 auto-fit；窄抽屜 < 340px 降為單欄並允許折行）
   &__inline-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -784,6 +788,14 @@
     margin-top: 10px;
     padding-top: 0;
     border-top: none;
+
+    @container (max-width: 339.98px) {
+      grid-template-columns: 1fr;
+    }
+
+    @media screen and (max-width: 359.98px) {
+      grid-template-columns: 1fr;
+    }
   }
 
   &__action-btn {
@@ -857,6 +869,12 @@
     text-overflow: ellipsis;
     flex: 1;
     min-width: 0;
+
+    @container (max-width: 339.98px) {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
   }
 
   &__plugin-tag {
@@ -1038,6 +1056,7 @@
 
     &__header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -1399,6 +1418,7 @@
   }
 
   &__composer-bar {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1414,7 +1434,7 @@
   }
 
   &__doc-ref-wrap {
-    position: relative;
+    position: static;
   }
 
   &__attach-btn {
@@ -1471,12 +1491,14 @@
     text-align: center;
   }
 
-  // @ 引用文件 Popover（向上展開於輸入艙上方）
+  // @ 引用文件 Popover（相對整列 __composer-bar 向上展開，不以 100vw 超出窄抽屜）
   .nraft-ai-doc-ref-popover {
     position: absolute;
     bottom: calc(100% + 10px);
     left: 0;
-    width: min(280px, calc(100vw - 48px));
+    right: 0;
+    width: auto;
+    max-width: min(280px, 100%);
     padding: 10px;
     border-radius: var(--gm-radius-lg, 16px);
     background: var(--gm-surface-elevated);

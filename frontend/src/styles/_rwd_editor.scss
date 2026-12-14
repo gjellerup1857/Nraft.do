@@ -73,6 +73,10 @@
       padding: 4px 10px !important;
       font-size: 12px !important;
     }
+
+    .nui-header-help-btn {
+      display: none !important;
+    }
   }
 
   @include tablet {
@@ -82,6 +86,33 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+  }
+}
+
+// 公開分享頂欄手機端：隱藏輔助說明鈕並讓標題區自適應收縮防擠壓
+.nui-shared-global-header {
+  @include mobile {
+    .nui-shared-global-header__left,
+    .nui-shared-global-header__right {
+      flex-shrink: 0;
+      gap: 6px;
+    }
+
+    .nui-shared-global-header__center {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .nui-header-doc-title {
+      flex: 1;
+      min-width: 0;
+      max-width: 100% !important;
+    }
+
+    .nui-header-help-btn {
+      display: none !important;
     }
   }
 }
@@ -136,6 +167,8 @@
 }
 
 .nraft-editor {
+  width: 100%;
+  container-type: inline-size;
   transition: max-width 0.2s ease;
 
   @include mobile {
@@ -160,6 +193,29 @@
     @include mobile {
       max-width: 100% !important;
     }
+  }
+}
+
+// 覆寫舊 main.scss:14157 在寬頁模式下於手機／平板端多扣 128px 左右內距的問題
+.nraft-editor.nraft-editor--fullwidth {
+  @include tablet-down {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+}
+
+// 分享文件閱讀視圖手機端內距收斂為 14px，消除雙層 32px 內距擠壓
+.nraft-shared-doc-editor,
+.nraft-editor-container--shared .nraft-editor-scroll {
+  @include mobile {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
+}
+
+.nraft-editor-container--shared .nraft-editor-workspace {
+  @include mobile {
+    padding: 0 !important;
   }
 }
 
@@ -238,6 +294,53 @@
 .nui-block-card-row {
   @include mobile {
     gap: 8px;
+
+    &--cols-2,
+    &--cols-3 {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+// 依 .nraft-editor 容器寬度動態降欄，避免窄容器三欄／兩欄擠壓卡片
+@container (max-width: 519.98px) {
+  .nui-block-card-row--cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 379.98px) {
+  .nui-block-card-row--cols-2,
+  .nui-block-card-row--cols-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+// 窄容器區塊防溢出：Callout 負邊距於 tablet-down 歸零、分頁遮罩手機縮至 -14px、日期彈窗與自訂封面欄位收斂
+.nraft-block-item__callout {
+  @include tablet-down {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+.nraft-block-item__page-break-mask {
+  @include mobile {
+    left: -14px;
+    right: -14px;
+  }
+}
+
+.nraft-todo__date-popover {
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+}
+
+.custom-cover-input-row {
+  min-width: 0;
+
+  input {
+    min-width: 0;
   }
 }
 
@@ -430,6 +533,17 @@ html[data-resolved-theme="dark"] .nui-table-scroll-frame {
 // 7. 每日筆記導航與任務卡片響應式 (Daily Note & Task Card RWD)
 // ─────────────────────────────────────────────────────────────────────────────
 .nui-daily-note-header-area {
+  @include tablet-down {
+    .stepper-arrow,
+    .add-daily-task-btn,
+    .daily-tasks-card-header .add-daily-task-btn {
+      min-width: 36px;
+      min-height: 36px;
+      width: 36px;
+      height: 36px;
+    }
+  }
+
   @include mobile {
     margin-bottom: 12px;
 
@@ -543,6 +657,18 @@ html[data-resolved-theme="dark"] .nui-table-scroll-frame {
     border-radius: 0 !important;
     box-shadow: none !important;
   }
+
+  @include tablet {
+    // 平板端改為右側固定懸浮抽屜，不再將 768px 編輯器擠壓成窄條
+    position: fixed !important;
+    top: 46px !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 340px !important;
+    max-width: 85vw !important;
+    z-index: 6010 !important;
+    box-shadow: var(--gm-elevation-3);
+  }
 }
 
 .nraft-history-sidebar,
@@ -561,6 +687,17 @@ html[data-resolved-theme="dark"] .nui-table-scroll-frame {
     border-left: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+  }
+
+  @include tablet {
+    position: fixed !important;
+    top: 46px !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 340px !important;
+    max-width: 85vw !important;
+    z-index: 6010 !important;
+    box-shadow: var(--gm-elevation-3);
   }
 }
 
@@ -616,15 +753,42 @@ html[data-resolved-theme="dark"] .nui-table-scroll-frame {
 
 .nraft-bubble-toolbar {
   @include mobile {
-    left: 50% !important;
-    transform: translateX(-50%) !important;
+    // 外層定位容器不設 overflow-x: auto 與 transform，避免建立 Containing Block 並徹底消除子 Popover 裁切
+    left: 8px !important;
+    right: 8px !important;
+    transform: none !important;
+    width: auto !important;
+    min-width: 0 !important;
     max-width: calc(100vw - 16px) !important;
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    display: flex !important;
+    justify-content: center;
+    overflow: visible !important;
 
-    &::-webkit-scrollbar {
-      display: none;
+    .nraft-bubble-toolbar__strip {
+      min-width: 0;
+      max-width: 100%;
+      overflow-x: auto !important;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .nui-bubble-popover {
+      position: fixed !important;
+      left: 12px !important;
+      right: 12px !important;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+      top: auto !important;
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: calc(100vw - 24px) !important;
+      max-height: min(60dvh, 420px);
+      overflow-y: auto;
+      z-index: 2260 !important;
     }
   }
 }
@@ -645,5 +809,180 @@ html[data-resolved-theme="dark"] .nui-table-scroll-frame {
     border-right: none !important;
     border-bottom: none !important;
     padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12. 觸控裝置可見性與最小 36px 互動熱區補強 (@include touch-device)
+// ─────────────────────────────────────────────────────────────────────────────
+@include touch-device {
+  // 原需 Hover 顯現的按鈕於觸控裝置常駐可見並可點擊
+  .nui-comments-thread-card__more-btn,
+  .nraft-block-item__table-wrap .nui-table-bottom-bar,
+  .nui-table-bottom-bar,
+  .nui-table-add-col-btn {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  .nui-table-add-col-btn {
+    transform: scale(1) !important;
+  }
+
+  .nui-kanban-card__toolbar {
+    opacity: 1;
+  }
+
+  // 1) 手機編輯器大綱鈕
+  [data-testid="mobile-editor-outline-btn"] {
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
+
+  // 2) 每日筆記日期切換箭頭
+  .nui-daily-note-header-area .stepper-arrow {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  // 3) 看板卡片操作鈕（擴大熱區至 >= 36px 並增加按鈕間距至 8px 防誤觸）
+  .nui-kanban-card__move-btns,
+  .nui-kanban-card__edit-btns {
+    gap: 8px;
+  }
+
+  .nui-kanban-card__tool-btn {
+    min-width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 6px;
+  }
+
+  .nui-kanban-card__check {
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -10px;
+    }
+  }
+
+  // 4) 表格加減欄列鈕與表頭操作鈕（視覺緊湊鈕透過 ::after 偽元素延伸至 >= 36px 熱區）
+  .nui-table-add-col-btn {
+    position: relative;
+    width: 24px;
+    height: 24px;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+    }
+  }
+
+  .nui-table-bottom-bar .nui-table-bottom-add-btn {
+    min-height: 36px;
+    padding: 6px 12px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .nui-mini-table .nui-table-row-actions {
+    gap: 8px;
+  }
+
+  .nui-mini-table .nui-table-row-action-btn,
+  .nui-mini-table .nui-table-col-del-btn {
+    position: relative;
+    width: 24px;
+    height: 24px;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+    }
+  }
+
+  .nraft-block-item__table-wrap .nui-table-action-icon-btn,
+  .nraft-block-item__table-wrap .nui-table-delete-action-btn {
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
+
+  // 5) 歷史抽屜鈕
+  .nraft-history-sidebar__close-btn,
+  .nraft-history-item__del {
+    min-width: 36px;
+    min-height: 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .nraft-history-btn {
+    min-height: 36px;
+  }
+
+  // 6) 評論側欄按鈕
+  .nui-comments-sidebar__close-btn,
+  .nui-comments-thread-card__more-btn {
+    min-width: 36px;
+    min-height: 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .nui-comments-thread-card__menu-item {
+    min-height: 36px;
+  }
+
+  // 7) 檢閱器工具鈕與收合條按鈕
+  .nraft-nui-inspector-panel {
+    .nui-inspector-close-btn,
+    .nui-inspector-tab-btn,
+    .tool-btn,
+    .capsule-btn,
+    .divider-btn,
+    .setting-add-btn {
+      min-width: 36px;
+      min-height: 36px;
+    }
+  }
+
+  .nui-inspector-collapsed-strip .strip-icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  // 8) AI 助理引用晶片刪除鈕與待傳圖刪除鈕（保留精巧視覺並以偽元素提供 >= 36px 觸控熱區）
+  .nraft-ai-assistant__ref-chip-remove {
+    position: relative;
+    width: 24px;
+    height: 24px;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+    }
+  }
+
+  .nraft-ai-assistant__pending-remove {
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -8px;
+    }
+  }
+
+  .nraft-ai-assistant__icon-btn,
+  .nraft-ai-assistant__attach-btn,
+  .nraft-ai-assistant__send-btn,
+  .nraft-ai-assistant__stop-btn {
+    min-width: 36px;
+    min-height: 36px;
   }
 }

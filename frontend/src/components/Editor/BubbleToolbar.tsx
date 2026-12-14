@@ -386,16 +386,16 @@ export function BubbleToolbar({
     { label: '昨天', id: new Date(Date.now() - 86400000).toISOString().split('T')[0] },
   ];
 
-  // 定位計算：保留 coords.x - 100 保底 10px 並防止右側溢出實機視窗；靠頂端時 Tooltip 自動改為下展
+  // 定位計算：窄視口正確夾緊於 [10, window.innerWidth - width - 10]；近頂端 (coords.y < 96) 自動翻轉至選區下方避開 48px TabBar
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const toolbarWidthApprox = activePopover === 'highlight' ? 408 : 348;
-  const rawLeft = Math.max(10, coords.x - 100);
-  const maxViewportLeft =
-    typeof window !== 'undefined' && window.innerWidth > toolbarWidthApprox + 20
-      ? window.innerWidth - toolbarWidthApprox - 10
-      : rawLeft;
-  const resolvedLeft = Math.min(rawLeft, maxViewportLeft);
-  const resolvedTop = coords.y - 42;
-  const tipPlacement = coords.y < 86 ? 'bottom' : 'top';
+  const effectiveToolbarWidth = Math.min(toolbarWidthApprox, Math.max(0, viewportWidth - 20));
+  const maxViewportLeft = Math.max(10, viewportWidth - effectiveToolbarWidth - 10);
+  const rawLeft = Math.max(10, Math.min(coords.x - 100, maxViewportLeft));
+  const resolvedLeft = rawLeft;
+  const isNearTop = coords.y < 96;
+  const resolvedTop = isNearTop ? Math.max(56, coords.y + 28) : coords.y - 42;
+  const tipPlacement = isNearTop ? 'bottom' : 'top';
 
   const activeHighlightOpt = resolveHighlightOption(formatState.highlightId);
   const highlightAccentColor =
@@ -451,57 +451,59 @@ export function BubbleToolbar({
           e.preventDefault();
         }}
       >
-        <div class="bubble-btn-slot">
-          <button
-            type="button"
-            class="bubble-btn highlight-back-btn"
-            aria-label="返回文字工具列"
-            onClick={() => setActivePopover(null)}
-            {...tipEventProps('hl-back')}
-          >
-            <ChevronLeftIcon size={14} />
-          </button>
-          {renderTooltip('hl-back', '返回工具列')}
-        </div>
+        <div class="nraft-bubble-toolbar__strip">
+          <div class="bubble-btn-slot">
+            <button
+              type="button"
+              class="bubble-btn highlight-back-btn"
+              aria-label="返回文字工具列"
+              onClick={() => setActivePopover(null)}
+              {...tipEventProps('hl-back')}
+            >
+              <ChevronLeftIcon size={14} />
+            </button>
+            {renderTooltip('hl-back', '返回工具列')}
+          </div>
 
-        <div class="highlight-swatches-row" role="group" aria-label="螢光筆色票">
-          {HIGHLIGHT_PALETTE.map((opt) => {
-            const isSelected =
-              (opt.id === 'none' && !formatState.highlightId) ||
-              formatState.highlightId === opt.id;
-            return (
-              <div key={opt.id} class="bubble-btn-slot">
-                <button
-                  type="button"
-                  data-testid={`highlight-swatch-${opt.id}`}
-                  class={`highlight-swatch-btn ${opt.id === 'none' ? 'highlight-swatch-btn--clear' : ''} ${isSelected ? 'is-selected' : ''}`}
-                  aria-label={opt.name}
-                  aria-pressed={isSelected}
-                  onClick={() => handleSelectHighlight(opt.id)}
-                  {...tipEventProps(`hl-${opt.id}`)}
-                >
-                  {opt.id === 'none' ? (
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="9.5" stroke="var(--gm-outline, #cbd5e1)" stroke-width="1.5" fill="var(--gm-surface-elevated, #ffffff)" />
-                      <line x1="6" y1="18" x2="18" y2="6" stroke="var(--gm-danger, #b3261e)" stroke-width="1.8" stroke-linecap="round" />
-                    </svg>
-                  ) : (
-                    <span
-                      class="highlight-swatch-dot"
-                      style={{ background: opt.swatch }}
-                    />
-                  )}
-                </button>
-                {renderTooltip(`hl-${opt.id}`, opt.name)}
-              </div>
-            );
-          })}
+          <div class="highlight-swatches-row" role="group" aria-label="螢光筆色票">
+            {HIGHLIGHT_PALETTE.map((opt) => {
+              const isSelected =
+                (opt.id === 'none' && !formatState.highlightId) ||
+                formatState.highlightId === opt.id;
+              return (
+                <div key={opt.id} class="bubble-btn-slot">
+                  <button
+                    type="button"
+                    data-testid={`highlight-swatch-${opt.id}`}
+                    class={`highlight-swatch-btn ${opt.id === 'none' ? 'highlight-swatch-btn--clear' : ''} ${isSelected ? 'is-selected' : ''}`}
+                    aria-label={opt.name}
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectHighlight(opt.id)}
+                    {...tipEventProps(`hl-${opt.id}`)}
+                  >
+                    {opt.id === 'none' ? (
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9.5" stroke="var(--gm-outline, #cbd5e1)" stroke-width="1.5" fill="var(--gm-surface-elevated, #ffffff)" />
+                        <line x1="6" y1="18" x2="18" y2="6" stroke="var(--gm-danger, #b3261e)" stroke-width="1.8" stroke-linecap="round" />
+                      </svg>
+                    ) : (
+                      <span
+                        class="highlight-swatch-dot"
+                        style={{ background: opt.swatch }}
+                      />
+                    )}
+                  </button>
+                  {renderTooltip(`hl-${opt.id}`, opt.name)}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     );
@@ -529,8 +531,10 @@ export function BubbleToolbar({
         }
       }}
     >
-      {/* 群組 1：螢光標示 (v)、粗體 (B)、斜體 (I)、刪除線 (S)、行內程式碼 (</>) */}
-      <div class="bubble-btn-group" role="group" aria-label="文字樣式">
+      {/* 按鈕條獨立滾動容器，避免手機端 overflow-x: auto 裁切同層級子 Popover */}
+      <div class="nraft-bubble-toolbar__strip">
+        {/* 群組 1：螢光標示 (v)、粗體 (B)、斜體 (I)、刪除線 (S)、行內程式碼 (</>) */}
+        <div class="bubble-btn-group" role="group" aria-label="文字樣式">
         <div class="bubble-btn-slot">
           <button
             type="button"
@@ -693,6 +697,7 @@ export function BubbleToolbar({
           </button>
           {renderTooltip('more', '更多樣式')}
         </div>
+      </div>
       </div>
 
       {/* Popover A: + 更多行內操作（底線、清除格式；文字色彩統一由右側「格式」面板設定） */}

@@ -25,6 +25,8 @@ import {
   searchQuery,
   isMobile,
   isDesktop,
+  viewportWidth,
+  BREAKPOINTS,
   mobileExplorerView,
 } from '../../state/ui';
 import { currentUser, currentWorkspaceId } from '../../state/auth';
@@ -83,11 +85,21 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
   const isEditorMode = activeView.value === 'editor';
   const isExplorerMode = activeView.value === 'explorer';
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const quickOpenBlurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [showQuickOpenModal, setShowQuickOpenModal] = useState(false);
   const [showRightPanelMenu, setShowRightPanelMenu] = useState(false);
   const rightPanelControlRef = useRef<HTMLDivElement>(null);
   const [remoteSearchResults, setRemoteSearchResults] = useState<Array<{ docId: string; title: string; snippet: string; matchType: string }>>([]);
+
+  useEffect(() => {
+    return () => {
+      if (quickOpenBlurTimerRef.current !== null) {
+        clearTimeout(quickOpenBlurTimerRef.current);
+        quickOpenBlurTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!showRightPanelMenu) return;
@@ -197,11 +209,48 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
     ? (sidebarCollapsed.value ? DESKTOP_SIDEBAR_RAIL_WIDTH + 6 : leftSidebarWidth.value + 6)
     : 12;
   const isRightDocPanelOpen = showFormatPanel.value && !isSharedDocView.value && !isMobile.value;
-  const isAiDocPanelOpen = showAISidebar.value && !isSharedDocView.value && !isMobile.value;
+  const isAiDocPanelOpen = showAISidebar.value && !isSharedDocView.value && isDesktop.value;
   const rightDocCanvasOffset =
     12 +
     (isRightDocPanelOpen ? inspectorSidebarWidth.value : 0) +
     (isAiDocPanelOpen ? aiSidebarWidth.value : 0);
+
+  // 依頂欄左右按鈕安全距精算麵包屑可用區間，防止 768px／1024px 碰撞右側頭像與分享按鈕
+  const breadcrumbLayout = (() => {
+    const totalWidth = viewportWidth.value;
+    if (!Number.isFinite(totalWidth) || totalWidth < BREAKPOINTS.TABLET_MIN) {
+      return null;
+    }
+    const leftSafeInset = isDesktop.value ? 88 : 96;
+    const rightSafeInset = isEditorMode ? (isDesktop.value ? 265 : 292) : 160;
+    const hardLeft = leftSafeInset;
+    const hardRight = Math.max(hardLeft + 80, totalWidth - rightSafeInset);
+
+    const docLeft = leftDocCanvasOffset;
+    const docRight = totalWidth - rightDocCanvasOffset;
+    const docCenter = (docLeft + docRight) / 2;
+
+    const preferredLeft = Math.max(hardLeft, docLeft);
+    const preferredRight = Math.min(hardRight, docRight);
+    const usePreferred = preferredRight - preferredLeft >= 140;
+    const availLeft = usePreferred ? preferredLeft : hardLeft;
+    const availRight = usePreferred ? preferredRight : hardRight;
+    const safeMaxWidth = Math.max(80, Math.floor(availRight - availLeft - 16));
+
+    const minHalfSpaceAroundDocCenter = Math.min(docCenter - availLeft, availRight - docCenter);
+    if (minHalfSpaceAroundDocCenter >= 180) {
+      const symmetricMaxWidth = Math.min(safeMaxWidth, Math.floor(minHalfSpaceAroundDocCenter * 2 - 16));
+      return {
+        leftPx: Math.round(docCenter * 10) / 10,
+        maxWidthPx: Math.max(80, symmetricMaxWidth),
+      };
+    }
+
+    return {
+      leftPx: Math.round(((availLeft + availRight) / 2) * 10) / 10,
+      maxWidthPx: safeMaxWidth,
+    };
+  })();
 
   const renderBreadcrumbNav = (centered: boolean) => (
     <nav
@@ -213,6 +262,12 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
           ? ({
               '--nraft-doc-left-offset': `${leftDocCanvasOffset}px`,
               '--nraft-doc-right-offset': `${rightDocCanvasOffset}px`,
+              ...(breadcrumbLayout
+                ? {
+                    left: `${breadcrumbLayout.leftPx}px`,
+                    maxWidth: `${breadcrumbLayout.maxWidthPx}px`,
+                  }
+                : {}),
             } as any)
           : undefined
       }
@@ -470,12 +525,22 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
                 }
                 value={searchQuery.value}
                 onFocus={() => {
+                  if (quickOpenBlurTimerRef.current !== null) {
+                    clearTimeout(quickOpenBlurTimerRef.current);
+                    quickOpenBlurTimerRef.current = null;
+                  }
                   setIsSearchFocused(true);
                   setShowQuickOpenModal(true);
                 }}
                 onBlur={() => {
                   setIsSearchFocused(false);
-                  setTimeout(() => setShowQuickOpenModal(false), 180);
+                  if (quickOpenBlurTimerRef.current !== null) {
+                    clearTimeout(quickOpenBlurTimerRef.current);
+                  }
+                  quickOpenBlurTimerRef.current = setTimeout(() => {
+                    quickOpenBlurTimerRef.current = null;
+                    setShowQuickOpenModal(false);
+                  }, 180);
                 }}
                 onInput={(e) => {
                   searchQuery.value = (e.target as HTMLInputElement).value;
@@ -588,7 +653,10 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
       {/* 桌面／平板文件模式：麵包屑獨立置中對齊下方文件內容區塊 */}
       {isEditorMode && !isMobile.value && renderBreadcrumbNav(true)}
 
-      <div class="nraft-tabbar__right">
+      <div
+        class="nraft-tabbar__right"
+        style={{ position: 'relative', zIndex: 20, flexShrink: 0 }}
+      >
         {(() => {
           const getResolvedIsDark = (): boolean => {
             if (appTheme.value === 'dark') return true;

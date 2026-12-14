@@ -49,6 +49,7 @@ import {
   showWorkspaceMembersModal,
   isMobile,
 } from '../../state/ui';
+import { isTabletDown } from '../../state/responsive';
 import { ApiService } from '../../services/api';
 import {
   APP_ICONS_LIST,
@@ -624,17 +625,17 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
       {/* ============================================================== */}
       <aside
         class="nraft-settings-sidebar"
-        style={{
-          position: 'relative',
-          ...(isMobile.value
-            ? {}
+        style={
+          isMobile.value
+            ? undefined
             : {
+                position: 'relative',
                 width: `${settingsSidebarWidth}px`,
                 minWidth: `${settingsSidebarWidth}px`,
                 maxWidth: `${settingsSidebarWidth}px`,
                 flexShrink: 0,
-              }),
-        }}
+              }
+        }
       >
         {/* 手機端專屬頂部列 (帶標題與關閉按鈕) */}
         <div class="nraft-settings-sidebar__mobile-header">
@@ -921,7 +922,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             </button>
           </div>
         </div>
-        {!isMobile.value && (
+        {!isTabletDown.value && (
           <div
             class="nraft-sidebar-resizer nraft-sidebar-resizer--right"
             data-testid="settings-sidebar-resizer"

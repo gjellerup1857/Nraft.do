@@ -19,7 +19,7 @@ import { formatDocumentAsMarkdown, formatBlocksForClipboard } from '../../src/ut
 import { buildDocumentSvg, formatDocumentAsWordHtml } from '../../src/utils/docExport';
 import { summarizeBlockForText } from '../../src/utils/cardDocHelper';
 import { activeTaskInboxDocId, isSharedDocView, toastMessage } from '../../src/state/ui';
-import { breakpoint } from '../../src/state/responsive';
+import { breakpoint, viewportWidth } from '../../src/state/responsive';
 import { workspaceMeta, currentDocRole } from '../../src/state/docs';
 import { token } from '../../src/state/auth';
 import { LocalDocStore } from '../../src/services/idb';
@@ -38,6 +38,7 @@ describe('三項綜合修復回歸測試：Kanban 看板區塊、視覺化滿版
     toastMessage.value = null;
     workspaceMeta.value = null;
     breakpoint.value = 'desktop';
+    viewportWidth.value = 1280;
   });
 
   afterEach(() => {
@@ -46,6 +47,7 @@ describe('三項綜合修復回歸測試：Kanban 看板區塊、視覺化滿版
       unmountFn = null;
     }
     breakpoint.value = 'desktop';
+    viewportWidth.value = window.innerWidth;
     vi.restoreAllMocks();
   });
 

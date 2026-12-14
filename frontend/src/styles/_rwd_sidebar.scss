@@ -56,6 +56,8 @@
     box-shadow: var(--gm-elevation-3) !important;
     transition:
       transform 0.28s var(--gm-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)),
+      opacity 0.22s ease,
+      visibility 0.22s ease,
       box-shadow 0.28s ease !important;
     display: flex !important;
     flex-direction: column !important;
@@ -68,7 +70,7 @@
       display: none !important;
     }
 
-    // 平板尺寸 (768px ~ 1023px)
+    // 平板尺寸 (768px ~ 1023.99px)
     @include tablet {
       width: 280px !important;
       min-width: 280px !important;
@@ -82,16 +84,25 @@
       max-width: min(320px, 86vw) !important;
     }
 
-    // 折疊狀態滑出螢幕左側
+    // 折疊狀態滑出螢幕左側（維持抽屜寬度以 transform 滑出，杜絕 width: 0 壓扁內容變形）
     &--collapsed {
       transform: translateX(-100%) !important;
       box-shadow: none !important;
       pointer-events: none !important;
       opacity: 0 !important;
       visibility: hidden !important;
-      width: 0 !important;
-      min-width: 0 !important;
-      max-width: 0 !important;
+
+      @include tablet {
+        width: 280px !important;
+        min-width: 280px !important;
+        max-width: 280px !important;
+      }
+
+      @include mobile {
+        width: min(320px, 86vw) !important;
+        min-width: min(320px, 86vw) !important;
+        max-width: min(320px, 86vw) !important;
+      }
     }
   }
 }
@@ -109,7 +120,29 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
 }
 
 // 3. 左側內容元件內部適配 (Sidebar.tsx & OutlineSidebar.tsx)
-.nraft-sidebar,
+.nraft-sidebar {
+  @include tablet-down {
+    position: relative !important;
+    z-index: 6005 !important;
+    height: 100% !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    // 外層鎖定 overflow: hidden，由內部 .nraft-sidebar__scroll-area 承擔單一捲動，根除雙重捲軸
+    overflow: hidden !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
+
+    .nraft-sidebar__scroll-area {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch !important;
+      overscroll-behavior-y: contain !important;
+    }
+  }
+}
+
 .nraft-outline-sidebar {
   @include tablet-down {
     position: relative !important;
@@ -134,9 +167,10 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 14px;
+    padding: max(12px, env(safe-area-inset-top, 12px)) 14px 12px;
     border-bottom: 1px solid var(--gm-outline-variant);
     background: transparent;
+    flex-shrink: 0;
 
     html[data-theme="dark"] &,
     body.dark-theme &,
@@ -153,11 +187,14 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
       display: flex;
       align-items: center;
       gap: 8px;
+      min-width: 0;
     }
 
     .nraft-sidebar-close-btn {
-      width: 34px;
-      height: 34px;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
       border-radius: var(--gm-radius-pill, 9999px);
       border: none;
       background: var(--gm-surface-container-high);
@@ -166,6 +203,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      flex-shrink: 0;
       transition: background-color 0.15s ease, color 0.15s ease;
       touch-action: manipulation;
 
@@ -192,7 +230,37 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
   }
 }
 
-// 觸控點擊友善尺寸（側邊欄項目）
+// 工作區抽屜頂部列精簡化：與下方單行工作區切換器分工，僅呈現精簡「工作區導航」標籤與關閉鈕，消除兩組重複「個人空間」
+.nraft-sidebar .nraft-sidebar-mobile-header {
+  @include tablet-down {
+    padding: max(8px, env(safe-area-inset-top, 8px)) 4px 6px 8px;
+    border-bottom: none;
+
+    .nraft-sidebar-mobile-title {
+      gap: 0;
+
+      .nraft-dynamic-app-icon {
+        display: none;
+      }
+
+      > span {
+        font-size: 0;
+        line-height: 0;
+
+        &::before {
+          content: '工作區導航';
+          font-size: 12px;
+          font-weight: 600;
+          line-height: 1.4;
+          letter-spacing: 0.04em;
+          color: var(--gm-on-surface-muted);
+        }
+      }
+    }
+  }
+}
+
+// 觸控點擊友善尺寸與操作熱區 (>= 36px)
 .nraft-sidebar {
   @include tablet-down {
     &__nav-item,
@@ -202,6 +270,74 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
       min-height: 40px !important;
       padding-top: 8px !important;
       padding-bottom: 8px !important;
+    }
+
+    &__ws-trigger,
+    .nui-ws-chevron,
+    &__section-plus-btn,
+    &__folder-more-btn,
+    &__unstar-btn,
+    .ws-settings-btn {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+      touch-action: manipulation;
+    }
+
+    &__section-action-btn {
+      min-height: 36px;
+      padding: 6px 10px;
+      touch-action: manipulation;
+    }
+
+    &__viz-btn {
+      min-height: 38px;
+      touch-action: manipulation;
+    }
+
+    &__nui-bottom-bar {
+      .tool-icon {
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+        min-height: 36px;
+        touch-action: manipulation;
+      }
+
+      .nui-logout-btn {
+        min-height: 36px;
+        height: 36px;
+        padding: 0 12px;
+        touch-action: manipulation;
+      }
+    }
+  }
+
+  @include touch-device {
+    &__folder-more-btn {
+      opacity: 0.78;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    &__ws-trigger,
+    .nui-ws-chevron,
+    &__section-plus-btn,
+    &__unstar-btn,
+    .ws-settings-btn,
+    &__nui-bottom-bar .tool-icon {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    &__section-action-btn,
+    &__nui-bottom-bar .nui-logout-btn {
+      min-height: 36px;
     }
   }
 }
@@ -313,11 +449,23 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
   }
 }
 
-// 5. 側邊欄切換膠囊 (nui-sidebar-mode-switcher-pill) 響應式優化
+// 5. 側邊欄切換膠囊 (nui-sidebar-mode-switcher-pill) 響應式優化與底部防遮蓋留白
 .nui-sidebar-mode-switcher-pill {
   @include tablet-down {
     bottom: max(14px, env(safe-area-inset-bottom, 14px)) !important;
     z-index: 6020 !important;
+  }
+}
+
+// 編輯器模式下若出現工作區/文件切換膠囊，底部自動留足間距避免遮蓋 .nraft-sidebar__nui-bottom-bar
+.nraft-app__sidebar:has(.nui-sidebar-mode-switcher-pill) {
+  .nraft-sidebar:not(.nraft-sidebar--rail),
+  .nraft-outline-sidebar {
+    padding-bottom: 68px;
+
+    @include tablet-down {
+      padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+    }
   }
 }
 

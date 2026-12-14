@@ -58,6 +58,8 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
 
   const viewportRef = useRef<{ width: number; height: number }>({ width: 960, height: 640 });
   const hasFittedRealSizeRef = useRef<boolean>(false);
+  const lastFitWidthRef = useRef<number>(0);
+  const userInteractedRef = useRef<boolean>(false);
 
   const hideTooltip = useCallback(() => {
     const el = tooltipRef.current;
@@ -71,8 +73,11 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     if (!el) return;
     const curW = viewportRef.current.width;
     const curH = viewportRef.current.height;
+    const isCompactViewport = curW < 768;
+    const topMinY = isCompactViewport ? 64 : 14;
+    const bottomReserve = isCompactViewport ? 150 : 88;
     const clampedX = Math.min(Math.max(14, x + 18), Math.max(14, curW - 268));
-    const clampedY = Math.min(Math.max(14, y + 18), Math.max(14, curH - 88));
+    const clampedY = Math.min(Math.max(topMinY, y + 18), Math.max(topMinY, curH - bottomReserve));
 
     el.style.left = `${clampedX}px`;
     el.style.top = `${clampedY}px`;
@@ -87,7 +92,7 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     el.setAttribute('aria-hidden', 'false');
   }, []);
 
-  // ResizeObserver 動態適配滿版容器尺寸（僅更新 viewBox，絕不銷毀樹狀折疊狀態與手動縮放）
+  // ResizeObserver 動態適配滿版容器尺寸（僅更新 viewBox，於未手動操作且寬度變動 > 48px 時自動重新置中，絕不銷毀樹狀折疊狀態）
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -104,9 +109,15 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
         svgSel.attr('viewBox', `0 0 ${nextW} ${nextH}`);
         svgSel.select('.nraft-graph-empty-text').attr('x', nextW / 2).attr('y', nextH / 2);
       }
-      if (rawW > 0 && rawH > 0 && !hasFittedRealSizeRef.current) {
-        hasFittedRealSizeRef.current = true;
-        fitViewRef.current?.(false);
+      if (rawW > 0 && rawH > 0) {
+        if (!hasFittedRealSizeRef.current) {
+          hasFittedRealSizeRef.current = true;
+          lastFitWidthRef.current = nextW;
+          fitViewRef.current?.(false);
+        } else if (Math.abs(nextW - lastFitWidthRef.current) > 48 && !userInteractedRef.current) {
+          lastFitWidthRef.current = nextW;
+          fitViewRef.current?.(false);
+        }
       }
     };
 
@@ -136,9 +147,12 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     const rawW = Math.round(rect.width || canvasRef.current.clientWidth || 0);
     const rawH = Math.round(rect.height || canvasRef.current.clientHeight || 0);
     if (rawW > 0 && rawH > 0) {
-      viewportRef.current = { width: Math.max(320, rawW), height: Math.max(260, rawH) };
+      const nextW = Math.max(320, rawW);
+      viewportRef.current = { width: nextW, height: Math.max(260, rawH) };
       hasFittedRealSizeRef.current = true;
+      lastFitWidthRef.current = nextW;
     }
+    userInteractedRef.current = false;
     const width = viewportRef.current.width;
     const height = viewportRef.current.height;
 
@@ -170,6 +184,9 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
       .zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.25, 3])
       .on('zoom', (event) => {
+        if (event.sourceEvent) {
+          userInteractedRef.current = true;
+        }
         g.attr('transform', event.transform);
         const nextPct = Math.round((event.transform?.k || 1) * 100);
         setZoomPercent((prev) => (prev === nextPct ? prev : nextPct));
@@ -237,13 +254,25 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
 
       const contentW = Math.max(180, maxX - minX);
       const contentH = Math.max(120, maxY - minY);
-      const pad = 54;
-      const scale = Math.min(1.15, Math.max(0.38, Math.min((curW - pad * 2) / contentW, (curH - pad * 2) / contentH)));
+      const isCompactViewport = curW < 768;
+      const sidePad = isCompactViewport ? 24 : 54;
+      const topPad = isCompactViewport ? 64 : 54;
+      const bottomPad = isCompactViewport ? 136 : 54;
+      const rawAvailW = curW - sidePad * 2;
+      const rawAvailH = curH - topPad - bottomPad;
+      const availW = Math.max(120, rawAvailW);
+      const availH = Math.max(120, rawAvailH);
+      const scale = Math.min(1.15, Math.max(0.38, Math.min(availW / contentW, availH / contentH)));
       const midX = (minX + maxX) / 2;
       const midY = (minY + maxY) / 2;
+      const safeCenterY = rawAvailH > 0 ? topPad + rawAvailH / 2 : curH / 2;
       const tx = curW / 2 - midX * scale;
-      const ty = curH / 2 - midY * scale;
+      const ty = safeCenterY - midY * scale;
       const targetTransform = d3.zoomIdentity.translate(tx, ty).scale(scale);
+
+      if (hasFittedRealSizeRef.current) {
+        lastFitWidthRef.current = curW;
+      }
 
       if (animate) {
         svgSelection.transition().duration(260).call(zoom.transform as any, targetTransform);
@@ -421,10 +450,12 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
 
   const handleZoomBy = useCallback((factor: number) => {
     if (!svgRef.current || !zoomBehaviorRef.current) return;
+    userInteractedRef.current = true;
     d3.select(svgRef.current).transition().duration(180).call(zoomBehaviorRef.current.scaleBy as any, factor);
   }, []);
 
   const handleFitView = useCallback(() => {
+    userInteractedRef.current = false;
     fitViewRef.current?.(true);
   }, []);
 
@@ -517,6 +548,7 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
           class="nraft-visual-container__ctrl-btn nraft-visual-container__ctrl-btn--text"
           onClick={handleFitView}
           title="自動置中並適應視窗大小"
+          aria-label="自動置中並適應視窗大小"
         >
           <MaximizeIcon size={13} />
           <span>適應畫面</span>

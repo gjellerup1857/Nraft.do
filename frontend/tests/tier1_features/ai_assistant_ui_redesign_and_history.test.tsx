@@ -390,6 +390,9 @@ describe('助理面板改版與 14 天對話紀錄管理（桌面右鍵＋手機
 
   it('TC-AI-HIST-03: 手機裝置互動 — 長按彈出底部 Action Sheet 刪除、左滑露出刪除按鈕且右滑收回不誤關抽屜', async () => {
     setViewport(390, 844);
+    // 視口從桌面跨入手機斷點會自動收合 AI 側欄；重設 showAISidebar 模擬使用者於手機端開啟 AI 抽屜
+    expect(showAISidebar.value).toBe(false);
+    showAISidebar.value = true;
     const now = Date.now();
     const conv1: AIConversation = {
       id: 'conv-mob-1',
@@ -542,6 +545,7 @@ describe('助理面板改版與 14 天對話紀錄管理（桌面右鍵＋手機
 
     // 手機模式點擊右側「⋯」按鈕亦應展開底部操作表
     setViewport(390, 844);
+    showAISidebar.value = true;
     vi.spyOn(ApiService, 'listAIConversations').mockResolvedValue(synced);
     await act(async () => {
       render(h(AIAssistant, {}), container);
@@ -751,6 +755,7 @@ describe('助理面板改版與 14 天對話紀錄管理（桌面右鍵＋手機
 
     // 1. 平板斷點 (820px)：contextmenu 應開啟 <dialog> Bottom Action Sheet 而非桌面右鍵選單
     setViewport(820, 1180);
+    showAISidebar.value = true;
     await act(async () => {
       render(h(AIAssistant, {}), container);
       await new Promise((r) => setTimeout(r, 20));
@@ -774,6 +779,7 @@ describe('助理面板改版與 14 天對話紀錄管理（桌面右鍵＋手機
 
     // 2. 手機斷點長按後直接關閉 Action Sheet（未觸發合成 click），超過抑制窗後正常點擊應立即可開啟對話
     setViewport(390, 844);
+    showAISidebar.value = true;
     vi.useFakeTimers();
     await act(async () => {
       const ts = new Event('touchstart', { bubbles: true }) as any;
@@ -1033,6 +1039,7 @@ describe('助理面板改版與 14 天對話紀錄管理（桌面右鍵＋手機
 
   it('TC-AI-REG-08: 手機端斜向垂直捲動不誤觸左滑刪除，且左滑後緊接合成 click 不會將刪除按鈕瞬間收回', async () => {
     setViewport(390, 844);
+    showAISidebar.value = true;
     const now = Date.now();
     const conv: AIConversation = {
       id: 'conv-mob-swipe-guard',

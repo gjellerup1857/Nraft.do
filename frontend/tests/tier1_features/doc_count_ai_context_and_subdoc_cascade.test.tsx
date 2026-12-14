@@ -22,10 +22,12 @@ import {
   activeView,
   activeFolderId,
   activeTaskInboxDocId,
+  sidebarCollapsed,
   showAISidebar,
   settingsTargetMenu,
   saveAiCustomConfig,
 } from '../../src/state/ui';
+import { breakpoint, viewportWidth } from '../../src/state/responsive';
 import {
   extractDocTextForAI,
   getActiveTopLevelDocs,
@@ -281,6 +283,9 @@ describe('頂層活躍文件過濾、AI 上下文附掛子頁與孤兒 SubDoc �
     activeView.value = 'explorer';
     activeFolderId.value = 'all';
     activeTaskInboxDocId.value = null;
+    breakpoint.value = 'desktop';
+    viewportWidth.value = 1280;
+    sidebarCollapsed.value = false;
     showAISidebar.value = true;
     settingsTargetMenu.value = null;
     currentDoc.value = null;
@@ -297,6 +302,7 @@ describe('頂層活躍文件過濾、AI 上下文附掛子頁與孤兒 SubDoc �
     knownSubDocIds.value = new Set();
     currentDoc.value = null;
     token.value = null;
+    viewportWidth.value = window.innerWidth;
   });
 
   it('TC-DOC-FILTER-01: docFilter 工具統一過濾軟刪除/任務/子頁/未標記引用，並遞迴附掛活躍子頁內文且防循環', () => {
@@ -610,6 +616,8 @@ describe('頂層活躍文件過濾、AI 上下文附掛子頁與孤兒 SubDoc �
   });
 
   it('TC-TASK-SUBDOC-01: TasksHub 插入任務子頁時正確標記 parentDocId 與 isSubDoc=true，避免產生頂層孤兒文件', async () => {
+    // 視圖 A 右側檢查器與全域 AI 側欄雙向互斥，此案例驗證檢查器建立子頁流程，關閉 AI 側欄
+    showAISidebar.value = false;
     const now = Date.now();
     const taskDoc: Document = {
       id: 'task-doc-99',

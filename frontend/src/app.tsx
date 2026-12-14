@@ -92,6 +92,7 @@ import {
   isTablet,
   isTabletDown,
   isDesktop,
+  isWide,
   breakpoint,
   mobileExplorerView,
   toggleStarredDoc,
@@ -627,6 +628,78 @@ export function App() {
     return cleanup;
   }, []);
 
+  // 平板／手機左右抽屜嚴格互斥 + 1024–1279px 窄桌面開啟右側／AI 面板時自動收合左欄為 68px Mini Rail
+  const prevDrawerStateRef = useRef({
+    sidebarOpen: !sidebarCollapsed.value,
+    aiOpen: showAISidebar.value && !isSharedDocView.value,
+    formatOpen: effectiveView === 'editor' && showFormatPanel.value && !isSharedDocView.value,
+    rawFormatOpen: showFormatPanel.value,
+    tabletDown: isTabletDown.value,
+    narrowDesktop: isDesktop.value && !isWide.value,
+  });
+
+  useEffect(() => {
+    const tabletDown = isTabletDown.value;
+    const narrowDesktop = isDesktop.value && !isWide.value;
+    const sidebarOpen = !sidebarCollapsed.value;
+    const aiOpen = showAISidebar.value && !isSharedDocView.value;
+    const formatOpen = effectiveView === 'editor' && showFormatPanel.value && !isSharedDocView.value;
+    const rawFormatOpen = showFormatPanel.value;
+    const prev = prevDrawerStateRef.current;
+
+    const sidebarJustOpened = sidebarOpen && !prev.sidebarOpen;
+    const aiJustOpened = aiOpen && !prev.aiOpen;
+    const formatJustOpened =
+      rawFormatOpen && !prev.rawFormatOpen && effectiveView === 'editor' && !isSharedDocView.value;
+
+    if (tabletDown) {
+      if (aiJustOpened) {
+        if (sidebarOpen) sidebarCollapsed.value = true;
+        if (showFormatPanel.value) showFormatPanel.value = false;
+      } else if (formatJustOpened) {
+        if (sidebarOpen) sidebarCollapsed.value = true;
+        if (showAISidebar.value) showAISidebar.value = false;
+      } else if (sidebarJustOpened) {
+        if (showAISidebar.value) showAISidebar.value = false;
+        if (showFormatPanel.value) showFormatPanel.value = false;
+      } else if (sidebarOpen && (aiOpen || formatOpen)) {
+        if (showAISidebar.value) showAISidebar.value = false;
+        if (showFormatPanel.value) showFormatPanel.value = false;
+      }
+    } else if (narrowDesktop) {
+      const enteredNarrowDesktop = !prev.narrowDesktop && !prev.tabletDown;
+      if (aiJustOpened || formatJustOpened || (enteredNarrowDesktop && (aiOpen || formatOpen))) {
+        if (sidebarOpen) {
+          sidebarCollapsed.value = true;
+        }
+      } else if (sidebarOpen && aiOpen) {
+        if (sidebarJustOpened) {
+          showAISidebar.value = false;
+        } else {
+          sidebarCollapsed.value = true;
+        }
+      }
+    }
+
+    prevDrawerStateRef.current = {
+      sidebarOpen: !sidebarCollapsed.value,
+      aiOpen: showAISidebar.value && !isSharedDocView.value,
+      formatOpen: effectiveView === 'editor' && showFormatPanel.value && !isSharedDocView.value,
+      rawFormatOpen: showFormatPanel.value,
+      tabletDown,
+      narrowDesktop,
+    };
+  }, [
+    isTabletDown.value,
+    isDesktop.value,
+    isWide.value,
+    sidebarCollapsed.value,
+    showAISidebar.value,
+    showFormatPanel.value,
+    effectiveView,
+    isSharedDocView.value,
+  ]);
+
   // 需求 4: 任何元素只要點擊右鍵會有選單的元素，點擊右鍵的時候都不能跳出瀏覽器的右鍵選單，並確保元件的自訂右鍵選單正常開啟
   useEffect(() => installContextMenuGuard(), []);
 
@@ -694,7 +767,7 @@ export function App() {
     activeView.value = 'editor';
     isSharedDocView.value = !token.value || (currentDocRole.value !== 'owner' && currentDocRole.value !== 'editor');
     if (isSharedDocView.value) {
-      sidebarCollapsed.value = isMobile.value;
+      sidebarCollapsed.value = isTabletDown.value;
       editorLeftSidebarMode.value = 'document';
       showFormatPanel.value = false;
       showAISidebar.value = false;
@@ -717,7 +790,7 @@ export function App() {
     clearBreadcrumbNavTarget();
     activeView.value = 'explorer';
     activeTabId.value = 'tab-all';
-    sidebarCollapsed.value = isMobile.value;
+    sidebarCollapsed.value = isTabletDown.value;
     if (typeof window !== 'undefined') {
       if (window.location.hash.startsWith('#doc=')) {
         try {
@@ -1222,7 +1295,7 @@ export function App() {
         activeTabId.value = tabId;
         activeView.value = 'editor';
         if (!isSharedDocView.value) {
-          sidebarCollapsed.value = isMobile.value;
+          sidebarCollapsed.value = isTabletDown.value;
           editorLeftSidebarMode.value = 'document';
         }
       } else if (activeView.value === 'editor') {
@@ -1516,7 +1589,7 @@ export function App() {
       openTabs.value = [...openTabs.value, newTab];
       activeTabId.value = tabId;
       activeView.value = 'editor';
-      sidebarCollapsed.value = isMobile.value;
+      sidebarCollapsed.value = isTabletDown.value;
       editorLeftSidebarMode.value = 'document';
       if (typeof window !== 'undefined') {
         syncDocLocationHash(newDoc.id, undefined, 'push');
@@ -1677,7 +1750,7 @@ export function App() {
 
   // TabBar 分頁操作
   const handleSelectTab = (tab: AppTab) => {
-    const nextSidebarCollapsed = isMobile.value;
+    const nextSidebarCollapsed = isTabletDown.value;
     if (tab.type === 'settings') {
       redirectSettingsViewToModal(getSafeBackgroundView());
       sidebarCollapsed.value = nextSidebarCollapsed;
@@ -2304,9 +2377,11 @@ export function App() {
             <ArrowLeftIcon size={15} />
             <span>返回我的工作區</span>
           </button>
-          <span class="nraft-shared-return-bar__meta">
-            唯讀分享檢視{currentDoc.value?.title ? ` · ${currentDoc.value.title}` : ''}
-          </span>
+          {!isMobile.value && (
+            <span class="nraft-shared-return-bar__meta">
+              唯讀分享檢視{currentDoc.value?.title ? ` · ${currentDoc.value.title}` : ''}
+            </span>
+          )}
         </div>
       ) : null}
 
@@ -2348,8 +2423,8 @@ export function App() {
                   }
             }
           >
-            {/* 左側側邊欄右邊緣伸縮拖曳手把 (僅在展開且非純手機螢幕時可拖曳) */}
-            {!sidebarCollapsed.value && !isMobile.value && (
+            {/* 左側側邊欄右邊緣伸縮拖曳手把 (僅在桌面端展開時可拖曳，平板抽屜不渲染) */}
+            {!sidebarCollapsed.value && !isTabletDown.value && (
               <div
                 class="nraft-sidebar-resizer nraft-sidebar-resizer--right"
                 onMouseDown={(e) => startSidebarResize(e as any, 'left', leftSidebarWidth, 180, 520)}
@@ -2795,7 +2870,7 @@ export function App() {
         <div class="nraft-modal-overlay">
           <div class="nraft-modal">
             <div class="nraft-modal__title">發佈至 Cloudflare R2</div>
-            <div style={{ display: 'flex', gap: '16px', fontSize: '0.9rem', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '0.9rem', marginBottom: '8px' }}>
               <label>
                 <input
                   type="radio"

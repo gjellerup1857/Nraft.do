@@ -8,6 +8,7 @@ import {
   activeView,
   activeFolderId,
   mobileExplorerView,
+  sidebarCollapsed,
   showAISidebar,
   openTabs,
   activeTabId,
@@ -40,6 +41,7 @@ describe('手機端原廠階層導航、首頁、雙欄卡片網格與底部懸�
     vi.clearAllMocks();
 
     breakpoint.value = 'mobile'; // 鎖定手機端斷點 (< 768px)
+    sidebarCollapsed.value = true; // 模擬手機常態：左側側邊欄抽屜收合
     activeView.value = 'explorer';
     activeFolderId.value = 'all';
     mobileExplorerView.value = 'home';
@@ -60,6 +62,9 @@ describe('手機端原廠階層導航、首頁、雙欄卡片網格與底部懸�
     if (container.parentNode) {
       container.parentNode.removeChild(container);
     }
+    breakpoint.value = 'desktop';
+    sidebarCollapsed.value = false;
+    showAISidebar.value = false;
   });
 
   it('TC-MOBILE-01: 手機端首頁渲染（對標圖 1）：渲染大標題「首頁」、主要導航清單與資料夾文件數量計數', async () => {
@@ -337,14 +342,26 @@ describe('手機端原廠階層導航、首頁、雙欄卡片網格與底部懸�
     expect(container.querySelector('.nraft-tabbar__list')).toBeNull();
     expect(container.querySelector('.nui-search-pill')).not.toBeNull();
 
-    // 3. 驗證 MobileFloatingDock 在全螢幕抽屜 (如 AI 助理 showAISidebar) 開啟時自動加上 --hidden 避讓
+    // 3. 驗證 MobileFloatingDock 在全螢幕抽屜 (如左側側邊欄抽屜 !sidebarCollapsed 或 AI 助理 showAISidebar) 開啟時自動加上 --hidden 避讓
     render(null, container);
     activeView.value = 'explorer';
+    sidebarCollapsed.value = true;
     showAISidebar.value = false;
     render(h(MobileFloatingDock, { onNewDoc: vi.fn() }), container);
     await waitNextTick();
     const dockEl = container.querySelector('[data-testid="nui-mobile-floating-dock"]') as HTMLElement;
     expect(dockEl.classList.contains('nui-mobile-floating-dock-container--hidden')).toBe(false);
+
+    // 展開左側側邊欄抽屜 (!sidebarCollapsed) 時 Dock 自動下潛避讓
+    sidebarCollapsed.value = false;
+    render(h(MobileFloatingDock, { onNewDoc: vi.fn() }), container);
+    await waitNextTick();
+    expect(
+      container
+        .querySelector('[data-testid="nui-mobile-floating-dock"]')
+        ?.classList.contains('nui-mobile-floating-dock-container--hidden')
+    ).toBe(true);
+    sidebarCollapsed.value = true;
 
     showAISidebar.value = true;
     render(h(MobileFloatingDock, { onNewDoc: vi.fn() }), container);

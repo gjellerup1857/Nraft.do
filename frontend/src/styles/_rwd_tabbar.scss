@@ -10,17 +10,22 @@
   /* 基礎版型平滑過渡 */
   transition: padding 0.2s ease, height 0.2s ease;
 
+  // 確保左右互動區層級高於置中麵包屑 (z-index: 12)，避免麵包屑覆蓋壓住按鈕點擊
+  &__left,
+  &__right {
+    position: relative;
+    z-index: 20;
+  }
+
   // ----------------------------------------------------------------------------
   // 1. 手機端響應式適配 (< 768px)
   // ----------------------------------------------------------------------------
   @include mobile {
-    height: 44px !important;
-    min-height: 44px !important;
-    max-height: 44px !important;
-    padding: 0 8px !important;
-    /* 支援 iOS 瀏海 / 靈動島安全區域 */
-    padding-left: max(8px, env(safe-area-inset-left)) !important;
-    padding-right: max(8px, env(safe-area-inset-right)) !important;
+    height: calc(44px + env(safe-area-inset-top, 0px)) !important;
+    min-height: calc(44px + env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(44px + env(safe-area-inset-top, 0px)) !important;
+    /* 支援 iOS 瀏海 / 靈動島頂部與左右安全區域 */
+    padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)) !important;
 
     // 左側區域：緊湊排列
     &__left {
@@ -35,8 +40,10 @@
     &__logo-btn {
       padding: 2px;
       margin-right: 0;
-      min-width: 24px;
-      min-height: 24px;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
     }
 
     &__logo-img {
@@ -44,11 +51,26 @@
       height: 20px;
     }
 
+    // 頂欄左右互動按鈕（含漢堡鈕、返回鈕、圓形功能鈕）：統一放大觸控熱區 >= 36px
+    .nui-sidebar-toggle-btn,
+    .nui-sidebar-toggle-btn--tabbar,
+    .nui-right-sidebar-toggle-btn,
+    .nui-header-icon-circle-btn,
+    .nraft-tabbar__icon-btn,
+    .nui-mobile-back-btn,
+    .nui-mobile-avatar-btn {
+      width: 36px !important;
+      height: 36px !important;
+      min-width: 36px !important;
+      max-width: 36px !important;
+      min-height: 36px !important;
+      max-height: 36px !important;
+      touch-action: manipulation;
+    }
+
     // 漢堡鈕 / 側邊欄開關：觸控區域加大
     .nui-sidebar-toggle-btn--tabbar {
-      min-width: 34px;
-      min-height: 34px;
-      padding: 4px;
+      padding: 4px !important;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -84,10 +106,11 @@
       transition: all 0.2s var(--gm-motion-emphasized, cubic-bezier(0.2, 0, 0, 1));
 
       .nui-search-pill {
-        width: 100%;
-        max-width: min(220px, 100%);
+        flex: 1;
         min-width: 0;
-        height: 32px;
+        width: auto;
+        max-width: min(220px, 100%);
+        height: 34px;
         padding: 0 12px;
         gap: 6px;
         border-radius: var(--gm-radius-pill, 9999px);
@@ -119,11 +142,11 @@
         }
       }
 
-      // 手機端快速搜尋浮層：固定於頂欄正下方並保留 10px 邊距
+      // 手機端快速搜尋浮層：固定於頂欄正下方並計入頂部安全區與 10px 邊距
       .nui-quick-open-modal,
       .nui-quick-open-popover {
         position: fixed !important;
-        top: 50px !important;
+        top: calc(50px + env(safe-area-inset-top, 0px)) !important;
         left: 10px !important;
         right: 10px !important;
         transform: none !important;
@@ -136,13 +159,16 @@
 
     // 右側區域：精簡按鈕排版，杜絕水平溢出
     &__right {
-      gap: 5px;
+      gap: 4px;
       padding-right: 2px;
       flex-shrink: 0;
 
-      // 分享按鈕：手機端隱藏文字「分享」，保留 SVG 膠囊圖示
+      // 分享按鈕：手機端隱藏文字「分享」，保留 SVG 膠囊圖示並維持 >= 36px 觸控熱區
       .nui-header-share-pill-btn {
-        padding: 4px 8px;
+        min-width: 36px;
+        min-height: 36px;
+        height: 36px;
+        padding: 0 10px;
         border-radius: var(--gm-radius-pill, 9999px);
         gap: 0;
 
@@ -161,14 +187,9 @@
         display: none !important;
       }
 
-      .nui-header-icon-circle-btn {
-        width: 30px;
-        height: 30px;
-      }
-
       .nui-user-avatar-badge {
-        width: 24px;
-        height: 24px;
+        width: 28px;
+        height: 28px;
         font-size: 11px;
       }
     }
@@ -222,13 +243,35 @@
   }
 
   // ----------------------------------------------------------------------------
-  // 3. 平板端響應式適配 (768px ~ 1023.98px)
+  // 3. 平板端響應式適配 (768px ~ 1023.99px)
   // ----------------------------------------------------------------------------
   @include tablet {
     height: 46px !important;
     min-height: 46px !important;
     max-height: 46px !important;
     padding: 0 10px !important;
+
+    // 平板端頂欄左右按鈕觸控區放大至 >= 36px
+    &__logo-btn,
+    .nui-sidebar-toggle-btn,
+    .nui-sidebar-toggle-btn--tabbar,
+    .nui-right-sidebar-toggle-btn,
+    .nui-header-icon-circle-btn,
+    .nraft-tabbar__icon-btn,
+    .nui-right-sidebar-menu-btn {
+      width: 36px !important;
+      height: 36px !important;
+      min-width: 36px !important;
+      max-width: 36px !important;
+      min-height: 36px !important;
+      max-height: 36px !important;
+      touch-action: manipulation;
+    }
+
+    .nui-header-share-pill-btn {
+      min-height: 36px;
+      height: 36px;
+    }
 
     .nui-topbar-center {
       .nui-search-pill {

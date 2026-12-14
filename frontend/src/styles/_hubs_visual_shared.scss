@@ -185,6 +185,10 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
       border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
       box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
 
+    &.nraft-visual-container__toolbar-left {
+      border-radius: var(--gm-radius-xl, 20px);
+    }
+
     @include mobile {
       padding: 6px 10px;
       border-radius: var(--gm-radius-xl, 20px);
@@ -275,9 +279,13 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
       box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 22%, transparent);
     }
 
+    @include tablet-down {
+      min-height: 36px;
+      height: 36px;
+    }
+
     @include mobile {
       max-width: 168px;
-      height: 30px;
     }
   }
 
@@ -293,7 +301,7 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
     color: var(--gm-on-surface-muted);
     white-space: nowrap;
 
-    @include tablet-down {
+    @media (width < 1280px) {
       display: none;
     }
   }
@@ -337,18 +345,19 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
         outline-offset: 1px;
       }
 
-      @include mobile {
-        height: 28px;
-        padding: 0 10px;
+      @include tablet-down {
+        min-height: 36px;
+        height: 36px;
+        padding: 0 12px;
       }
     }
   }
 
-  // 右下毛玻璃縮放控制膠囊
+  // 右下毛玻璃縮放控制膠囊（垂直錯開常駐 AI FAB bottom:22px + height:44px = 66px 上緣）
   &__controls {
     position: absolute;
     right: 16px;
-    bottom: 16px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -356,6 +365,14 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
     z-index: 14;
     pointer-events: auto;
     flex-shrink: 0;
+
+    @include tablet {
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    }
+
+    @include desktop {
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    }
 
     @include mobile {
       right: 12px;
@@ -411,10 +428,13 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
       }
     }
 
-    @include mobile {
-      min-width: 34px;
-      height: 34px;
+    @include tablet-down {
+      min-width: 36px;
+      min-height: 36px;
+      height: 36px;
+    }
 
+    @include mobile {
       &--text span {
         display: none;
       }
@@ -655,6 +675,38 @@ html[data-resolved-theme="dark"] .nraft-visual-container {
     font-weight: 500;
   }
 
+  // 視覺化畫布 HTML 響應式空狀態（自動換行，手機不裁切）
+  .nraft-visual-empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 72px 24px 128px;
+    pointer-events: none;
+    z-index: 6;
+    text-align: center;
+
+    @include mobile {
+      padding: 72px 20px 144px;
+    }
+
+    &__text {
+      margin: 0;
+      max-width: min(360px, 100%);
+      padding: 12px 18px;
+      border-radius: var(--gm-radius-lg, 16px);
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      color: var(--gm-on-surface-variant);
+      font-size: 0.88rem;
+      font-weight: 500;
+      line-height: 1.6;
+      overflow-wrap: break-word;
+      text-wrap: balance;
+    }
+  }
+
   // ----------------------------------------------------------------------------
   // MindMap SVG 元素樣式（圓角 Tonal 膠囊、分支層級色、漸細枝幹）
   // ----------------------------------------------------------------------------
@@ -784,6 +836,7 @@ body.dark-theme .nui-shared-view,
 html.dark-theme body .nui-shared-view,
 html[data-theme="dark"] .nui-shared-view,
 html[data-resolved-theme="dark"] .nui-shared-view {
+  container-type: inline-size;
   flex: 1 1 auto;
   height: 100%;
   min-width: 0;
@@ -942,8 +995,10 @@ html[data-resolved-theme="dark"] .nui-shared-view {
     &__right {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 10px;
       min-width: 0;
+      max-width: 100%;
 
       @include mobile {
         width: 100%;
@@ -1009,6 +1064,11 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       font-weight: 600;
       box-shadow: none !important;
     }
+
+    @include tablet-down {
+      min-height: 36px;
+      height: 36px;
+    }
   }
 
   .nui-shared-search-wrap {
@@ -1016,6 +1076,7 @@ html[data-resolved-theme="dark"] .nui-shared-view {
     display: flex;
     align-items: center;
     min-width: 0;
+    max-width: 100%;
 
     @include mobile {
       flex: 1 1 auto;
@@ -1030,7 +1091,7 @@ html[data-resolved-theme="dark"] .nui-shared-view {
   }
 
   .nui-shared-search-input {
-    width: 248px;
+    width: min(248px, 100%);
     height: 36px;
     padding: 0 34px 0 36px;
     font-size: 0.86rem;
@@ -1054,17 +1115,21 @@ html[data-resolved-theme="dark"] .nui-shared-view {
 
     &:focus {
       outline: none;
-      width: 288px;
+      width: min(288px, 100%);
       background: var(--gm-surface-canvas);
       border-color: var(--gm-primary);
       box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
     }
 
+    @include tablet-down {
+      padding-right: 40px;
+    }
+
     @include tablet {
-      width: 204px;
+      width: min(204px, 100%);
 
       &:focus {
-        width: 236px;
+        width: min(236px, 100%);
       }
     }
 
@@ -1098,6 +1163,14 @@ html[data-resolved-theme="dark"] .nui-shared-view {
     &:hover {
       background: var(--gm-surface-container-high);
       color: var(--gm-on-surface);
+    }
+
+    @include tablet-down {
+      right: 2px;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
     }
   }
 
@@ -1141,6 +1214,13 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       &:focus-visible {
         outline: 2px solid var(--gm-primary);
         outline-offset: 1px;
+      }
+
+      @include tablet-down {
+        min-width: 36px;
+        min-height: 36px;
+        width: 36px;
+        height: 36px;
       }
     }
   }
@@ -1239,11 +1319,11 @@ html[data-resolved-theme="dark"] .nui-shared-view {
   // 網格卡片視圖
   .nui-shared-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(286px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(286px, 100%), 1fr));
     gap: 18px;
 
     @include tablet {
-      grid-template-columns: repeat(auto-fill, minmax(256px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(256px, 100%), 1fr));
       gap: 14px;
     }
 
@@ -1449,7 +1529,7 @@ html[data-resolved-theme="dark"] .nui-shared-view {
     flex-shrink: 0;
   }
 
-  // CSS Grid 響應式清單列表視圖（零 inline width / flex）
+  // CSS Grid 響應式清單列表視圖（容器查詢驅動，徹底消除 1024/1280px 多欄並排裁切）
   .nui-shared-list {
     display: flex;
     flex-direction: column;
@@ -1457,6 +1537,14 @@ html[data-resolved-theme="dark"] .nui-shared-view {
     border: 1px solid var(--gm-outline-variant);
     border-radius: var(--gm-radius-xl, 20px);
     overflow: hidden;
+
+    @container (max-width: 580px) {
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      gap: 10px;
+      overflow: visible;
+    }
 
     @include mobile {
       background: transparent;
@@ -1479,9 +1567,19 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       color: var(--gm-on-surface-muted);
 
       @include tablet {
-        grid-template-columns: minmax(180px, 2.2fr) 104px minmax(130px, 1.3fr) 88px;
+        grid-template-columns: minmax(160px, 2fr) 96px minmax(96px, 1fr) 88px;
         gap: 12px;
         padding: 11px 16px;
+      }
+
+      @container (max-width: 820px) {
+        grid-template-columns: minmax(160px, 2fr) 96px minmax(96px, 1fr) 88px;
+        gap: 12px;
+        padding: 11px 16px;
+      }
+
+      @container (max-width: 580px) {
+        display: none;
       }
 
       @include mobile {
@@ -1494,6 +1592,10 @@ html[data-resolved-theme="dark"] .nui-shared-view {
 
       &--workspace {
         @include tablet {
+          display: none;
+        }
+
+        @container (max-width: 820px) {
           display: none;
         }
       }
@@ -1528,12 +1630,36 @@ html[data-resolved-theme="dark"] .nui-shared-view {
     }
 
     @include tablet {
-      grid-template-columns: minmax(180px, 2.2fr) 104px minmax(130px, 1.3fr) 88px;
+      grid-template-columns: minmax(160px, 2fr) 96px minmax(96px, 1fr) 88px;
       gap: 12px;
       padding: 12px 16px;
     }
 
-    // 手機端轉換為雙行緊湊卡片（第 1 行：標題 + 權限；第 2 行：頭像分享者 + 空間 + 更新時間）
+    @container (max-width: 820px) {
+      grid-template-columns: minmax(160px, 2fr) 96px minmax(96px, 1fr) 88px;
+      gap: 12px;
+      padding: 12px 16px;
+    }
+
+    // 窄容器（如 1280px 三欄並排）或手機端：降級為雙行緊湊卡片（第 1 行：標題 + 權限；第 2 行：頭像分享者 + 空間 + 更新時間）
+    @container (max-width: 580px) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        'title title role'
+        'owner ws updated';
+      align-items: center;
+      gap: 8px 10px;
+      padding: 14px 15px;
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-lg, 16px);
+
+      &:last-child {
+        border-bottom: 1px solid var(--gm-outline-variant);
+      }
+    }
+
     @include mobile {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto auto;
@@ -1561,6 +1687,12 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       font-weight: 500;
       color: var(--gm-on-surface);
 
+      @container (max-width: 580px) {
+        grid-area: title;
+        font-size: 0.94rem;
+        font-weight: 600;
+      }
+
       @include mobile {
         grid-area: title;
         font-size: 0.94rem;
@@ -1585,6 +1717,11 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       align-items: center;
       min-width: 0;
 
+      @container (max-width: 580px) {
+        grid-area: role;
+        justify-content: flex-end;
+      }
+
       @include mobile {
         grid-area: role;
         justify-content: flex-end;
@@ -1598,6 +1735,11 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       min-width: 0;
       color: var(--gm-on-surface-variant);
       font-size: 0.84rem;
+
+      @container (max-width: 580px) {
+        grid-area: owner;
+        font-size: 0.78rem;
+      }
 
       @include mobile {
         grid-area: owner;
@@ -1621,6 +1763,15 @@ html[data-resolved-theme="dark"] .nui-shared-view {
         display: none;
       }
 
+      @container (max-width: 820px) {
+        display: none;
+      }
+
+      @container (max-width: 580px) {
+        display: flex;
+        grid-area: ws;
+      }
+
       @include mobile {
         display: flex;
         grid-area: ws;
@@ -1633,6 +1784,11 @@ html[data-resolved-theme="dark"] .nui-shared-view {
       font-size: 0.82rem;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
+
+      @container (max-width: 580px) {
+        grid-area: updated;
+        font-size: 0.75rem;
+      }
 
       @include mobile {
         grid-area: updated;

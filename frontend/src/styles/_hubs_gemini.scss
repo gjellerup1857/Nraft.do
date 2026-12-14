@@ -122,6 +122,16 @@
         background var(--gm-duration-fast) var(--gm-motion-emphasized),
         color var(--gm-duration-fast) var(--gm-motion-emphasized);
 
+      @include mobile {
+        min-height: 36px;
+        height: 36px;
+      }
+
+      @include touch-device {
+        min-height: 36px;
+        height: 36px;
+      }
+
       &:hover {
         background: var(--gm-danger);
         color: var(--gm-on-danger);
@@ -185,6 +195,9 @@
       top: calc(100% + 8px);
       right: 0;
       width: 244px;
+      max-width: calc(100vw - 24px);
+      max-height: min(70dvh, 420px);
+      overflow-y: auto;
       z-index: 9200;
 
       .nui-more-menu-check {
@@ -347,9 +360,22 @@
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
+      touch-action: manipulation;
       transition:
         background var(--gm-duration-fast) var(--gm-motion-emphasized),
         color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      @include mobile {
+        min-height: 36px;
+        height: auto;
+        padding: 6px 10px;
+      }
+
+      @include touch-device {
+        min-height: 36px;
+        height: auto;
+        padding: 6px 10px;
+      }
     }
 
     .nui-trash-restore-btn {
@@ -428,13 +454,60 @@
 
     @include touch-device {
       .nui-card-select-dot {
-        opacity: 0.9;
+        opacity: 0.92;
         transform: scale(1);
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: -7px;
+        }
+      }
+    }
+
+    @include mobile {
+      .nui-card-select-dot {
+        opacity: 0.92;
+        transform: scale(1);
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: -7px;
+        }
       }
     }
 
     // 收藏星標按鈕
+    .nui-card-star-btn {
+      position: relative;
+      touch-action: manipulation;
+
+      @include mobile {
+        min-width: 32px;
+        min-height: 32px;
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: -6px;
+        }
+      }
+
+      @include touch-device {
+        min-width: 32px;
+        min-height: 32px;
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: -6px;
+        }
+      }
+    }
+
     .nui-card-star-btn--floating {
+      position: absolute;
       background: color-mix(in oklab, var(--gm-surface-elevated) 95%, transparent);
       box-shadow: var(--gm-elevation-1);
       border: 1px solid var(--gm-outline-variant);
@@ -1040,6 +1113,13 @@ body.dark-theme {
     }
   }
 
+  .nui-section-more-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
   .nui-section-more-btn {
     background: transparent;
     border: none;
@@ -1058,10 +1138,12 @@ body.dark-theme {
 
   .nui-inbox-section-dropdown {
     position: absolute;
-    top: 34px;
-    left: 72px;
+    top: calc(100% + 4px);
+    left: 0;
+    right: auto;
     z-index: 1500;
     min-width: 200px;
+    max-width: calc(100vw - 24px);
   }
 
   .nui-task-master-checkbox-wrap {
@@ -1287,7 +1369,17 @@ body.dark-theme {
     background: var(--gm-surface-container-high);
     color: var(--gm-on-surface-variant);
     cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     &:hover {
       background: var(--gm-primary-container);
@@ -1449,6 +1541,7 @@ body.dark-theme {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
         gap: 8px;
         margin-top: 8px;
       }
@@ -1528,6 +1621,199 @@ body.dark-theme {
 }
 
 // ==============================================================================
+// 3.5 TasksHub 視圖 A — 任務收件匣詳細頁（容器自適應畫布與防直排 Meta 列）
+// ==============================================================================
+
+.nraft-nui-task-detail-page {
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+
+  .task-detail-topbar {
+    background: var(--gm-surface-canvas);
+    border-bottom: 1px solid var(--gm-outline-variant);
+
+    .topbar-center-title {
+      color: var(--gm-on-surface);
+    }
+
+    .topbar-back-btn,
+    .topbar-icon-btn {
+      color: var(--gm-on-surface-variant);
+
+      &:hover,
+      &.active {
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface);
+      }
+    }
+  }
+
+  .task-detail-body {
+    min-width: 0;
+
+    .task-inbox-sidebar {
+      background: var(--gm-surface-shell);
+      border-right: 1px solid var(--gm-outline-variant);
+
+      &--collapsed {
+        display: none !important;
+      }
+    }
+
+    .task-canvas-container {
+      min-width: 0;
+      width: 100%;
+      overflow-x: hidden;
+      container-type: inline-size;
+      box-sizing: border-box;
+      background: var(--gm-surface-container-low);
+
+      .task-card-canvas {
+        min-width: 0;
+        width: 100%;
+        max-width: 780px;
+        box-sizing: border-box;
+        overflow-x: hidden;
+        background: var(--gm-surface-canvas);
+        border: 1px solid var(--gm-outline-variant);
+        color: var(--gm-on-surface);
+
+        .task-canvas-title-row {
+          min-width: 0;
+          width: 100%;
+
+          .task-canvas-title-input {
+            min-width: 0;
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            overflow-wrap: anywhere;
+            color: var(--gm-on-surface);
+
+            &::placeholder {
+              color: var(--gm-on-surface-muted);
+            }
+          }
+        }
+
+        .task-canvas-metadata-bar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          row-gap: 8px;
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
+          border-bottom: 1px solid var(--gm-outline-variant);
+
+          .meta-tag,
+          .meta-tag-date-picker {
+            display: inline-flex;
+            align-items: center;
+            min-height: 34px;
+            height: auto;
+            white-space: nowrap;
+            flex-shrink: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+            background: var(--gm-surface-container);
+            border: 1px solid var(--gm-outline-variant);
+            border-radius: var(--gm-radius-sm);
+            color: var(--gm-on-surface-variant);
+
+            &:hover {
+              background: var(--gm-surface-container-high);
+              color: var(--gm-on-surface);
+            }
+
+            > span {
+              white-space: nowrap;
+              flex-shrink: 0;
+            }
+          }
+
+          .meta-date-prefix {
+            white-space: nowrap;
+            flex-shrink: 0;
+            color: var(--gm-on-surface-muted);
+          }
+
+          .meta-date-input {
+            min-width: 0;
+            max-width: 100%;
+            flex: 0 1 auto;
+            color: var(--gm-on-surface);
+          }
+
+          .meta-date-clear-btn {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 24px;
+            min-height: 24px;
+            flex-shrink: 0;
+            border-radius: var(--gm-radius-pill);
+            color: var(--gm-on-surface-muted);
+
+            &::after {
+              content: '';
+              position: absolute;
+              inset: -6px;
+            }
+
+            &:hover {
+              opacity: 1;
+              color: var(--gm-danger);
+              background: var(--gm-danger-container);
+            }
+
+            @include mobile {
+              min-width: 32px;
+              min-height: 32px;
+            }
+
+            @include touch-device {
+              min-width: 32px;
+              min-height: 32px;
+            }
+          }
+
+          .meta-tag-flag.active {
+            background: var(--gm-danger-container);
+            border-color: transparent;
+            color: var(--gm-on-danger-container);
+          }
+        }
+
+        .task-canvas-content-area,
+        .nui-task-block-wrapper,
+        .nui-task-todo-row,
+        .nui-task-paragraph-row,
+        .nui-task-add-block-btn {
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
+        }
+      }
+
+      @container (max-width: 899.98px) {
+        .task-card-canvas {
+          padding: 24px 24px;
+        }
+      }
+
+      @container (max-width: 480px) {
+        .task-card-canvas {
+          padding: 18px 16px;
+        }
+      }
+    }
+  }
+}
+
+// ==============================================================================
 // 4. NewTaskModal — 雙主題自適應、24px 圓角、膠囊 Split Button
 // ==============================================================================
 
@@ -1545,6 +1831,9 @@ body.dark-theme {
   box-shadow: var(--gm-elevation-3) !important;
   padding: 20px 24px !important;
   gap: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
 
   .popover-top-bar {
     .popover-inbox-pill {
@@ -1655,6 +1944,7 @@ body.dark-theme {
     .bottom-left-tags {
       display: inline-flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 6px;
     }
 
@@ -1972,6 +2262,20 @@ body.dark-theme {
         border-color: transparent;
         color: var(--gm-on-primary-container);
       }
+
+      &.nui-cal-mobile-overdue-btn {
+        display: none;
+
+        @include mobile {
+          display: inline-flex;
+        }
+
+        &--has-overdue {
+          background: var(--gm-danger-container);
+          border-color: transparent;
+          color: var(--gm-on-danger-container);
+        }
+      }
     }
 
     .nui-cal-icon-action-btn {
@@ -2029,7 +2333,7 @@ body.dark-theme {
   // 雙欄迷你月曆與每日筆記時間軸（完全去 inline style）
   .nui-calendar-two-column-layout {
     display: grid;
-    grid-template-columns: 268px 1fr;
+    grid-template-columns: minmax(220px, 268px) minmax(240px, 1fr);
     gap: 16px;
     padding: 14px 20px;
     border-bottom: 1px solid var(--gm-outline-variant);
@@ -2038,6 +2342,9 @@ body.dark-theme {
     @include tablet-down {
       grid-template-columns: 1fr;
       padding: 12px 14px;
+      max-height: 46dvh;
+      overflow-y: auto;
+      flex-shrink: 0;
     }
   }
 
@@ -2302,6 +2609,14 @@ body.dark-theme {
         color: var(--gm-on-primary-container);
         font-weight: 600;
         border: none;
+
+        .cal-note-title {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
       }
 
       .cal-task-chip {
@@ -2368,6 +2683,14 @@ body.dark-theme {
           }
         }
 
+        .cal-task-title {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
         .cal-task-source-tag {
           font-size: 10px;
           padding: 0 5px;
@@ -2375,6 +2698,10 @@ body.dark-theme {
           background: color-mix(in oklab, var(--gm-on-success-container) 12%, transparent);
           color: inherit;
           flex-shrink: 0;
+
+          @include mobile {
+            display: none;
+          }
         }
       }
 
@@ -2389,15 +2716,35 @@ body.dark-theme {
         font-size: 11px;
         font-weight: 600;
         border: none;
+
+        .cal-event-title {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
       }
 
       .cal-quick-action-pill {
+        max-width: 100%;
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+        overflow: hidden;
         border-radius: var(--gm-radius-pill);
         background: var(--gm-surface-elevated);
         border: 1px solid var(--gm-outline-variant);
         color: var(--gm-on-surface-variant);
         box-shadow: var(--gm-elevation-1);
         cursor: pointer;
+
+        > span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
 
         &:hover {
           background: var(--gm-primary-container);
@@ -2489,6 +2836,94 @@ body.dark-theme {
 
     .drawer-empty-hint {
       color: var(--gm-on-surface-muted);
+    }
+  }
+
+  // 手機端底部選中日期快捷操作列（貼近 Dock 上方）
+  .nui-cal-mobile-day-bar {
+    display: none;
+
+    @include mobile {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--gm-radius-lg);
+      background: var(--gm-surface-glass);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid var(--gm-outline-variant);
+      box-shadow: var(--gm-elevation-2);
+      color: var(--gm-on-surface);
+      box-sizing: border-box;
+    }
+
+    &__date {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex-shrink: 0;
+      padding-left: 2px;
+    }
+
+    &__label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+
+    &__sub {
+      font-size: 11px;
+      color: var(--gm-on-surface-muted);
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    &__actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex-shrink: 1;
+    }
+
+    &__btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-container);
+      color: var(--gm-on-surface);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:active {
+        transform: scale(0.97);
+      }
+
+      &--primary {
+        background: var(--gm-primary);
+        border-color: transparent;
+        color: var(--gm-on-primary);
+      }
     }
   }
 }

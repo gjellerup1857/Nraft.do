@@ -267,6 +267,7 @@ export function NewTaskModal({
               class={`tag-btn tag-btn--flag ${flag ? 'active' : ''}`}
               onClick={onToggleFlag}
               title="優先級旗標"
+              aria-label="優先級旗標"
               aria-pressed={flag}
             >
               <svg
@@ -304,6 +305,7 @@ export function NewTaskModal({
                 setShowSplitMenu((prev) => !prev);
               }}
               title="選擇建立模式"
+              aria-label="選擇建立模式"
               aria-expanded={showSplitMenu}
               disabled={isSubmitting}
             >

@@ -194,7 +194,7 @@ export function MoveDocModal({
       <Fragment key={folder.id}>
         <div
           class={`nui-move-folder-item ${isSelected ? 'nui-move-folder-item--selected' : ''}`}
-          style={{ paddingLeft: `${16 + depth * 18}px` }}
+          style={{ paddingLeft: `${16 + Math.min(depth, 5) * 16}px` }}
           onClick={() => setSelectedFolderId(folder.id)}
         >
           {hasChildren ? (

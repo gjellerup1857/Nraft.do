@@ -42,6 +42,7 @@
   width: 100%;
   max-width: 780px;
   margin: 0 auto;
+  container-type: inline-size;
   color: var(--gm-on-surface);
   transition: max-width var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized);
 
@@ -298,8 +299,10 @@
     }
 
     @media (pointer: coarse) {
-      width: 32px;
-      height: 32px;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
     }
   }
 
@@ -954,6 +957,14 @@
     align-items: center;
   }
 
+  .custom-cover-input-row {
+    min-width: 0;
+
+    input {
+      min-width: 0;
+    }
+  }
+
   .remove-cover-btn {
     display: inline-flex;
     align-items: center;
@@ -1121,13 +1132,20 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 48px;
+
+  @include mobile {
+    padding: 20px 16px;
+  }
 }
 
 .nui-present-mode-stage {
   max-width: 780px;
   width: 100%;
   text-align: center;
+  margin-top: auto;
 }
 
 .nui-present-mode-title {
@@ -1135,6 +1153,7 @@
   font-weight: 700;
   margin: 0 0 24px;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .nui-present-mode-body {
@@ -1144,11 +1163,15 @@
 
 .nui-present-mode-controls {
   margin-top: 40px;
+  margin-bottom: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
+  max-width: 100%;
   gap: 10px;
   padding: 6px 10px;
-  border-radius: var(--gm-radius-pill, 9999px);
+  border-radius: 16px;
   background: var(--gm-surface-glass);
   backdrop-filter: blur(14px);
   border: 1px solid var(--gm-outline-variant);
@@ -1175,6 +1198,10 @@
     background: var(--gm-danger-container);
     color: var(--gm-on-danger-container);
     border-color: transparent;
+
+    @include mobile {
+      margin-left: 0;
+    }
   }
 }
 
@@ -1648,15 +1675,44 @@
 // 5. 浮動工具（BubbleToolbar / SlashMenu / BlockContextMenu）
 // ==============================================================================
 .nraft-bubble-toolbar {
-  height: 42px;
-  padding: 0 6px;
-  border-radius: var(--gm-radius-pill, 9999px) !important;
-  background: var(--gm-surface-glass) !important;
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid var(--gm-outline-variant) !important;
-  box-shadow: var(--gm-elevation-3) !important;
+  height: auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
   color: var(--gm-on-surface);
+
+  &__strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 42px;
+    min-width: 318px;
+    padding: 0 6px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-glass);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+    color: var(--gm-on-surface);
+
+    @media (forced-colors: active) {
+      border: 1px solid ButtonText;
+      forced-color-adjust: auto;
+    }
+  }
+
+  &.nui-highlight-bar &__strip {
+    min-width: auto;
+    gap: 5px;
+    padding: 0 8px;
+  }
 
   .bubble-btn,
   .bubble-btn-ext {
@@ -1697,6 +1753,7 @@
   }
 
   .nui-bubble-popover {
+    top: calc(100% + 6px);
     background: var(--gm-surface-glass);
     backdrop-filter: blur(18px) saturate(150%);
     -webkit-backdrop-filter: blur(18px) saturate(150%);
@@ -1730,14 +1787,14 @@
   }
 }
 
-// SlashMenu（4 分組 + 16px 毛玻璃浮層）
+// SlashMenu（4 分組 + 16px 毛玻璃浮層；不加 !important 避免壓過手機 Bottom Sheet 貼底圓角）
 .nraft-slash-menu {
-  border-radius: var(--gm-radius-lg, 16px) !important;
-  background: var(--gm-surface-glass) !important;
+  border-radius: var(--gm-radius-lg, 16px);
+  background: var(--gm-surface-glass);
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border: 1px solid var(--gm-outline-variant) !important;
-  box-shadow: var(--gm-elevation-3) !important;
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
   color: var(--gm-on-surface);
   overflow: hidden;
 
@@ -1819,15 +1876,15 @@
   }
 }
 
-// BlockContextMenu（16px 毛玻璃右鍵選單）
+// BlockContextMenu（16px 毛玻璃右鍵選單；移除非必要 !important 讓手機 Bottom Sheet 生效）
 .nui-block-context-menu {
-  border-radius: var(--gm-radius-lg, 16px) !important;
-  background: var(--gm-surface-glass) !important;
+  border-radius: var(--gm-radius-lg, 16px);
+  background: var(--gm-surface-glass);
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border: 1px solid var(--gm-outline-variant) !important;
-  box-shadow: var(--gm-elevation-3) !important;
-  padding: 6px !important;
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
+  padding: 6px;
   color: var(--gm-on-surface);
 
   &__item {
@@ -2056,6 +2113,11 @@
   &__callout {
     border-radius: var(--gm-radius-lg, 16px);
     border: 1px solid var(--gm-outline-variant);
+
+    @include tablet-down {
+      margin-left: 0;
+      width: 100%;
+    }
   }
 
   &__image-frame {
@@ -2549,6 +2611,8 @@
   }
 
   .nraft-todo__date-popover {
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
     border-radius: var(--gm-radius-lg, 16px);
     background: var(--gm-surface-elevated);
     border: 1px solid var(--gm-outline-variant);
@@ -2561,12 +2625,12 @@
 // 8. 四大編輯器彈窗（24-28px M3 Dialog + Tonal 預覽舞台）
 // ==============================================================================
 
-// 8.1 ShareExportModal
+// 8.1 ShareExportModal（移除壓蓋手機 Bottom Sheet 的非必要 !important）
 .nui-share-modal-card {
-  border-radius: var(--gm-radius-dialog, 28px) !important;
-  background: var(--gm-surface-elevated) !important;
-  border: 1px solid var(--gm-outline-variant) !important;
-  box-shadow: var(--gm-elevation-3) !important;
+  border-radius: var(--gm-radius-dialog, 28px);
+  background: var(--gm-surface-elevated);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
   color: var(--gm-on-surface);
 
   .nui-modal-segmented-control {
@@ -2607,10 +2671,19 @@
     background: var(--gm-surface-container);
     color: var(--gm-on-surface);
     border: 1px solid var(--gm-outline-variant);
+    max-width: 100%;
 
     .lock-icon {
       display: inline-flex;
       align-items: center;
+      flex-shrink: 0;
+    }
+
+    .text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 
@@ -2624,8 +2697,91 @@
     }
   }
 
+  // 分享彈窗響應式防溢出：協作者列與各橫列於手機端自動折行，文字妥善截斷
+  .nui-collab-item-row {
+    gap: 8px;
+
+    .collab-item-left {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .collab-text-info {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+
+      .collab-display-name {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+
+        &__text {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+
+      .collab-email-address {
+        display: block;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+
+    .collab-item-right {
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+  }
+
+  @include mobile {
+    .nui-collab-item-row,
+    .nui-share-actions-row,
+    .nui-share-public-url-box,
+    .nui-share-still-public-notice,
+    .nui-share-secret-warning__header,
+    .nui-share-secret-confirm__actions {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .nui-share-actions-row {
+      .nui-perm-dropdown-wrap {
+        min-width: 0;
+        max-width: 100%;
+        flex: 1 1 auto;
+      }
+
+      .nui-perm-menu {
+        max-width: calc(100vw - 40px);
+      }
+    }
+
+    .nui-share-public-url-box {
+      .public-url-link {
+        flex: 1 1 100%;
+        min-width: 0;
+      }
+
+      .public-url-actions {
+        flex-wrap: wrap;
+      }
+    }
+  }
+
   // 協作者列表（全抽離 inline style）
   .collab-avatar-bubble {
+    flex-shrink: 0;
     background: var(--gm-primary);
     color: var(--gm-on-primary);
 
@@ -2646,9 +2802,10 @@
   }
 
   .collab-badge {
-    margin-left: 6px;
+    margin-left: 4px;
     font-size: 11px;
     font-weight: 600;
+    flex-shrink: 0;
 
     &--owner {
       color: var(--gm-success);
@@ -2744,12 +2901,12 @@
   }
 }
 
-// 8.2 ExportModal
+// 8.2 ExportModal（移除壓蓋手機 Bottom Sheet 的非必要 !important）
 .nraft-export-modal {
-  border-radius: var(--gm-radius-dialog, 28px) !important;
-  background: var(--gm-surface-elevated) !important;
-  border: 1px solid var(--gm-outline-variant) !important;
-  box-shadow: var(--gm-elevation-3) !important;
+  border-radius: var(--gm-radius-dialog, 28px);
+  background: var(--gm-surface-elevated);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
   color: var(--gm-on-surface);
 
   .nraft-export-tabs {
@@ -2893,17 +3050,29 @@
   padding: 14px 24px;
   border-bottom: 1px solid var(--slides-border);
 
+  @include mobile {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+
   &__left {
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
+
+    @include mobile {
+      flex: 1 1 auto;
+      gap: 6px;
+    }
   }
 
   &__icon {
     display: inline-flex;
     align-items: center;
     color: var(--slides-accent);
+    flex-shrink: 0;
   }
 
   &__title {
@@ -2922,6 +3091,10 @@
     color: var(--slides-on-accent-container);
     font-weight: 600;
     flex-shrink: 0;
+
+    @include mobile {
+      display: none;
+    }
   }
 
   &__actions {
@@ -2929,6 +3102,12 @@
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
+
+    @include mobile {
+      flex-wrap: wrap;
+      gap: 6px;
+      max-width: 100%;
+    }
   }
 }
 
@@ -2945,12 +3124,20 @@
   font-size: 0.8rem;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color var(--gm-duration-fast, 150ms) ease;
 
   &:hover {
     background: var(--slides-accent-container);
     color: var(--slides-on-accent-container);
     border-color: transparent;
+  }
+
+  @include mobile {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 0.74rem;
+    gap: 4px;
   }
 }
 
@@ -2964,6 +3151,13 @@
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+
+  @include mobile {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 0.75rem;
+  }
 }
 
 .nraft-slides-stage-wrap {
@@ -2996,7 +3190,7 @@
     justify-content: center;
 
     .nraft-slide-stage-title {
-      font-size: 3rem;
+      font-size: clamp(1.6rem, 6vw, 3rem);
     }
   }
 
@@ -3017,11 +3211,12 @@
 }
 
 .nraft-slide-stage-title {
-  font-size: 2.25rem;
+  font-size: clamp(1.35rem, 5vw, 2.25rem);
   font-weight: 800;
   line-height: 1.25;
   margin: 0 0 24px;
   color: var(--slides-fg);
+  overflow-wrap: anywhere;
 }
 
 .nraft-slide-heading {
@@ -3142,6 +3337,14 @@
   grid-template-columns: repeat(var(--slides-kanban-cols, 3), minmax(0, 1fr));
   gap: 12px;
   margin: 14px 0;
+
+  @include tablet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include mobile {
+    grid-template-columns: 1fr;
+  }
 }
 
 .nraft-slide-kanban-col {
@@ -3170,8 +3373,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 28px;
   border-top: 1px solid var(--slides-border);
+
+  @include mobile {
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
 }
 
 .nraft-slides-nav-btn {
@@ -3197,6 +3406,11 @@
     background: var(--slides-accent);
     color: var(--gm-on-primary);
   }
+
+  @include mobile {
+    padding: 0 12px;
+    font-size: 0.85rem;
+  }
 }
 
 .nraft-slides-progress {
@@ -3213,6 +3427,10 @@
 .nraft-slides-dots {
   display: flex;
   gap: 6px;
+
+  @include mobile {
+    display: none;
+  }
 }
 
 .nraft-slides-dot {
@@ -3233,12 +3451,12 @@
   }
 }
 
-// 8.4 CardStyleModal（28px M3 Dialog + Tonal 預覽舞台）
+// 8.4 CardStyleModal（28px M3 Dialog + Tonal 預覽舞台；移除壓蓋手機 Bottom Sheet 的非必要 !important）
 .nui-card-style-modal {
-  border-radius: var(--gm-radius-dialog, 28px) !important;
-  background: var(--gm-surface-elevated) !important;
-  border: 1px solid var(--gm-outline-variant) !important;
-  box-shadow: var(--gm-elevation-3) !important;
+  border-radius: var(--gm-radius-dialog, 28px);
+  background: var(--gm-surface-elevated);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
   color: var(--gm-on-surface);
 
   &__preview-area {

@@ -329,8 +329,8 @@ export function SlashMenu({ coords, query, onSelect, onClose }: SlashMenuProps) 
 
   if (filteredItems.length === 0) return null;
 
-  const safeLeft = Math.max(16, Math.min(coords.x, (window.innerWidth || 1024) - 320));
-  const safeTop = Math.max(16, Math.min(coords.y, (window.innerHeight || 768) - 360));
+  const safeLeft = Math.max(16, Math.min(coords.x, Math.max(16, (window.innerWidth || 1024) - 320)));
+  const safeTop = Math.max(56, Math.min(coords.y, Math.max(56, (window.innerHeight || 768) - 360)));
 
   return (
     <div

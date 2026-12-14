@@ -21,7 +21,8 @@ import {
   DEFAULT_LEFT_SIDEBAR_WIDTH,
   startSidebarResize,
   showAISidebar,
-  isMobile,
+  isTabletDown,
+  viewportWidth,
   openTabs,
   activeTabId,
   taskCompletedStyle,
@@ -512,17 +513,62 @@ export function TasksHub({
   const taskBlocksRef = useRef<Block[]>([]);
   taskBlocksRef.current = taskBlocks;
   const [activeInsertTab, setActiveInsertTab] = useState<InspectorTab>('insert');
-  const [showFormatPanel, setShowFormatPanel] = useState(() => !isMobile.value);
+  const [showFormatPanel, setShowFormatPanel] = useState(() => viewportWidth.value >= 1280);
   const [showMobileInboxList, setShowMobileInboxList] = useState(false);
+  const [inboxSidebarCollapsed, setInboxSidebarCollapsed] = useState(false);
   const [inboxSideView, setInboxSideView] = useState<'list' | 'todo' | 'attachment' | 'search'>('todo');
   const [inboxSideSearch, setInboxSideSearch] = useState('');
 
-  // 當視窗縮放進入行動端斷點時自動收合右側檢查器與收件匣抽屜，防止遮擋任務內容
+  // 當視窗縮放進入平板／行動端斷點時自動收合右側檢查器與收件匣抽屜，防止遮擋任務內容
   useEffect(() => {
-    if (isMobile.value) {
+    if (isTabletDown.value) {
+      setShowFormatPanel(false);
+      setShowMobileInboxList(false);
+    }
+  }, [isTabletDown.value]);
+
+  // 與全域 AI 側欄雙向互斥：開啟 AI 助理時自動關閉視圖 A 右側檢查器
+  useEffect(() => {
+    if (showAISidebar.value) {
       setShowFormatPanel(false);
     }
-  }, [isMobile.value]);
+  }, [showAISidebar.value]);
+
+  const handleToggleFormatPanel = () => {
+    setShowFormatPanel((prev) => {
+      const next = !prev;
+      if (next) {
+        showAISidebar.value = false;
+        if (isTabletDown.value) {
+          setShowMobileInboxList(false);
+        } else if (viewportWidth.value < 1280) {
+          setInboxSidebarCollapsed(true);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleToggleInboxSidebar = () => {
+    if (isTabletDown.value) {
+      setShowMobileInboxList((prev) => {
+        const next = !prev;
+        if (next) {
+          setShowFormatPanel(false);
+          showAISidebar.value = false;
+        }
+        return next;
+      });
+      return;
+    }
+    setInboxSidebarCollapsed((prev) => {
+      const nextCollapsed = !prev;
+      if (!nextCollapsed && viewportWidth.value < 1280) {
+        setShowFormatPanel(false);
+      }
+      return nextCollapsed;
+    });
+  };
 
   // 當切換選中的詳細任務時，載入或解析其結構化區塊（本地快取缺失時向後端拉取完整文檔）
   useEffect(() => {
@@ -2279,7 +2325,7 @@ export function TasksHub({
     const updated = [...taskBlocksRef.current, newBlock];
     setTaskBlocks(updated);
     await saveTaskBlocksToDoc(latestDetailTask, updated);
-    if (isMobile.value) {
+    if (isTabletDown.value) {
       setShowFormatPanel(false);
     }
     toastMessage.value = { text: `已成功插入「${label}」至任務畫布` };
@@ -2889,7 +2935,7 @@ export function TasksHub({
               class="topbar-back-btn"
               onClick={() => {
                 activeTaskInboxDocId.value = null;
-                if (!isMobile.value) {
+                if (!isTabletDown.value) {
                   sidebarCollapsed.value = false;
                 }
                 setShowMobileInboxList(false);
@@ -2904,24 +2950,24 @@ export function TasksHub({
               </svg>
               <span class="topbar-back-label">返回任務中心</span>
             </button>
-            {isMobile.value && (
-              <button
-                type="button"
-                class={`topbar-icon-btn ${showMobileInboxList ? 'active' : ''}`}
-                onClick={() => setShowMobileInboxList((prev) => !prev)}
-                title="切換收件匣任務清單"
-                aria-label="切換收件匣任務清單"
-              >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="8" y1="6" x2="21" y2="6" />
-                  <line x1="8" y1="12" x2="21" y2="12" />
-                  <line x1="8" y1="18" x2="21" y2="18" />
-                  <line x1="3" y1="6" x2="3.01" y2="6" />
-                  <line x1="3" y1="12" x2="3.01" y2="12" />
-                  <line x1="3" y1="18" x2="3.01" y2="18" />
-                </svg>
-              </button>
-            )}
+            <button
+              type="button"
+              class={`topbar-icon-btn ${(isTabletDown.value ? showMobileInboxList : !inboxSidebarCollapsed) ? 'active' : ''}`}
+              onClick={handleToggleInboxSidebar}
+              title="切換收件匣任務清單"
+              aria-label="切換收件匣任務清單"
+              aria-pressed={isTabletDown.value ? showMobileInboxList : !inboxSidebarCollapsed}
+              data-testid="task-detail-inbox-toggle-btn"
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" />
+                <line x1="3" y1="12" x2="3.01" y2="12" />
+                <line x1="3" y1="18" x2="3.01" y2="18" />
+              </svg>
+            </button>
           </div>
 
           <div class="topbar-center-title" title={activeDetailTask.content || '新任務'}>
@@ -2935,7 +2981,7 @@ export function TasksHub({
               title="切換右側檢查器面板"
               aria-label="切換右側檢查器面板"
               aria-pressed={showFormatPanel}
-              onClick={() => setShowFormatPanel(!showFormatPanel)}
+              onClick={handleToggleFormatPanel}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
@@ -2947,8 +2993,8 @@ export function TasksHub({
 
         {/* 下方三欄主體佈局 */}
         <div class="task-detail-body">
-          {/* 行動端收件匣抽屜背景遮罩 */}
-          {isMobile.value && showMobileInboxList && (
+          {/* 平板／行動端收件匣抽屜背景遮罩 */}
+          {isTabletDown.value && showMobileInboxList && (
             <div
               class="task-inbox-mobile-backdrop"
               onClick={() => setShowMobileInboxList(false)}
@@ -2958,14 +3004,18 @@ export function TasksHub({
 
           {/* 1. 左側「任務收件匣 (Task Inbox)」導航欄 */}
           <div
-            class={`task-inbox-sidebar ${isMobile.value && !showMobileInboxList ? 'task-inbox-sidebar--mobile-hidden' : ''}`}
-            style={{
-              position: 'relative',
-              width: `${leftSidebarWidth.value}px`,
-              minWidth: `${leftSidebarWidth.value}px`,
-              maxWidth: `${leftSidebarWidth.value}px`,
-              flexShrink: 0,
-            }}
+            class={`task-inbox-sidebar ${isTabletDown.value && !showMobileInboxList ? 'task-inbox-sidebar--mobile-hidden' : ''} ${!isTabletDown.value && inboxSidebarCollapsed ? 'task-inbox-sidebar--collapsed' : ''}`}
+            style={
+              !isTabletDown.value && inboxSidebarCollapsed
+                ? undefined
+                : {
+                    position: 'relative',
+                    width: `${leftSidebarWidth.value}px`,
+                    minWidth: `${leftSidebarWidth.value}px`,
+                    maxWidth: `${leftSidebarWidth.value}px`,
+                    flexShrink: 0,
+                  }
+            }
           >
             <div
               class="nraft-sidebar-resizer nraft-sidebar-resizer--right"
@@ -3097,7 +3147,7 @@ export function TasksHub({
                   onClick={() => {
                     activeTaskInboxDocId.value = null;
                     setActiveDetailTask(null);
-                    if (!isMobile.value) {
+                    if (!isTabletDown.value) {
                       sidebarCollapsed.value = false;
                     }
                     activeView.value = 'explorer';
@@ -3131,7 +3181,7 @@ export function TasksHub({
                 backgroundColor: taskCanvasStyle.docBg || undefined,
                 color: taskCanvasStyle.docTextColor || undefined,
                 fontFamily: fontStack,
-                maxWidth: taskCanvasStyle.fullWidth ? '100%' : '820px',
+                maxWidth: taskCanvasStyle.fullWidth ? '100%' : '780px',
                 textAlign: taskCanvasStyle.textAlign || 'left',
               }}
             >
@@ -3701,7 +3751,10 @@ export function TasksHub({
                   fullWidth: updates.fullWidth !== undefined ? updates.fullWidth : prev.fullWidth,
                 }));
               }}
-              onOpenAI={() => (showAISidebar.value = true)}
+              onOpenAI={() => {
+                setShowFormatPanel(false);
+                showAISidebar.value = true;
+              }}
               onClose={() => setShowFormatPanel(false)}
             />
           )}
@@ -3737,7 +3790,7 @@ export function TasksHub({
   const showFloatingBatchBar = (isBatchSelectMode || selectedTaskKeys.size > 0) && !showKanbanBoard;
 
   return (
-    <div class="nraft-nui-tasks-hub">
+    <div class={`nraft-nui-tasks-hub ${showFloatingBatchBar ? 'nraft-nui-tasks-hub--has-floating-bar' : ''}`}>
       {/* 1. 任務標題列：左側圓形 + 任務，中間精簡任務篩選，右側 Segmented Tabs */}
       <div class="nraft-nui-tasks-header">
         <div class="header-left">
@@ -4445,87 +4498,89 @@ export function TasksHub({
                 </span>
                 <span class="section-title">收件匣</span>
                 <span class="ws-count-pill">{filteredTasks.length}</span>
-                <button
-                  type="button"
-                  class="more-dot nui-section-more-btn"
-                  data-testid="inbox-section-more-btn"
-                  title="收件匣批量管理選單"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowInboxSectionMenu(!showInboxSectionMenu);
-                  }}
-                >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="1" />
-                    <circle cx="19" cy="12" r="1" />
-                    <circle cx="5" cy="12" r="1" />
-                  </svg>
-                </button>
-
-                {showInboxSectionMenu && (
-                  <div
-                    class="nui-more-dropdown nui-inbox-section-dropdown ws-popover-menu"
-                    data-testid="inbox-section-dropdown"
-                    onClick={(e) => e.stopPropagation()}
+                <div class="nui-section-more-wrap">
+                  <button
+                    type="button"
+                    class="more-dot nui-section-more-btn"
+                    data-testid="inbox-section-more-btn"
+                    title="收件匣批量管理選單"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowInboxSectionMenu(!showInboxSectionMenu);
+                    }}
                   >
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" />
+                    </svg>
+                  </button>
+
+                  {showInboxSectionMenu && (
                     <div
-                      class="dropdown-item ws-popover-menu__item"
-                      onClick={() => {
-                        setIsBatchSelectMode(!isBatchSelectMode);
-                        if (isBatchSelectMode) setSelectedTaskKeys(new Set());
-                        setShowInboxSectionMenu(false);
-                      }}
+                      class="nui-more-dropdown nui-inbox-section-dropdown ws-popover-menu"
+                      data-testid="inbox-section-dropdown"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <span>{isBatchSelectMode ? '結束批量選擇' : '開啟批量選擇'}</span>
+                      <div
+                        class="dropdown-item ws-popover-menu__item"
+                        onClick={() => {
+                          setIsBatchSelectMode(!isBatchSelectMode);
+                          if (isBatchSelectMode) setSelectedTaskKeys(new Set());
+                          setShowInboxSectionMenu(false);
+                        }}
+                      >
+                        <span>{isBatchSelectMode ? '結束批量選擇' : '開啟批量選擇'}</span>
+                      </div>
+                      <div
+                        class="dropdown-item ws-popover-menu__item"
+                        data-testid="inbox-section-select-all-btn"
+                        onClick={() => {
+                          handleSelectAllTasksInList(filteredTasks);
+                          setShowInboxSectionMenu(false);
+                        }}
+                      >
+                        <span>
+                          {filteredTasks.length > 0 && filteredTasks.every((t) => selectedTaskKeys.has(getTaskUniqueKey(t)))
+                            ? '取消全選收件匣任務'
+                            : `一鍵全選收件匣任務 (${filteredTasks.length})`}
+                        </span>
+                      </div>
+                      {selectedTaskKeys.size > 0 && (
+                        <div
+                          class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
+                          onClick={() => {
+                            const selectedList = filteredTasks.filter((t) => selectedTaskKeys.has(getTaskUniqueKey(t)));
+                            void handleBatchDeleteTasks(selectedList);
+                          }}
+                        >
+                          <span>批量刪除已選取 ({selectedTaskKeys.size})</span>
+                        </div>
+                      )}
+                      {filteredTasks.some((t) => t.checked) && (
+                        <div
+                          class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
+                          onClick={() => {
+                            const completedList = filteredTasks.filter((t) => t.checked);
+                            void handleBatchDeleteTasks(completedList);
+                          }}
+                        >
+                          <span>批量刪除已完成 ({filteredTasks.filter((t) => t.checked).length})</span>
+                        </div>
+                      )}
+                      {filteredTasks.length > 0 && (
+                        <div
+                          class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
+                          onClick={() => {
+                            void handleBatchDeleteTasks(filteredTasks);
+                          }}
+                        >
+                          <span>清空收件匣全部任務 ({filteredTasks.length})</span>
+                        </div>
+                      )}
                     </div>
-                    <div
-                      class="dropdown-item ws-popover-menu__item"
-                      data-testid="inbox-section-select-all-btn"
-                      onClick={() => {
-                        handleSelectAllTasksInList(filteredTasks);
-                        setShowInboxSectionMenu(false);
-                      }}
-                    >
-                      <span>
-                        {filteredTasks.length > 0 && filteredTasks.every((t) => selectedTaskKeys.has(getTaskUniqueKey(t)))
-                          ? '取消全選收件匣任務'
-                          : `一鍵全選收件匣任務 (${filteredTasks.length})`}
-                      </span>
-                    </div>
-                    {selectedTaskKeys.size > 0 && (
-                      <div
-                        class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
-                        onClick={() => {
-                          const selectedList = filteredTasks.filter((t) => selectedTaskKeys.has(getTaskUniqueKey(t)));
-                          void handleBatchDeleteTasks(selectedList);
-                        }}
-                      >
-                        <span>批量刪除已選取 ({selectedTaskKeys.size})</span>
-                      </div>
-                    )}
-                    {filteredTasks.some((t) => t.checked) && (
-                      <div
-                        class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
-                        onClick={() => {
-                          const completedList = filteredTasks.filter((t) => t.checked);
-                          void handleBatchDeleteTasks(completedList);
-                        }}
-                      >
-                        <span>批量刪除已完成 ({filteredTasks.filter((t) => t.checked).length})</span>
-                      </div>
-                    )}
-                    {filteredTasks.length > 0 && (
-                      <div
-                        class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
-                        onClick={() => {
-                          void handleBatchDeleteTasks(filteredTasks);
-                        }}
-                      >
-                        <span>清空收件匣全部任務 ({filteredTasks.length})</span>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {renderTaskBatchToolbar(filteredTasks)}
               </div>
