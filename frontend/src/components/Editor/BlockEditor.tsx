@@ -5706,20 +5706,6 @@ export function BlockEditor({
                 <span>分享</span>
               </button>
 
-              <button
-                class="nraft-editor-round-btn nui-header-help-btn"
-                onClick={() => {
-                  toastMessage.value = { text: '正在使用 Nraft.do 分享閱讀模式' };
-                }}
-                title="說明與提示"
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-              </button>
-
               {/* 未登入與分享檢視頁最右側：開啟／收合右側「評論」側邊欄 */}
               <button
                 type="button"
@@ -5965,18 +5951,20 @@ export function BlockEditor({
               )}
             </div>
 
-            {/* 插件市場：編輯器狀態微件列（字數與閱讀時間統計、專注番茄鐘、簡報預覽按鈕） */}
-            <EditorPluginWidgetsBar
-              title={displayTitle}
-              blocks={displayBlocks}
-              onOpenSlides={() => {
-                activeSlidesDoc.value = {
-                  ...document,
-                  title: displayTitle,
-                  blocks: displayBlocks,
-                };
-              }}
-            />
+            {/* 插件市場：編輯器狀態微件列（僅於工作區編輯模式顯示，公開分享連結檢視隱藏） */}
+            {!isSharedDocView.value && (
+              <EditorPluginWidgetsBar
+                title={displayTitle}
+                blocks={displayBlocks}
+                onOpenSlides={() => {
+                  activeSlidesDoc.value = {
+                    ...document,
+                    title: displayTitle,
+                    blocks: displayBlocks,
+                  };
+                }}
+              />
+            )}
 
             {/* 每日筆記專屬頂部導航列與當日任務卡片 */}
             {/^\d+月\d+日/.test(displayTitle) && (() => {

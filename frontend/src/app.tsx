@@ -50,6 +50,10 @@ import {
   resolveParentHierarchyTarget,
 } from './utils/breadcrumbNav';
 import {
+  resolveBrowserDocumentTitle,
+  syncBrowserDocumentTitle,
+} from './utils/documentTitle';
+import {
   ActiveView,
   activeView,
   showAISidebar,
@@ -86,6 +90,7 @@ import {
   resetSidebarWidths,
   startSidebarResize,
   activeTag,
+  activeTaskInboxDocId,
   moveDocModalState,
   initResponsiveListener,
   isMobile,
@@ -253,6 +258,43 @@ export function App() {
       redirectSettingsViewToModal(getSafeBackgroundView());
     }
   }, [activeView.value, currentDoc.value?.id]);
+
+  // 即時同步瀏覽器分頁標題（document.title）與當前開啟的文件名稱／視圖
+  const activeTaskInboxId = activeTaskInboxDocId.value;
+  const activeTaskTitle = activeTaskInboxId
+    ? sharedDocsCache.value[activeTaskInboxId]?.title ??
+      workspaceMeta.value?.docMeta?.[activeTaskInboxId]?.title ??
+      null
+    : null;
+  const activeFolderName =
+    activeFolderId.value && activeFolderId.value !== '__trash__'
+      ? workspaceMeta.value?.folders?.find((f) => f.id === activeFolderId.value)?.name ?? null
+      : null;
+
+  useEffect(() => {
+    const nextTitle = resolveBrowserDocumentTitle({
+      isAuthenticated: Boolean(token.value),
+      isSharedDocView: isSharedDocView.value,
+      effectiveView,
+      currentDocTitle: currentDoc.value?.title,
+      hasCurrentDoc: Boolean(currentDoc.value),
+      activeTaskTitle,
+      activeFolderId: activeFolderId.value,
+      activeFolderName,
+      activeTag: activeTag.value,
+    });
+    syncBrowserDocumentTitle(nextTitle);
+  }, [
+    token.value,
+    isSharedDocView.value,
+    effectiveView,
+    currentDoc.value?.id,
+    currentDoc.value?.title,
+    activeTaskTitle,
+    activeFolderId.value,
+    activeFolderName,
+    activeTag.value,
+  ]);
 
   // 當切入知識圖譜或心智圖視圖時，背景刷新最新拓撲與樹狀資料，確保排除最新刪除/任務異動
   useEffect(() => {
