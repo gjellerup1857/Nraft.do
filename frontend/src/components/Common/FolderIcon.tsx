@@ -1,22 +1,41 @@
 import { h } from 'preact';
 
-interface FolderIconProps {
+export interface FolderIconProps {
   icon?: string;
   color?: string;
   size?: number;
+  strokeWidth?: number;
   className?: string;
+  class?: string;
+}
+
+function resolveTonalFill(color?: string): string {
+  if (!color) return 'color-mix(in oklab, currentColor 14%, transparent)';
+  const trimmed = color.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return `${trimmed}24`;
+  }
+  return `color-mix(in oklab, ${trimmed} 14%, transparent)`;
 }
 
 /**
- * 統一渲染資料夾視覺圖示：優先顯示自訂 Emoji（忽略系統舊版佔位字串 'folder'），
- * 未自訂時呈現帶主題著色的線條資料夾 SVG。
+ * 統一渲染資料夾視覺圖示：優先顯示自訂圖示（忽略系統舊版佔位字串 'folder'），
+ * 未自訂時呈現帶 14% Tonal 柔和填色的統一線段資料夾 SVG，深淺色皆清晰。
  */
-export function FolderIcon({ icon, color, size = 16, className = '' }: FolderIconProps) {
+export function FolderIcon({
+  icon,
+  color,
+  size = 16,
+  strokeWidth = 1.75,
+  className = '',
+  class: classProp = '',
+}: FolderIconProps) {
+  const extraClass = [className, classProp].filter(Boolean).join(' ').trim();
   const cleanIcon = (icon || '').trim();
   if (cleanIcon && cleanIcon !== 'folder') {
     return (
       <span
-        class={`nraft-folder-emoji-icon ${className}`.trim()}
+        class={`nraft-folder-emoji-icon ${extraClass}`.trim()}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -34,16 +53,16 @@ export function FolderIcon({ icon, color, size = 16, className = '' }: FolderIco
     );
   }
 
-  const fillColor = color ? `${color}22` : 'none';
+  const fillColor = resolveTonalFill(color);
   return (
     <svg
-      class={`nui-nav-svg ${className}`.trim()}
+      class={`nui-nav-svg ${extraClass}`.trim()}
       width={size}
       height={size}
       viewBox="0 0 24 24"
       fill={fillColor}
       stroke={color || 'currentColor'}
-      stroke-width="1.8"
+      stroke-width={strokeWidth}
       stroke-linecap="round"
       stroke-linejoin="round"
       style={{ flexShrink: 0 }}

@@ -28,7 +28,7 @@ import {
   getPluginConfig,
   PluginExportContribution,
 } from '../../state/plugins';
-import { LineIcon } from '../Common/LineIcons';
+import { LineIcon, AlertTriangleIcon, CloseIcon, InfoIcon, ChevronDownIcon } from '../Common/LineIcons';
 
 interface ShareExportModalProps {
   document: Document;
@@ -572,7 +572,10 @@ export function ShareExportModal({
             {secretFindings.length > 0 && !isPrivateDoc && (
               <div class="nui-share-secret-warning" data-testid="share-secret-warning" role="alert">
                 <div class="nui-share-secret-warning__header">
-                  <strong>⚠️ 偵測到疑似憑證或工作階段設定指令（{secretFindings.length} 處）</strong>
+                  <strong class="nui-share-secret-warning__title">
+                    <AlertTriangleIcon size={15} />
+                    <span>偵測到疑似憑證或工作階段設定指令（{secretFindings.length} 處）</span>
+                  </strong>
                   <button
                     type="button"
                     class="nui-share-unpublish-btn"
@@ -602,7 +605,8 @@ export function ShareExportModal({
             {pendingPublicMode && secretFindings.length > 0 && (
               <div class="nui-share-secret-confirm" data-testid="share-secret-confirm" role="alertdialog" aria-label="開放公開連結前安全確認">
                 <div class="nui-share-secret-confirm__title">
-                  ⚠️ 文件疑似包含敏感憑證指令，確定要開放給任何持連結者嗎？
+                  <AlertTriangleIcon size={15} />
+                  <span>文件疑似包含敏感憑證指令，確定要開放給任何持連結者嗎？</span>
                 </div>
                 <ul class="nui-share-secret-warning__list">
                   {secretFindings.slice(0, 3).map((item, i) => (
@@ -649,20 +653,20 @@ export function ShareExportModal({
                   class="nui-perm-btn"
                   onClick={() => setShowPermissionMenu(!showPermissionMenu)}
                 >
-                  <span class="lock-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span class="lock-icon">
                     {permission === 'collaborators_edit' ? (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                       </svg>
                     ) : permission === 'link_edit' ? (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
                         <circle cx="12" cy="12" r="10" />
                         <line x1="2" y1="12" x2="22" y2="12" />
                         <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
                       </svg>
                     ) : (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
@@ -675,7 +679,7 @@ export function ShareExportModal({
                       ? '任何知道連結的人皆可編輯'
                       : '任何知道連結的人皆可檢視'}
                   </span>
-                  <span class="chevron">⌵</span>
+                  <span class="chevron"><ChevronDownIcon size={13} /></span>
                 </button>
 
                 {showPermissionMenu && (
@@ -720,23 +724,23 @@ export function ShareExportModal({
                   workspaceMembers.map((m) => (
                     <div key={m.email} class="nui-collab-item-row">
                       <div class="collab-item-left">
-                        <span class="collab-avatar-bubble" style={{ backgroundColor: m.role === 'owner' ? '#10b981' : '#3b82f6' }}>
+                        <span class={`collab-avatar-bubble ${m.role === 'owner' ? 'collab-avatar-bubble--owner' : 'collab-avatar-bubble--member'}`}>
                           {(m.name || m.email)[0].toUpperCase()}
                         </span>
                         <div class="collab-text-info">
                           <span class="collab-display-name">
                             {m.name || m.email.split('@')[0]}
                             {m.role === 'owner' ? (
-                              <span class="collab-badge collab-badge--owner" style={{ marginLeft: '6px', fontSize: '11px', color: '#10b981', fontWeight: 600 }}>空間擁有者</span>
+                              <span class="collab-badge collab-badge--owner">空間擁有者</span>
                             ) : (
-                              <span class="collab-badge collab-badge--member" style={{ marginLeft: '6px', fontSize: '11px', color: '#3b82f6' }}>空間成員</span>
+                              <span class="collab-badge collab-badge--member">空間成員</span>
                             )}
                           </span>
                           <span class="collab-email-address">{m.email}</span>
                         </div>
                       </div>
                       <div class="collab-item-right">
-                        <span class="nui-perm-pill-badge" style={{ fontSize: '12px', color: '#4b5563', padding: '4px 8px', background: '#f3f4f6', borderRadius: '4px' }}>
+                        <span class="nui-perm-pill-badge">
                           {m.role === 'owner' || m.role === 'editor' ? '可編輯內文' : '僅供檢視'}
                         </span>
                       </div>
@@ -746,19 +750,19 @@ export function ShareExportModal({
                   /* 單人空間預設文檔擁有者 */
                   <div class="nui-collab-item-row">
                     <div class="collab-item-left">
-                      <span class="collab-avatar-bubble" style={{ backgroundColor: '#10b981' }}>
+                      <span class="collab-avatar-bubble collab-avatar-bubble--owner">
                         {ownerName[0].toUpperCase()}
                       </span>
                       <div class="collab-text-info">
                         <span class="collab-display-name">
                           {ownerName}
-                          <span class="collab-badge collab-badge--owner" style={{ marginLeft: '6px', fontSize: '11px', color: '#10b981', fontWeight: 600 }}>擁有者</span>
+                          <span class="collab-badge collab-badge--owner">擁有者</span>
                         </span>
                         <span class="collab-email-address">{ownerEmail}</span>
                       </div>
                     </div>
                     <div class="collab-item-right">
-                      <span class="nui-perm-pill-badge" style={{ fontSize: '12px', color: '#4b5563', padding: '4px 8px', background: '#f3f4f6', borderRadius: '4px' }}>
+                      <span class="nui-perm-pill-badge">
                         可編輯內文
                       </span>
                     </div>
@@ -769,13 +773,13 @@ export function ShareExportModal({
                 {collaborators.map((c, idx) => (
                   <div key={c.email} class="nui-collab-item-row">
                     <div class="collab-item-left">
-                      <span class="collab-avatar-bubble">
+                      <span class="collab-avatar-bubble collab-avatar-bubble--external">
                         {c.email[0].toUpperCase()}
                       </span>
                       <div class="collab-text-info">
                         <span class="collab-display-name">
                           {c.name || c.email}
-                          <span class="collab-badge collab-badge--external" style={{ marginLeft: '6px', fontSize: '11px', color: '#8b5cf6' }}>文件協作者</span>
+                          <span class="collab-badge collab-badge--external">文件協作者</span>
                         </span>
                         <span class="collab-email-address">{c.email}</span>
                       </div>
@@ -831,8 +835,9 @@ export function ShareExportModal({
                           toastMessage.value = { text: `已移除協作者 ${c.email}` };
                         }}
                         title="移除此協作者"
+                        aria-label="移除此協作者"
                       >
-                        ✕
+                        <CloseIcon size={13} />
                       </button>
                     </div>
                   </div>
@@ -841,127 +846,129 @@ export function ShareExportModal({
             </div>
 
             <div class="nui-modal-footer-link">
-              <span class="info-icon">ⓘ</span>
+              <span class="info-icon"><InfoIcon size={14} /></span>
               <span class="link-text">分享如何運作？</span>
             </div>
           </div>
         )}
 
         {/* ============================================================== */}
-        {/* 分頁 2: 匯出 (對標截圖 3) */}
+        {/* 分頁 2: 匯出 (2 欄卡片格) */}
         {/* ============================================================== */}
         {activeTab === 'export' && (
           <div class="nui-modal-tab-content nui-export-options-list">
-            <div class="nui-export-item" data-export-action="pdf" onClick={handleExportPDF}>
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                  </svg>
-                </span>
-                <span class="label">PDF</span>
+            <div class="nui-export-options-grid">
+              <div class="nui-export-item" data-export-action="pdf" onClick={handleExportPDF}>
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                  </span>
+                  <span class="label">PDF</span>
+                </div>
               </div>
-            </div>
 
-            <div class="nui-export-item" data-export-action="print" onClick={handleExportPDF}>
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="6 9 6 2 18 2 18 9" />
-                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                    <rect x="6" y="14" width="12" height="8" />
-                  </svg>
-                </span>
-                <span class="label">列印</span>
+              <div class="nui-export-item" data-export-action="print" onClick={handleExportPDF}>
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <polyline points="6 9 6 2 18 2 18 9" />
+                      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                      <rect x="6" y="14" width="12" height="8" />
+                    </svg>
+                  </span>
+                  <span class="label">列印</span>
+                </div>
               </div>
-            </div>
 
-            <div
-              class={`nui-export-item ${isExportingImage ? 'is-loading' : ''}`}
-              data-export-action="image"
-              onClick={() => {
-                void handleExportImage();
-              }}
-            >
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                    <circle cx="8.5" cy="8.5" r="1.5" />
-                    <polyline points="21 15 16 10 5 21" />
-                  </svg>
-                </span>
-                <span class="label">{isExportingImage ? '正在匯出圖片...' : '圖片'}</span>
+              <div
+                class={`nui-export-item ${isExportingImage ? 'is-loading' : ''}`}
+                data-export-action="image"
+                onClick={() => {
+                  void handleExportImage();
+                }}
+              >
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <polyline points="21 15 16 10 5 21" />
+                    </svg>
+                  </span>
+                  <span class="label">{isExportingImage ? '正在匯出圖片...' : '圖片'}</span>
+                </div>
               </div>
-            </div>
 
-            <div class="nui-export-item" data-export-action="markdown" onClick={handleExportMarkdown}>
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="4 7 4 4 20 4 20 7" />
-                    <line x1="9" y1="20" x2="15" y2="20" />
-                    <line x1="12" y1="4" x2="12" y2="20" />
-                  </svg>
-                </span>
-                <span class="label">Markdown</span>
+              <div class="nui-export-item" data-export-action="markdown" onClick={handleExportMarkdown}>
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <polyline points="4 7 4 4 20 4 20 7" />
+                      <line x1="9" y1="20" x2="15" y2="20" />
+                      <line x1="12" y1="4" x2="12" y2="20" />
+                    </svg>
+                  </span>
+                  <span class="label">Markdown</span>
+                </div>
               </div>
-            </div>
 
-            <div class="nui-export-item" data-export-action="word" onClick={handleExportWord}>
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                    <line x1="16" y1="13" x2="8" y2="13" />
-                    <line x1="16" y1="17" x2="8" y2="17" />
-                  </svg>
-                </span>
-                <span class="label">MS Word</span>
+              <div class="nui-export-item" data-export-action="word" onClick={handleExportWord}>
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                    </svg>
+                  </span>
+                  <span class="label">MS Word</span>
+                </div>
               </div>
-            </div>
 
-            <div
-              class="nui-export-item"
-              data-export-action="textbundle"
-              onClick={handleExportTextBundle}
-            >
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="16.5" y1="9.4" x2="7.5" y2="4.21" />
-                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                    <line x1="12" y1="22.08" x2="12" y2="12" />
-                  </svg>
-                </span>
-                <span class="label">TextBundle</span>
+              <div
+                class="nui-export-item"
+                data-export-action="textbundle"
+                onClick={handleExportTextBundle}
+              >
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <line x1="16.5" y1="9.4" x2="7.5" y2="4.21" />
+                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                      <line x1="12" y1="22.08" x2="12" y2="12" />
+                    </svg>
+                  </span>
+                  <span class="label">TextBundle</span>
+                </div>
               </div>
-            </div>
 
-            <div class="nui-export-item" data-export-action="copy" onClick={handleCopyAll}>
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
-                </span>
-                <span class="label">複製</span>
+              <div class="nui-export-item" data-export-action="copy" onClick={handleCopyAll}>
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                  </span>
+                  <span class="label">複製</span>
+                </div>
               </div>
-            </div>
 
-            <div class="nui-export-item" data-export-action="copy-link" onClick={handleCopyShareLink}>
-              <div class="item-left">
-                <span class="icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                  </svg>
-                </span>
-                <span class="label">複製連結</span>
+              <div class="nui-export-item" data-export-action="copy-link" onClick={handleCopyShareLink}>
+                <div class="item-left">
+                  <span class="icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                    </svg>
+                  </span>
+                  <span class="label">複製連結</span>
+                </div>
               </div>
             </div>
 
@@ -969,38 +976,25 @@ export function ShareExportModal({
               <div
                 class="nui-export-plugin-section"
                 data-testid="share-export-plugin-actions"
-                style={{
-                  marginTop: '10px',
-                  paddingTop: '10px',
-                  borderTop: '1px solid rgba(148, 163, 184, 0.2)',
-                }}
               >
-                <div
-                  style={{
-                    fontSize: '0.73rem',
-                    fontWeight: 700,
-                    color: '#10b981',
-                    padding: '4px 12px 6px',
-                    letterSpacing: '0.04em',
-                  }}
-                >
+                <div class="nui-export-plugin-section__title">
                   插件市場擴充動作
                 </div>
                 {activeExportPlugins.map((action) => (
                   <div
                     key={action.id}
-                    class="nui-export-item"
+                    class="nui-export-item nui-export-item--plugin"
                     data-export-action={action.id}
                     data-testid={`export-plugin-action-${action.pluginId}`}
                     onClick={() => {
                       void handlePluginExportAction(action);
                     }}
                   >
-                    <div class="item-left" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span class="icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><LineIcon value={action.iconText} size={16} /></span>
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span class="label" style={{ fontWeight: 600 }}>{action.label}</span>
-                        <span style={{ fontSize: '0.72rem', opacity: 0.68 }}>{action.subtitle}</span>
+                    <div class="item-left">
+                      <span class="icon"><LineIcon value={action.iconText} size={16} /></span>
+                      <div class="nui-export-item__text">
+                        <span class="label">{action.label}</span>
+                        <span class="nui-export-item__sub">{action.subtitle}</span>
                       </div>
                     </div>
                   </div>

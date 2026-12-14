@@ -37,7 +37,8 @@
   margin: 0 auto 14px auto;
   flex-shrink: 0;
 
-  body.dark-theme & {
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
     background: rgba(255, 255, 255, 0.25);
   }
 
@@ -91,11 +92,11 @@
   right: 0;
   width: 100%;
   box-sizing: border-box;
-  background: #1f1f23;
-  color: #f4f4f5;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-  border-radius: 10px;
+  background: var(--gm-surface-elevated, #ffffff);
+  color: var(--gm-on-surface, #1f1f1f);
+  border: 1px solid var(--gm-outline-variant, rgba(15, 23, 42, 0.08));
+  box-shadow: var(--gm-elevation-3, 0 10px 28px rgba(0, 0, 0, 0.14));
+  border-radius: var(--gm-radius-lg, 16px);
   padding: 6px;
   z-index: 10050;
 
@@ -109,25 +110,26 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: var(--gm-radius-md, 12px);
     cursor: pointer;
     font-size: 13px;
-    color: #f4f4f5;
+    color: var(--gm-on-surface, #1f1f1f);
     transition: background 0.15s;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.08);
+      background: var(--gm-surface-container-high, rgba(0, 0, 0, 0.05));
     }
 
     &.active {
-      background: rgba(255, 255, 255, 0.12);
+      background: var(--gm-primary-container, rgba(11, 87, 208, 0.12));
+      color: var(--gm-on-primary-container, #041e49);
       font-weight: 600;
     }
   }
 
   .ws-dropdown-divider {
     height: 1px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--gm-outline-variant, rgba(15, 23, 42, 0.08));
     margin: 6px 4px;
   }
 
@@ -136,47 +138,58 @@
     align-items: center;
     gap: 6px;
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: var(--gm-radius-md, 12px);
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
-    color: #38bdf8;
+    color: var(--gm-primary, #0b57d0);
     transition: background 0.15s;
 
     &:hover {
-      background: rgba(56, 189, 248, 0.12);
+      background: var(--gm-primary-container, rgba(11, 87, 208, 0.1));
+      color: var(--gm-on-primary-container, #041e49);
     }
   }
 }
 
-// 淺色模式下工作區切換下拉選單自適應
+// 淺色／深色模式下工作區切換下拉選單雙主題統一對齊
+body.dark-theme .nraft-settings-ws-dropdown,
+[data-resolved-theme="dark"] .nraft-settings-ws-dropdown {
+  background: var(--gm-surface-elevated, #282a2c);
+  color: var(--gm-on-surface, #e3e3e3);
+  border-color: var(--gm-outline-variant, rgba(227, 227, 227, 0.09));
+  box-shadow: var(--gm-elevation-3, 0 10px 28px rgba(0, 0, 0, 0.48));
+}
+
 body.light-theme .nraft-settings-ws-dropdown {
-  background: #ffffff !important;
-  color: #18181b !important;
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12) !important;
+  background: var(--gm-surface-elevated, #ffffff) !important;
+  color: var(--gm-on-surface, #1f1f1f) !important;
+  border: 1px solid var(--gm-outline-variant, rgba(15, 23, 42, 0.08)) !important;
+  box-shadow: var(--gm-elevation-3, 0 10px 28px rgba(15, 23, 42, 0.12)) !important;
 
   .ws-dropdown-item {
-    color: #18181b !important;
+    color: var(--gm-on-surface, #1f1f1f) !important;
 
     &:hover {
-      background: rgba(0, 0, 0, 0.05) !important;
+      background: var(--gm-surface-container-high, rgba(15, 23, 42, 0.05)) !important;
     }
 
     &.active {
-      background: rgba(0, 0, 0, 0.08) !important;
+      background: var(--gm-primary-container, #d3e3fd) !important;
+      color: var(--gm-on-primary-container, #041e49) !important;
     }
   }
 
   .ws-dropdown-divider {
-    background: rgba(0, 0, 0, 0.08) !important;
+    background: var(--gm-outline-variant, rgba(15, 23, 42, 0.08)) !important;
   }
 
   .ws-dropdown-create-btn {
-    color: #2563eb !important;
+    color: var(--gm-primary, #0b57d0) !important;
 
     &:hover {
-      background: rgba(37, 99, 235, 0.08) !important;
+      background: var(--gm-primary-container, #d3e3fd) !important;
+      color: var(--gm-on-primary-container, #041e49) !important;
     }
   }
 }
@@ -223,7 +236,7 @@ body.light-theme .nraft-settings-ws-dropdown {
         left: 0;
         bottom: 0;
         z-index: 2;
-        background: #f8fafc;
+        background: var(--gm-surface-shell, #f0f4f9);
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
 
@@ -232,20 +245,22 @@ body.light-theme .nraft-settings-ws-dropdown {
           align-items: center;
           justify-content: space-between;
           padding: 4px 2px 12px;
-          border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+          border-bottom: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.06));
 
-          body.dark-theme & {
-            border-bottom-color: rgba(255, 255, 255, 0.08);
+          body.dark-theme &,
+          [data-resolved-theme="dark"] & {
+            border-bottom-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.08));
           }
         }
 
         .nraft-settings-sidebar__mobile-title {
           font-size: 1.05rem;
           font-weight: 700;
-          color: #111827;
+          color: var(--gm-on-surface, #1f1f1f);
 
-          body.dark-theme & {
-            color: #f4f4f5;
+          body.dark-theme &,
+          [data-resolved-theme="dark"] & {
+            color: var(--gm-on-surface, #e3e3e3);
           }
         }
       }
@@ -263,7 +278,7 @@ body.light-theme .nraft-settings-ws-dropdown {
         bottom: 0;
         z-index: 1;
         transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
-        background: #ffffff;
+        background: var(--gm-surface-canvas, #ffffff);
         transform: translateX(100%);
         opacity: 0;
         pointer-events: none;
@@ -287,12 +302,13 @@ body.light-theme .nraft-settings-ws-dropdown {
         }
       }
 
-      body.dark-theme & {
+      body.dark-theme &,
+      [data-resolved-theme="dark"] & {
         .nraft-settings-sidebar {
-          background: #18181b;
+          background: var(--gm-surface-shell, #1e1f20);
         }
         .nraft-settings-main {
-          background: #1c1c1f;
+          background: var(--gm-surface-canvas, #131314);
         }
       }
     }
@@ -303,10 +319,11 @@ body.light-theme .nraft-settings-ws-dropdown {
       top: 0;
       background: inherit;
       z-index: 10;
-      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      border-bottom: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.08));
 
-      body.dark-theme & {
-        border-bottom-color: rgba(255, 255, 255, 0.08);
+      body.dark-theme &,
+      [data-resolved-theme="dark"] & {
+        border-bottom-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.08));
       }
     }
 
@@ -384,7 +401,7 @@ body.light-theme .nraft-settings-ws-dropdown {
   @include mobile {
     width: 100% !important;
     max-width: 100% !important;
-    border-radius: 20px 20px 0 0 !important;
+    border-radius: 28px 28px 0 0 !important;
     border-bottom: none !important;
     padding: 14px 18px max(24px, env(safe-area-inset-bottom, 20px)) 18px !important;
     box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.28) !important;
@@ -466,7 +483,7 @@ body.light-theme .nraft-settings-ws-dropdown {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 100% !important;
-    border-radius: 20px 20px 0 0 !important;
+    border-radius: 28px 28px 0 0 !important;
     padding: 12px 16px max(24px, env(safe-area-inset-bottom, 20px)) 16px !important;
     box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.3) !important;
     animation: rwdSheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
@@ -481,10 +498,11 @@ body.light-theme .nraft-settings-ws-dropdown {
       font-weight: 600 !important;
       justify-content: center !important;
       text-align: center !important;
-      border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+      border-bottom: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.06));
 
-      body.dark-theme & {
-        border-bottom-color: rgba(255, 255, 255, 0.08);
+      body.dark-theme &,
+      [data-resolved-theme="dark"] & {
+        border-bottom-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.08));
       }
     }
 
@@ -564,7 +582,7 @@ body.light-theme .nraft-settings-ws-dropdown {
     top: auto !important;
     width: 100% !important;
     max-width: 100% !important;
-    border-radius: 20px 20px 0 0 !important;
+    border-radius: 28px 28px 0 0 !important;
     padding: 14px 16px max(24px, env(safe-area-inset-bottom, 20px)) 16px !important;
     box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.3) !important;
     animation: rwdSheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
@@ -588,32 +606,35 @@ body.light-theme .nraft-settings-ws-dropdown {
       position: static !important;
       width: 100% !important;
       box-shadow: none !important;
-      border: 1px solid rgba(0, 0, 0, 0.08) !important;
+      border: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.08)) !important;
       border-radius: 12px !important;
       margin-top: 6px !important;
-      background: rgba(0, 0, 0, 0.03) !important;
+      background: var(--gm-surface-container-low, rgba(0, 0, 0, 0.03)) !important;
 
-      body.dark-theme & {
-        background: rgba(255, 255, 255, 0.05) !important;
-        border-color: rgba(255, 255, 255, 0.1) !important;
+      body.dark-theme &,
+      [data-resolved-theme="dark"] & {
+        background: var(--gm-surface-container-high, rgba(255, 255, 255, 0.05)) !important;
+        border-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.1)) !important;
       }
     }
   }
 }
 
 // ==============================================================================
-// 7. 通用模態窗 (nraft-modal, Share, Templates, Workspace, CardStyle) 自適應
+// 7. 通用模態窗 (nraft-modal, Share, Workspace, DeleteFolder, CardStyle) 自適應
 // ==============================================================================
 .nraft-modal,
 .nui-share-modal-card,
 .nui-create-workspace-modal,
+.nui-create-ws-modal,
+.nui-delete-folder-modal,
 .nui-members-modal,
 .nui-card-style-modal,
 .nui-export-modal {
   @include mobile {
     width: 100% !important;
     max-width: 100% !important;
-    border-radius: 20px 20px 0 0 !important;
+    border-radius: 28px 28px 0 0 !important;
     border-bottom: none !important;
     padding: 16px 20px max(24px, env(safe-area-inset-bottom, 20px)) 20px !important;
     box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.28) !important;
@@ -624,7 +645,8 @@ body.light-theme .nraft-settings-ws-dropdown {
     -webkit-overflow-scrolling: touch;
 
     &__actions,
-    .modal-actions {
+    .modal-actions,
+    .ws-modal-actions {
       margin-top: 18px !important;
       display: flex !important;
       flex-direction: row !important;
@@ -634,7 +656,7 @@ body.light-theme .nraft-settings-ws-dropdown {
         flex: 1;
         min-height: 44px;
         font-size: 15px;
-        border-radius: 10px;
+        border-radius: 9999px;
       }
     }
 
@@ -654,11 +676,13 @@ body.light-theme .nraft-settings-ws-dropdown {
 // ==============================================================================
 // 8. 插件市場 (Plugin Marketplace) 與登入頁行動端響應式適配
 // ==============================================================================
-.nraft-plugin-marketplace {
+.nraft-plugin-marketplace,
+.nraft-plugin-marketplace-container {
   @include mobile {
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
 
-    .nraft-plugin-categories {
+    .nraft-plugin-categories,
+    .nraft-plugins-categories {
       flex-wrap: nowrap !important;
       overflow-x: auto !important;
       -webkit-overflow-scrolling: touch;
@@ -674,7 +698,8 @@ body.light-theme .nraft-settings-ws-dropdown {
       }
     }
 
-    .nraft-plugin-grid {
+    .nraft-plugin-grid,
+    .nraft-plugin-cards-grid {
       grid-template-columns: 1fr !important;
     }
   }

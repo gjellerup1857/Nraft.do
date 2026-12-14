@@ -1,7 +1,7 @@
 import { h, Fragment } from 'preact';
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks';
 import { Block, Document } from '../../types';
-import { sidebarCollapsed, activeView, outlineActiveTab, docFindState } from '../../state/ui';
+import { sidebarCollapsed, activeView, outlineActiveTab, docFindState, toastMessage } from '../../state/ui';
 import { token } from '../../state/auth';
 import { isTabletDown } from '../../state/responsive';
 import {
@@ -16,14 +16,14 @@ import {
 } from '../../state/docs';
 import { cleanCardTitle } from '../../utils/cardDocHelper';
 import { isSubDocCarrierBlock } from '../../utils/docFilter';
-import { isSafeMediaUrl, stripInlineMarkdown } from '../../utils/inlineMarkdown';
+import { copyTextWithFallback, isSafeMediaUrl, stripInlineMarkdown } from '../../utils/inlineMarkdown';
 import {
   splitMarkdownIntoSearchSegments,
   findMatchesInSegment,
   buildSearchRegex,
   extractSearchableText,
 } from '../../utils/docFindHighlight';
-import { ImageIcon, PaperclipIcon, LinkIcon } from '../Common/LineIcons';
+import { ImageIcon, PaperclipIcon, LinkIcon, DownloadIcon, CloseIcon, ChevronDownIcon } from '../Common/LineIcons';
 
 export { extractSearchableText };
 
@@ -1261,7 +1261,7 @@ export function OutlineSidebar({
     return (
       <aside class={`nraft-outline-sidebar ${isSharedView ? 'nraft-outline-sidebar--shared' : ''}`}>
         <div class="nraft-outline-sidebar__header">
-          <span style={{ fontSize: '13px', color: '#94a3b8' }}>正在載入目錄...</span>
+          <span class="nraft-outline-sidebar__loading">正在載入目錄...</span>
         </div>
       </aside>
     );
@@ -1317,8 +1317,8 @@ export function OutlineSidebar({
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#71717a"
-              stroke-width="1.8"
+              stroke="currentColor"
+              stroke-width="1.75"
               stroke-linecap="round"
               stroke-linejoin="round"
             >
@@ -1378,7 +1378,7 @@ export function OutlineSidebar({
               todoBlocks.filter((b) => b.meta?.checked).length +
               subTodos.filter((b) => b.meta?.checked).length;
             return (
-              <span class="nui-tab-badge" style={{ fontSize: '10px', marginLeft: '2px', fontWeight: 600 }}>
+              <span class="nui-tab-badge">
                 {badgeDone}/{badgeTotal}
               </span>
             );
@@ -1484,10 +1484,10 @@ export function OutlineSidebar({
           return (
             <div class="nraft-outline-task-view">
               <div class="outline-task-heading-row">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div class="outline-task-heading-left">
                   <span class="heading-label">任務</span>
                   {totalTasksCount > 0 && (
-                    <span class="outline-task-badge" style={{ fontSize: '0.75rem', color: '#71717a' }}>
+                    <span class="outline-task-badge">
                       {completedTasksCount} / {totalTasksCount} 完成
                     </span>
                   )}
@@ -1518,7 +1518,7 @@ export function OutlineSidebar({
               </div>
 
               {/* All / Pending / Done 快速過濾膠囊 */}
-              <div class="outline-task-filter-pills" style={{ display: 'flex', gap: '6px', margin: '8px 0 12px 0' }}>
+              <div class="outline-task-filter-pills">
                 <button
                   type="button"
                   class={`task-filter-pill nui-task-filter-pill ${taskFilter === 'all' ? 'active' : ''}`}
@@ -1665,10 +1665,10 @@ export function OutlineSidebar({
         {/* 3. 檔案附件 (Tab 3: Attachments) */}
         {activeTab === 'files' && (
           <div class="nraft-outline-list outline-attachments-tab">
-            <div class="nraft-outline-section-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div class="nraft-outline-section-label nraft-outline-section-label--split">
               <span>檔案附件</span>
               {attachments.length > 0 && (
-                <span class="attachments-count-badge" style={{ fontSize: '0.75rem', color: '#71717a' }}>{attachments.length} 個附件</span>
+                <span class="attachments-count-badge">{attachments.length} 個附件</span>
               )}
             </div>
             {attachments.length === 0 ? (
@@ -1714,6 +1714,7 @@ export function OutlineSidebar({
                           type="button"
                           class="attachment-action-btn"
                           title="下載檔案"
+                          aria-label="下載檔案"
                           onClick={() => {
                             if (!att.url || !isSafeMediaUrl(att.url)) return;
                             const a = window.document.createElement('a');
@@ -1723,7 +1724,7 @@ export function OutlineSidebar({
                             a.click();
                           }}
                         >
-                          ↓
+                          <DownloadIcon size={13} />
                         </button>
                       )}
                       {att.url && isSafeMediaUrl(att.url) && (
@@ -1731,10 +1732,13 @@ export function OutlineSidebar({
                           type="button"
                           class="attachment-action-btn"
                           title="複製連結"
+                          aria-label="複製連結"
                           onClick={() => {
                             if (!att.url || !isSafeMediaUrl(att.url)) return;
-                            navigator.clipboard.writeText(att.url).then(() => {
-                              alert('已複製檔案連結至剪貼簿');
+                            void copyTextWithFallback(att.url).then((ok) => {
+                              toastMessage.value = {
+                                text: ok ? '已複製檔案連結至剪貼簿' : '複製檔案連結失敗，請稍後再試',
+                              };
                             });
                           }}
                         >
@@ -1764,7 +1768,7 @@ export function OutlineSidebar({
                   }}
                 >
                   <span>{searchMode === 'find' ? '尋找' : '尋找與取代'}</span>
-                  <span class="mode-arrow">⌵</span>
+                  <span class="mode-arrow"><ChevronDownIcon size={13} /></span>
                 </button>
 
                 {showSearchModeMenu && (
@@ -1918,8 +1922,9 @@ export function OutlineSidebar({
                       setCurrentResultIdx(0);
                     }}
                     title="清空"
+                    aria-label="清空搜尋關鍵字"
                   >
-                    ✕
+                    <CloseIcon size={12} />
                   </button>
                 )}
               </div>
@@ -1945,8 +1950,9 @@ export function OutlineSidebar({
                         class="nui-search-clear-inline"
                         onClick={() => setReplaceQuery('')}
                         title="清空取代文字"
+                        aria-label="清空取代文字"
                       >
-                        ✕
+                        <CloseIcon size={12} />
                       </button>
                     )}
                   </div>

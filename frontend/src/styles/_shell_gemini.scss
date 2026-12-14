@@ -1,0 +1,1530 @@
+@use './breakpoints' as *;
+
+// ==============================================================================
+// Nraft.do × Gemini Design System — App Shell / Mini Rail / Sidebar / TabBar
+// ==============================================================================
+// 涵蓋：
+// 1. App Shell 外殼、68px 桌面 Mini Rail（D3）、拖曳零延遲保護與桌面 Inset Panel 聯動
+// 2. Sidebar 展開態（單行工作區膠囊、Gemini CTA、全圓角主導航、樹狀資料夾、底部工具列）
+//    與桌面 68px Mini Rail 態（零跳動置中膠囊軌）
+// 3. TabBar 單層 48px 無底線頂欄、全圓角搜尋膠囊、24px Quick Open 浮層、Google Blue 分享膠囊
+// 4. Shared View Return Bar 雙主題 Tonal 樣式
+// 全部以 _tokens_gemini.scss 之 --gm-* 為單一色票真相來源（SSOT）。
+// ==============================================================================
+
+// ------------------------------------------------------------------------------
+// 1. App Shell 外殼、拖曳保護與 68px 桌面 Mini Rail（D3）
+// ------------------------------------------------------------------------------
+.nraft-app {
+  background: var(--gm-surface-shell);
+  color: var(--gm-on-surface);
+
+  &__sidebar {
+    background: var(--gm-surface-shell) !important;
+    border-right: none !important;
+    transition:
+      width var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
+      min-width var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
+      max-width var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
+      opacity var(--gm-duration-fast, 150ms) ease;
+
+    // 桌面端 68px Gemini Icon Mini Rail（零左右跳動，保留核心快捷動作）
+    &--rail {
+      background: var(--gm-surface-shell) !important;
+
+      @include desktop {
+        width: 68px !important;
+        min-width: 68px !important;
+        max-width: 68px !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        overflow: hidden !important;
+        padding: 0 !important;
+        border-right: none !important;
+      }
+
+      @include tablet-down {
+        display: none !important;
+      }
+    }
+  }
+
+  // 桌面端進入 68px Mini Rail 時，主畫布左側維持 6px 邊距（68 + 6 = 74px，與 D3 麵包屑偏移精準對齊）
+  @include desktop {
+    &--sidebar-collapsed:has(.nraft-app__sidebar--rail) &__body {
+      margin-left: 6px;
+    }
+  }
+}
+
+// 側欄拖曳伸縮期間全面停用過渡動畫，確保 60fps 零延遲跟手
+body.is-resizing-sidebar {
+  user-select: none !important;
+  cursor: col-resize !important;
+
+  *,
+  .nraft-app__sidebar,
+  .nraft-app__body,
+  .nraft-breadcrumb-nav--centered {
+    transition: none !important;
+  }
+}
+
+// 側邊欄左下角工作區／文件模式切換膠囊
+.nui-sidebar-mode-switcher-pill {
+  background: var(--gm-surface-elevated);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-pill, 9999px);
+  box-shadow: var(--gm-elevation-2);
+
+  .mode-pill-btn {
+    color: var(--gm-on-surface-variant);
+    border-radius: var(--gm-radius-pill, 9999px);
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &.active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 2. Shared View Return Bar（唯讀分享頁頂部返回列 — 雙主題 Tonal 外觀）
+// ------------------------------------------------------------------------------
+.nraft-shared-return-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  background: var(--gm-surface-shell);
+  color: var(--gm-on-surface);
+  border-bottom: 1px solid var(--gm-outline-variant);
+  z-index: 5000;
+  flex-shrink: 0;
+
+  &__meta {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--gm-on-surface-variant);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+}
+
+.nraft-shared-return-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: 1px solid transparent;
+  background: var(--gm-primary-container);
+  color: var(--gm-on-primary-container);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+    box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+    transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover {
+    background: color-mix(in oklab, var(--gm-primary-container) 84%, var(--gm-primary));
+    box-shadow: var(--gm-elevation-1);
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gm-primary);
+    outline-offset: 2px;
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 3. Sidebar 桌面 68px Gemini Icon Mini Rail
+// ------------------------------------------------------------------------------
+.nraft-sidebar--rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 68px;
+  height: 100%;
+  padding: 10px 0 14px;
+  gap: 14px;
+  background: var(--gm-surface-shell) !important;
+  color: var(--gm-on-surface);
+  overflow: hidden;
+
+  .nraft-sidebar__rail-fab {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: var(--gm-radius-lg, 16px);
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: var(--gm-elevation-1);
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: color-mix(in oklab, var(--gm-primary-container) 82%, var(--gm-primary));
+      box-shadow: var(--gm-elevation-2);
+    }
+
+    &:active {
+      transform: scale(0.96);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+  }
+
+  .nraft-sidebar__rail-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .nraft-sidebar__rail-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &.nraft-sidebar__nav-item--active,
+    &.active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+  }
+
+  .nraft-sidebar__rail-footer {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 4. Sidebar 展開態（Gemini 圓角膠囊、單行工作區切換器、樹狀資料夾、底部工具列）
+// ------------------------------------------------------------------------------
+.nraft-sidebar:not(.nraft-sidebar--rail) {
+  background: var(--gm-surface-shell) !important;
+  color: var(--gm-on-surface);
+  padding: 6px 12px 12px;
+  gap: 8px;
+
+  // 4.1 頂部單行工作區切換膠囊
+  .nui-ws-header-container {
+    position: relative;
+    padding: 0;
+    margin: 0 0 2px;
+  }
+
+  .nraft-sidebar__ws-pill-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 4px 6px 4px 8px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+  }
+
+  .nraft-sidebar__workspace-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+    padding: 2px 4px;
+    cursor: pointer;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent !important;
+
+    .nui-ws-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .nui-ws-title {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .nui-ws-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gm-on-surface);
+      letter-spacing: -0.01em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .nraft-sidebar__ws-trigger,
+  .nui-ws-chevron {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface);
+    }
+
+    &.is-open svg {
+      transform: rotate(180deg);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+  }
+
+  // 工作區下拉浮層
+  .nui-ws-switcher-dropdown {
+    background: var(--gm-surface-elevated);
+    color: var(--gm-on-surface);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-xl, 20px);
+    box-shadow: var(--gm-elevation-3);
+    padding: 8px;
+
+    .ws-dropdown-header {
+      padding: 8px 10px 10px;
+      border-bottom: 1px solid var(--gm-outline-variant);
+      margin-bottom: 6px;
+    }
+
+    .ws-current-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gm-on-primary-container);
+      background: var(--gm-primary-container);
+      padding: 2px 8px;
+      border-radius: var(--gm-radius-pill, 9999px);
+    }
+
+    .ws-current-name {
+      color: var(--gm-on-surface);
+      font-weight: 600;
+    }
+
+    .ws-settings-btn {
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .ws-section-label {
+      color: var(--gm-on-surface-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 10px 4px;
+    }
+
+    .ws-dropdown-item {
+      border-radius: var(--gm-radius-md, 12px);
+      color: var(--gm-on-surface);
+      padding: 8px 10px;
+      transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+
+      &.active {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        font-weight: 600;
+      }
+
+      .ws-item-members-hint {
+        color: var(--gm-on-surface-muted);
+      }
+
+      .ws-check {
+        color: var(--gm-primary);
+        display: inline-flex;
+        align-items: center;
+      }
+    }
+
+    .ws-dropdown-divider {
+      background: var(--gm-outline-variant);
+    }
+
+    .ws-action-btn {
+      border-radius: var(--gm-radius-md, 12px);
+      color: var(--gm-on-surface);
+      transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover:not(.ws-action-note) {
+        background: var(--gm-surface-container-high);
+      }
+    }
+
+    .ws-action-note {
+      opacity: 0.78;
+      cursor: default;
+      font-size: 11.5px;
+      padding: 6px 10px;
+      color: var(--gm-on-surface-muted);
+      line-height: 1.45;
+    }
+  }
+
+  // 4.2 標誌性 Gemini 膠囊主 CTA「+ 新增文件」
+  .nraft-sidebar__new-doc-row {
+    width: 100%;
+    height: 40px;
+    padding: 0 16px;
+    margin: 2px 0 6px;
+    border: 1px solid transparent;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
+    font-size: 13.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    box-shadow: none;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      box-shadow: var(--gm-elevation-1);
+    }
+
+    &:active {
+      transform: scale(0.985);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+  }
+
+  // 4.3 五大主導航全圓角膠囊
+  .nraft-sidebar__nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 6px;
+  }
+
+  .nraft-sidebar__nav-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &--with-badge {
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &--active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-weight: 600;
+
+      &:hover {
+        background: color-mix(in oklab, var(--gm-primary-container) 88%, var(--gm-primary));
+        color: var(--gm-on-primary-container);
+      }
+
+      .trash-count-badge {
+        background: color-mix(in oklab, var(--gm-on-primary-container) 14%, transparent);
+        color: var(--gm-on-primary-container);
+      }
+    }
+
+    .nav-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .nav-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .nraft-sidebar__nav-item-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .trash-count-badge,
+  .folder-doc-count {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--gm-on-surface-muted);
+    background: var(--gm-surface-container-high);
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 1px 7px;
+    flex-shrink: 0;
+  }
+
+  // 4.4 滾動分區（收藏 / 資料夾 / 標籤 / 知識視覺化）
+  .nraft-sidebar__scroll-area {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-right: 2px;
+  }
+
+  .nraft-sidebar__section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    &--tags {
+      position: relative;
+    }
+  }
+
+  .nraft-sidebar__section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px 4px 12px;
+
+    &--clickable {
+      cursor: pointer;
+    }
+
+    .section-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--gm-on-surface-muted);
+    }
+  }
+
+  .nraft-sidebar__section-action-btn {
+    background: transparent;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 3px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-primary);
+    }
+  }
+
+  .nraft-sidebar__section-plus-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .section-hint {
+    font-size: 12px;
+    color: var(--gm-on-surface-muted);
+    padding: 4px 12px 6px;
+    line-height: 1.45;
+
+    &--clickable {
+      cursor: pointer;
+      border-radius: var(--gm-radius-sm, 8px);
+
+      &:hover {
+        color: var(--gm-on-surface-variant);
+        background: var(--gm-surface-container-high);
+      }
+    }
+  }
+
+  // 新增資料夾表單
+  .nraft-sidebar-new-folder-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 4px 8px;
+  }
+
+  .nraft-sidebar-new-folder-input {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    color: var(--gm-on-surface);
+    background: var(--gm-surface-canvas);
+    border: 1px solid var(--gm-outline);
+    border-radius: var(--gm-radius-sm, 8px);
+    outline: none;
+    transition: border-color var(--gm-duration-fast, 150ms) ease, box-shadow var(--gm-duration-fast, 150ms) ease;
+
+    &::placeholder {
+      color: var(--gm-on-surface-muted);
+    }
+
+    &:focus {
+      border-color: var(--gm-primary);
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+    }
+  }
+
+  .nraft-sidebar-new-folder-btn {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-primary);
+    color: var(--gm-on-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color var(--gm-duration-fast, 150ms) ease;
+
+    &:hover {
+      background: var(--gm-primary-hover);
+    }
+  }
+
+  // 4.5 資料夾樹與文件列
+  .nraft-sidebar__folder-tree-node {
+    padding-left: calc(var(--folder-depth, 0) * 14px);
+  }
+
+  .nraft-sidebar__folder-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 10px 6px 8px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+
+      .nraft-sidebar__folder-more-btn {
+        opacity: 1;
+      }
+    }
+
+    &.active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-weight: 600;
+
+      .folder-doc-count {
+        background: color-mix(in oklab, var(--gm-on-primary-container) 14%, transparent);
+        color: var(--gm-on-primary-container);
+      }
+    }
+
+    &.drag-over {
+      background: var(--gm-primary-container);
+      outline: 1.5px dashed var(--gm-primary);
+      outline-offset: -1.5px;
+    }
+  }
+
+  .nraft-sidebar__folder-row-main {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+
+    .folder-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .folder-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .nraft-sidebar__folder-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .folder-expand-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      background-color var(--gm-duration-fast, 150ms) ease;
+
+    &:hover {
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface);
+    }
+
+    &.expanded {
+      transform: rotate(90deg);
+    }
+  }
+
+  .nraft-sidebar__folder-more-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition:
+      opacity var(--gm-duration-fast, 150ms) ease,
+      background-color var(--gm-duration-fast, 150ms) ease,
+      color var(--gm-duration-fast, 150ms) ease;
+
+    &:hover,
+    &:focus-visible {
+      opacity: 1;
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nraft-sidebar__folder-children {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 20px;
+    margin-top: 2px;
+  }
+
+  .nraft-sidebar__doc-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+    font-size: 13px;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &--active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-weight: 600;
+    }
+
+    .doc-icon {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      opacity: 0.78;
+    }
+
+    .doc-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  .nraft-sidebar__doc-item-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nraft-sidebar__unstar-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-warning);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+
+    .nraft-sidebar__star-svg {
+      fill: currentColor;
+    }
+
+    &:hover {
+      background: var(--gm-surface-container-highest);
+    }
+  }
+
+  // 標籤列與標籤浮層
+  .nraft-sidebar__tag-row {
+    .tag-hash-icon {
+      color: var(--gm-primary);
+      font-weight: 700;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+  }
+
+  .nui-tag-search-popover {
+    background: var(--gm-surface-elevated);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-xl, 20px);
+    box-shadow: var(--gm-elevation-3);
+    color: var(--gm-on-surface);
+
+    .popover-search-input {
+      color: var(--gm-on-surface);
+
+      &::placeholder {
+        color: var(--gm-on-surface-muted);
+      }
+    }
+
+    .popover-tag-item {
+      border-radius: var(--gm-radius-sm, 8px);
+      color: var(--gm-on-surface);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+
+      &--active {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+    }
+  }
+
+  // 知識視覺化區塊
+  .nraft-sidebar__viz-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 2px 4px;
+  }
+
+  .nraft-sidebar__viz-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: var(--gm-radius-md, 12px);
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface-variant);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface);
+    }
+
+    &.active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-weight: 600;
+    }
+  }
+
+  // 4.6 底部精緻工具列（保留設定／桌面版／備份／邀請／中性低調登出膠囊）
+  .nraft-sidebar__nui-bottom-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 4px 2px;
+    margin-top: auto;
+    border-top: 1px solid var(--gm-outline-variant);
+    background: transparent;
+
+    .nui-bottom-icons {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .tool-icon {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: none;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        opacity var(--gm-duration-fast, 150ms) ease;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+
+      &.is-loading {
+        opacity: 0.55;
+        cursor: wait;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+    }
+
+    // 中性低調登出膠囊（不再裸露刺眼紅字，僅於 hover 呈現柔和 Danger Tonal 提示）
+    .nui-logout-btn {
+      height: 30px;
+      padding: 0 12px;
+      border: none;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: transparent;
+      color: var(--gm-on-surface-variant) !important;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-danger-container);
+        color: var(--gm-on-danger-container) !important;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+    }
+  }
+}
+
+// 電腦桌面版安裝引導彈窗（雙主題 Token 化）
+.nraft-desktop-app-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 12000;
+}
+
+.nraft-desktop-app-modal {
+  width: min(440px, 92vw);
+  border-radius: var(--gm-radius-dialog, 28px);
+  padding: 24px;
+  background: var(--gm-surface-elevated);
+  color: var(--gm-on-surface);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--gm-on-surface);
+  }
+
+  &__close {
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  &__desc {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--gm-on-surface-variant);
+    margin: 0 0 12px;
+  }
+
+  &__list {
+    margin: 0 0 18px;
+    padding-left: 18px;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--gm-on-surface);
+  }
+
+  &__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  &__btn {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--gm-duration-fast, 150ms) ease;
+
+    &--secondary {
+      border: 1px solid var(--gm-outline);
+      background: transparent;
+      color: var(--gm-on-surface);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+    }
+
+    &--primary {
+      border: none;
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+
+      &:hover {
+        background: var(--gm-primary-hover);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 5. TabBar 單層 48px 無底線頂欄、全圓角搜尋膠囊、24px Quick Open 浮層、Primary 分享鈕
+// ------------------------------------------------------------------------------
+.nraft-tabbar {
+  background: var(--gm-surface-shell) !important;
+  border-bottom: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--gm-on-surface);
+
+  &__mobile-left-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  &__logo-btn {
+    border-radius: var(--gm-radius-pill, 9999px);
+
+    &:hover {
+      background: var(--gm-surface-container-high) !important;
+    }
+  }
+
+  .nui-sidebar-toggle-btn,
+  .nui-right-sidebar-toggle-btn,
+  .nui-header-icon-circle-btn {
+    border-radius: var(--gm-radius-pill, 9999px) !important;
+    color: var(--gm-on-surface-variant) !important;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized) !important;
+
+    &:hover {
+      background: var(--gm-surface-container-high) !important;
+      color: var(--gm-on-surface) !important;
+    }
+
+    &.active {
+      background: var(--gm-primary-container) !important;
+      color: var(--gm-on-primary-container) !important;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary) !important;
+      outline-offset: 2px !important;
+    }
+  }
+
+  // 全圓角 Gemini 搜尋膠囊
+  .nui-topbar-center {
+    .nui-search-pill {
+      height: 36px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-surface-container-high);
+      border: 1px solid transparent;
+      padding: 0 14px;
+      gap: 10px;
+      box-shadow: none;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container-highest);
+        border-color: transparent;
+        box-shadow: none;
+      }
+
+      &:focus-within,
+      &--focused {
+        background: var(--gm-surface-elevated);
+        border-color: var(--gm-primary);
+        box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+      }
+
+      .search-lens {
+        color: var(--gm-on-surface-variant);
+      }
+
+      .nui-search-pill-input {
+        color: var(--gm-on-surface);
+        font-size: 13.5px;
+
+        &::placeholder {
+          color: var(--gm-on-surface-muted);
+        }
+      }
+
+      .nui-search-shortcut {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--gm-on-surface-muted);
+        background: var(--gm-surface-container-low);
+        border: 1px solid var(--gm-outline-variant);
+        border-radius: var(--gm-radius-sm, 8px);
+        padding: 2px 6px;
+      }
+
+      .nui-search-clear {
+        width: 22px;
+        height: 22px;
+        border-radius: var(--gm-radius-pill, 9999px);
+        color: var(--gm-on-surface-muted);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+
+        &:hover {
+          background: var(--gm-surface-container-high);
+          color: var(--gm-on-surface);
+        }
+      }
+    }
+  }
+
+  // 24px 圓角 Gemini Quick Open 浮層
+  .nui-quick-open-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(520px, 92vw);
+    max-height: 420px;
+    overflow-y: auto;
+    background: var(--gm-surface-elevated);
+    color: var(--gm-on-surface);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-panel, 24px);
+    box-shadow: var(--gm-elevation-3);
+    padding: 10px;
+    z-index: 9500;
+
+    &__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--gm-on-surface-muted);
+      padding: 4px 12px 8px;
+    }
+
+    &__hint {
+      font-weight: 500;
+    }
+
+    &__list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+  }
+
+  .nui-quick-open-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--gm-radius-md, 12px);
+    cursor: pointer;
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+
+    &__main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    &__icon {
+      color: var(--gm-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    &__content {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .quick-open-doc-title {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--gm-on-surface);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .quick-open-doc-snippet {
+      font-size: 12px;
+      color: var(--gm-on-surface-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 1px;
+    }
+
+    &__tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gm-on-primary-container);
+      background: var(--gm-primary-container);
+      padding: 2px 8px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      flex-shrink: 0;
+    }
+  }
+
+  .nui-quick-open-empty {
+    padding: 22px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--gm-on-surface-muted);
+  }
+
+  // 右側動作區：頭像與 Google Blue Gemini Primary 分享膠囊
+  &__right {
+    .nui-user-avatar-badge {
+      width: 26px;
+      height: 26px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-size: 11.5px;
+      font-weight: 700;
+      box-shadow: none;
+      border: 1px solid var(--gm-outline-variant);
+
+      &:hover {
+        transform: scale(1.06);
+        box-shadow: var(--gm-elevation-1);
+      }
+    }
+
+    .nui-header-share-pill-btn {
+      height: 32px;
+      padding: 0 14px;
+      gap: 6px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      border: none;
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: none;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary-hover);
+        box-shadow: var(--gm-elevation-1);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+    }
+
+    .nui-right-sidebar-menu-btn {
+      border-radius: var(--gm-radius-pill, 9999px);
+      color: var(--gm-on-surface-variant);
+
+      &:hover,
+      &.is-active {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .nui-right-sidebar-mode-menu {
+      background: var(--gm-surface-elevated);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-lg, 16px);
+      box-shadow: var(--gm-elevation-3);
+      color: var(--gm-on-surface);
+
+      &__label {
+        color: var(--gm-on-surface-muted);
+      }
+
+      &__item {
+        border-radius: var(--gm-radius-sm, 8px);
+        color: var(--gm-on-surface);
+
+        &:hover {
+          background: var(--gm-surface-container-high);
+        }
+
+        &.is-selected {
+          background: var(--gm-primary-container);
+          color: var(--gm-on-primary-container);
+        }
+      }
+    }
+  }
+
+  // 麵包屑導航（平滑對齊過渡 + 膠囊互動）
+  .nraft-breadcrumb-nav {
+    transition: left var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized);
+
+    .nraft-breadcrumb-separator {
+      color: var(--gm-on-surface-muted);
+    }
+
+    .nraft-breadcrumb-item {
+      border-radius: var(--gm-radius-pill, 9999px);
+      color: var(--gm-on-surface-variant);
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+
+      &--current {
+        cursor: pointer;
+        color: var(--gm-on-surface);
+        font-weight: 600;
+      }
+    }
+  }
+}

@@ -1,17 +1,32 @@
 import { h, ComponentChildren, VNode } from 'preact';
+import { useRef } from 'preact/hooks';
 
 export interface LineIconProps {
   size?: number;
   strokeWidth?: number;
   class?: string;
+  className?: string;
+}
+
+export interface GeminiSparkleIconProps extends LineIconProps {
+  gradient?: boolean;
+}
+
+let geminiSparkleGradSeq = 0;
+
+function mergeIconClass(classProp?: string, classNameProp?: string): string | undefined {
+  const merged = [classNameProp, classProp].filter(Boolean).join(' ').trim();
+  return merged || undefined;
 }
 
 function Svg({
   size = 16,
-  strokeWidth = 1.8,
-  class: className,
+  strokeWidth = 1.75,
+  class: classProp,
+  className: classNameProp,
   children,
 }: LineIconProps & { children: ComponentChildren }) {
+  const resolvedClass = mergeIconClass(classProp, classNameProp);
   return (
     <svg
       width={size}
@@ -22,7 +37,7 @@ function Svg({
       stroke-width={strokeWidth}
       stroke-linecap="round"
       stroke-linejoin="round"
-      class={className}
+      class={resolvedClass}
       aria-hidden="true"
       style={{ display: 'inline-block', flexShrink: 0, verticalAlign: 'middle' }}
     >
@@ -30,6 +45,54 @@ function Svg({
     </svg>
   );
 }
+
+/**
+ * Gemini 四芒星品牌向量圖示：每個實例配置獨立 <linearGradient> ID，避免同頁多實例 DOM ID 衝突。
+ */
+export const GeminiSparkleIcon = ({
+  size = 16,
+  strokeWidth = 1.75,
+  class: classProp,
+  className: classNameProp,
+  gradient = true,
+}: GeminiSparkleIconProps) => {
+  const gradIdRef = useRef<string | null>(null);
+  if (!gradIdRef.current) {
+    gradIdRef.current = `gm-sparkle-grad-${++geminiSparkleGradSeq}`;
+  }
+  const gradId = gradIdRef.current;
+  const resolvedClass = mergeIconClass(classProp, classNameProp);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      class={resolvedClass}
+      aria-hidden="true"
+      style={{ display: 'inline-block', flexShrink: 0, verticalAlign: 'middle' }}
+    >
+      {gradient && (
+        <defs>
+          <linearGradient id={gradId} x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#4285F4" />
+            <stop offset="50%" stop-color="#9B72CB" />
+            <stop offset="100%" stop-color="#D96570" />
+          </linearGradient>
+        </defs>
+      )}
+      <path
+        d="M12 2C12.7 7.1 16.9 11.3 22 12C16.9 12.7 12.7 16.9 12 22C11.3 16.9 7.1 12.7 2 12C7.1 11.3 11.3 7.1 12 2Z"
+        fill={gradient ? `url(#${gradId})` : 'none'}
+        stroke={gradient ? 'none' : 'currentColor'}
+        stroke-width={gradient ? undefined : strokeWidth}
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+};
 
 export const CalendarIcon = (p: LineIconProps) => (
   <Svg {...p}>
@@ -376,6 +439,231 @@ export const PlusSquareIcon = (p: LineIconProps) => (
   </Svg>
 );
 
+export const SidebarToggleIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="3" />
+    <line x1="9" y1="3" x2="9" y2="21" />
+  </Svg>
+);
+
+export const PlusIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </Svg>
+);
+
+export const ChevronRightIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="m9 18 6-6-6-6" />
+  </Svg>
+);
+
+export const MoreHorizontalIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="1" fill="currentColor" />
+    <circle cx="12" cy="12" r="1" fill="currentColor" />
+    <circle cx="19" cy="12" r="1" fill="currentColor" />
+  </Svg>
+);
+
+export const CloseIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </Svg>
+);
+
+export const HomeIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M3 9.5 12 3l9 6.5V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5Z" />
+    <polyline points="9 22 9 12 15 12 15 22" />
+  </Svg>
+);
+
+export const CheckSquareIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <polyline points="9 11 12 14 22 4" />
+    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+  </Svg>
+);
+
+export const UsersIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </Svg>
+);
+
+export const TrashIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <polyline points="3 6 5 6 21 6" />
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    <line x1="10" y1="11" x2="10" y2="17" />
+    <line x1="14" y1="11" x2="14" y2="17" />
+  </Svg>
+);
+
+export const BellIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+  </Svg>
+);
+
+export const BellOffIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" />
+    <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" />
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    <line x1="2" y1="2" x2="22" y2="22" />
+  </Svg>
+);
+
+export const ShareIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <circle cx="18" cy="5" r="3" />
+    <circle cx="6" cy="12" r="3" />
+    <circle cx="18" cy="19" r="3" />
+    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+  </Svg>
+);
+
+export const GraphIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="5" r="2.5" />
+    <circle cx="5" cy="18" r="2.5" />
+    <circle cx="19" cy="18" r="2.5" />
+    <line x1="10.7" y1="7.2" x2="6.3" y2="15.8" />
+    <line x1="13.3" y1="7.2" x2="17.7" y2="15.8" />
+    <line x1="7.5" y1="18" x2="16.5" y2="18" />
+  </Svg>
+);
+
+export const MindmapIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <rect x="2.5" y="9.5" width="5.5" height="5" rx="1.5" />
+    <rect x="16" y="3.5" width="5.5" height="4.5" rx="1.5" />
+    <rect x="16" y="10" width="5.5" height="4" rx="1.5" />
+    <rect x="16" y="16" width="5.5" height="4.5" rx="1.5" />
+    <path d="M8 12h8" />
+    <path d="M8 12c3 0 3-6.25 8-6.25" />
+    <path d="M8 12c3 0 3 6.25 8 6.25" />
+  </Svg>
+);
+
+export const ArrowLeftIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
+  </Svg>
+);
+
+export const OutlineListIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <line x1="4" y1="6" x2="20" y2="6" />
+    <line x1="8" y1="12" x2="20" y2="12" />
+    <line x1="8" y1="18" x2="17" y2="18" />
+    <circle cx="4.5" cy="12" r="0.8" fill="currentColor" />
+    <circle cx="4.5" cy="18" r="0.8" fill="currentColor" />
+  </Svg>
+);
+
+export const MaximizeIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <polyline points="15 3 21 3 21 9" />
+    <polyline points="9 21 3 21 3 15" />
+    <line x1="21" y1="3" x2="14" y2="10" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </Svg>
+);
+
+export const MinimizeIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <polyline points="4 14 10 14 10 20" />
+    <polyline points="20 10 14 10 14 4" />
+    <line x1="14" y1="10" x2="21" y2="3" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </Svg>
+);
+
+export const CopyIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </Svg>
+);
+
+export const StopSquareIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+  </Svg>
+);
+
+export const AtSignIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94" />
+  </Svg>
+);
+
+export const SquarePenIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.375-9.375Z" />
+  </Svg>
+);
+
+export const HistoryIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+    <path d="M12 7v5l3 2" />
+  </Svg>
+);
+
+export const DownloadIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </Svg>
+);
+
+export const InfoIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="16" x2="12" y2="12" />
+    <line x1="12" y1="8" x2="12.01" y2="8" />
+  </Svg>
+);
+
+export const ChevronsUpDownIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <path d="m7 15 5 5 5-5" />
+    <path d="m7 9 5-5 5 5" />
+  </Svg>
+);
+
+export const AlarmClockIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="13" r="8" />
+    <path d="M12 9v4l2 2" />
+    <path d="M5 3 2 6" />
+    <path d="m22 6-3-3" />
+  </Svg>
+);
+
+export const StarIcon = (p: LineIconProps) => (
+  <Svg {...p}>
+    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+  </Svg>
+);
+
 const ICON_MAP: Record<string, (p: LineIconProps) => VNode> = {
   calendar: CalendarIcon,
   '📅': CalendarIcon,
@@ -456,6 +744,23 @@ const ICON_MAP: Record<string, (p: LineIconProps) => VNode> = {
   '🔄': RefreshIcon,
   ruler: RulerIcon,
   '📐': RulerIcon,
+  home: HomeIcon,
+  'check-square': CheckSquareIcon,
+  users: UsersIcon,
+  trash: TrashIcon,
+  '🗑️': TrashIcon,
+  bell: BellIcon,
+  share: ShareIcon,
+  graph: GraphIcon,
+  mindmap: MindmapIcon,
+  plus: PlusIcon,
+  close: CloseIcon,
+  copy: CopyIcon,
+  download: DownloadIcon,
+  history: HistoryIcon,
+  'at-sign': AtSignIcon,
+  'square-pen': SquarePenIcon,
+  'gemini-sparkle': GeminiSparkleIcon,
 };
 
 /**
@@ -465,11 +770,13 @@ const ICON_MAP: Record<string, (p: LineIconProps) => VNode> = {
 export function LineIcon({
   value,
   size = 16,
-  strokeWidth = 1.8,
-  class: className,
+  strokeWidth = 1.75,
+  class: classProp,
+  className: classNameProp,
 }: LineIconProps & { value: string | VNode | undefined | null }) {
+  const resolvedClass = mergeIconClass(classProp, classNameProp);
   if (!value) {
-    return <PuzzleIcon size={size} strokeWidth={strokeWidth} class={className} />;
+    return <PuzzleIcon size={size} strokeWidth={strokeWidth} class={resolvedClass} />;
   }
   if (typeof value !== 'string') {
     return value;
@@ -477,17 +784,17 @@ export function LineIcon({
   const normalized = value.trim();
   const Comp = ICON_MAP[normalized] || ICON_MAP[normalized.toLowerCase()];
   if (Comp) {
-    return <Comp size={size} strokeWidth={strokeWidth} class={className} />;
+    return <Comp size={size} strokeWidth={strokeWidth} class={resolvedClass} />;
   }
   // 非表情符號的一般文字縮寫（如 H1, H2, </>, “ 等編輯器文字標記）維持文字顯示
   if (!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(normalized)) {
-    return <span class={className}>{normalized}</span>;
+    return <span class={resolvedClass}>{normalized}</span>;
   }
-  return <PuzzleIcon size={size} strokeWidth={strokeWidth} class={className} />;
+  return <PuzzleIcon size={size} strokeWidth={strokeWidth} class={resolvedClass} />;
 }
 
 /**
  * 供 contenteditable HTML 插入日期提及標籤使用的精簡線段日曆 SVG 字串。
  */
 export const INLINE_CALENDAR_SVG_HTML =
-  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-2px;margin-right:4px"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-2px;margin-right:4px"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';

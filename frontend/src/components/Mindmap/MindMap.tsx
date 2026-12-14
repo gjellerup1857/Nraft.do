@@ -3,27 +3,89 @@ import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
 import * as d3 from 'd3';
 import { MindmapNode } from '../../types';
 import { truncateGraphLabel } from '../Graph/KnowledgeGraph';
+import { MindmapIcon, MaximizeIcon } from '../Common/LineIcons';
 
 interface MindMapProps {
   data: MindmapNode | null;
   onDocClick: (docId: string) => void;
 }
 
+type MindMapDensity = 'comfortable' | 'compact';
+
+const BRANCH_PALETTE_SIZE = 6;
+const DENSITY_NODE_SIZE: Record<MindMapDensity, [number, number]> = {
+  comfortable: [52, 232],
+  compact: [34, 184],
+};
+
+/**
+ * 估算 SVG 標籤像素寬度（零 layout thrashing 且完全相容無 getBBox 之測試環境）
+ */
+function estimateSvgLabelWidth(text: string, fontSize = 13): number {
+  let units = 0;
+  for (const ch of Array.from(text)) {
+    if (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch)) {
+      units += 1.02;
+    } else if (/[A-ZMW@]/.test(ch)) {
+      units += 0.72;
+    } else if (/[il1.,:;!|() ]/.test(ch)) {
+      units += 0.38;
+    } else {
+      units += 0.6;
+    }
+  }
+  return Math.ceil(units * fontSize);
+}
+
 export function MindMap({ data, onDocClick }: MindMapProps) {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const tooltipTitleRef = useRef<HTMLElement | null>(null);
+  const tooltipHintRef = useRef<HTMLSpanElement | null>(null);
+
   const zoomBehaviorRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const fitViewRef = useRef<((animate?: boolean) => void) | null>(null);
   const expandAllRef = useRef<(() => void) | null>(null);
+  const applyDensityRef = useRef<((nextDensity: MindMapDensity) => void) | null>(null);
   const onDocClickRef = useRef(onDocClick);
   onDocClickRef.current = onDocClick;
 
   const [zoomPercent, setZoomPercent] = useState<number>(100);
-  const [hoverInfo, setHoverInfo] = useState<{ name: string; type: 'folder' | 'doc'; x: number; y: number } | null>(
-    null
-  );
+  const [density, setDensity] = useState<MindMapDensity>('comfortable');
+  const densityRef = useRef<MindMapDensity>(density);
+  densityRef.current = density;
+
   const viewportRef = useRef<{ width: number; height: number }>({ width: 960, height: 640 });
   const hasFittedRealSizeRef = useRef<boolean>(false);
+
+  const hideTooltip = useCallback(() => {
+    const el = tooltipRef.current;
+    if (!el) return;
+    el.classList.remove('is-visible');
+    el.setAttribute('aria-hidden', 'true');
+  }, []);
+
+  const showTooltip = useCallback((name: string, type: 'folder' | 'doc', x: number, y: number) => {
+    const el = tooltipRef.current;
+    if (!el) return;
+    const curW = viewportRef.current.width;
+    const curH = viewportRef.current.height;
+    const clampedX = Math.min(Math.max(14, x + 18), Math.max(14, curW - 268));
+    const clampedY = Math.min(Math.max(14, y + 18), Math.max(14, curH - 88));
+
+    el.style.left = `${clampedX}px`;
+    el.style.top = `${clampedY}px`;
+    if (tooltipTitleRef.current) {
+      tooltipTitleRef.current.textContent = name || '未命名';
+    }
+    if (tooltipHintRef.current) {
+      tooltipHintRef.current.textContent =
+        type === 'doc' ? '點擊開啟此筆記' : '點擊折疊或展開此資料夾';
+    }
+    el.classList.add('is-visible');
+    el.setAttribute('aria-hidden', 'false');
+  }, []);
 
   // ResizeObserver 動態適配滿版容器尺寸（僅更新 viewBox，絕不銷毀樹狀折疊狀態與手動縮放）
   useEffect(() => {
@@ -61,9 +123,14 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     };
   }, []);
 
+  // 切換「寬鬆 / 緊湊」版型密度：僅更新 nodeSize 並重排，嚴格保留既有節點折疊狀態
+  useEffect(() => {
+    applyDensityRef.current?.(density);
+  }, [density]);
+
   useEffect(() => {
     if (!svgRef.current || !canvasRef.current) return;
-    setHoverInfo(null);
+    hideTooltip();
 
     const rect = canvasRef.current.getBoundingClientRect();
     const rawW = Math.round(rect.width || canvasRef.current.clientWidth || 0);
@@ -82,6 +149,7 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     if (!data) {
       fitViewRef.current = null;
       expandAllRef.current = null;
+      applyDensityRef.current = null;
       svgSelection
         .append('text')
         .attr('class', 'nraft-graph-empty-text')
@@ -94,6 +162,8 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     }
 
     const g = svgSelection.append('g').attr('class', 'nraft-mindmap-viewport');
+    const linksGroup = g.append('g').attr('class', 'nraft-mindmap-links');
+    const nodesGroup = g.append('g').attr('class', 'nraft-mindmap-nodes');
 
     // 平移縮放支援（改由 zoom.transform 驅動，徹底消除初始偏移與拖曳跳動）
     const zoom = d3
@@ -101,13 +171,46 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
       .scaleExtent([0.25, 3])
       .on('zoom', (event) => {
         g.attr('transform', event.transform);
-        setZoomPercent(Math.round((event.transform?.k || 1) * 100));
+        const nextPct = Math.round((event.transform?.k || 1) * 100);
+        setZoomPercent((prev) => (prev === nextPct ? prev : nextPct));
       });
     zoomBehaviorRef.current = zoom;
     svgSelection.call(zoom);
 
     const root = d3.hierarchy<any>(data);
-    const treeLayout = d3.tree<any>().nodeSize([44, 210]);
+    const treeLayout = d3.tree<any>().nodeSize(DENSITY_NODE_SIZE[densityRef.current]);
+
+    const getNodeKey = (d: any): string => {
+      if (d._stableKey) return d._stableKey;
+      const rawId = d.data?.id;
+      d._stableKey = rawId ? `${d.data?.type || 'folder'}:${rawId}` : 'mindmap-root';
+      return d._stableKey;
+    };
+
+    // 預先錨定一級分支索引，確保折疊／展開時枝幹配色穩定不跳動
+    const topBranchIndexMap = new Map<string, number>();
+    (root.children || []).forEach((child, idx) => {
+      topBranchIndexMap.set(getNodeKey(child), idx % BRANCH_PALETTE_SIZE);
+    });
+
+    const getBranchIndex = (d: any): number => {
+      if (d.depth === 0) return -1;
+      let cur = d;
+      while (cur.parent && cur.depth > 1) {
+        cur = cur.parent;
+      }
+      return topBranchIndexMap.get(getNodeKey(cur)) ?? 0;
+    };
+
+    const getNodeDisplayLabel = (d: any) => {
+      const base = truncateGraphLabel(d.data.name || '未命名', 24);
+      if (d._children && d._children.length > 0) {
+        return `${base} (+${d._children.length})`;
+      }
+      return base;
+    };
+
+    const isPillNode = (d: any) => d.depth === 0 || d.data?.type !== 'doc';
 
     const fitTreeToView = (animate = false) => {
       const descendants = root.descendants();
@@ -123,18 +226,18 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
       for (const d of descendants) {
         const px = d.y || 0;
         const py = d.x || 0;
-        const hasKids = Boolean(d.children || (d as any)._children);
-        const leftPad = hasKids ? 150 : 28;
-        const rightPad = hasKids ? 36 : 200;
+        const hasKids = Boolean(d.children || (d as any)._children || d.depth === 0);
+        const leftPad = hasKids ? 180 : 32;
+        const rightPad = hasKids ? 36 : 210;
         minX = Math.min(minX, px - leftPad);
         maxX = Math.max(maxX, px + rightPad);
-        minY = Math.min(minY, py - 28);
-        maxY = Math.max(maxY, py + 28);
+        minY = Math.min(minY, py - 32);
+        maxY = Math.max(maxY, py + 32);
       }
 
       const contentW = Math.max(180, maxX - minX);
       const contentH = Math.max(120, maxY - minY);
-      const pad = 48;
+      const pad = 54;
       const scale = Math.min(1.15, Math.max(0.38, Math.min((curW - pad * 2) / contentW, (curH - pad * 2) / contentH)));
       const midX = (minX + maxX) / 2;
       const midY = (minY + maxY) / 2;
@@ -149,52 +252,44 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
       }
     };
 
-    const getNodeKey = (d: any): string => {
-      if (d._stableKey) return d._stableKey;
-      const rawId = d.data?.id;
-      d._stableKey = rawId ? `${d.data?.type || 'folder'}:${rawId}` : 'mindmap-root';
-      return d._stableKey;
-    };
-
-    const getNodeDisplayLabel = (d: any) => {
-      const base = truncateGraphLabel(d.data.name || '未命名', 24);
-      if (d._children && d._children.length > 0) {
-        return `${base} (+${d._children.length})`;
-      }
-      return base;
-    };
-
     const update = () => {
       treeLayout(root);
 
       const nodes = root.descendants();
       const links = root.links();
 
-      // 繪製樹狀水平貝茲曲線
-      const link = g
+      // 1. 繪製柔和 Gemini 層級枝幹水平貝茲曲線（依深度漸細線寬）
+      const link = linksGroup
         .selectAll<SVGPathElement, any>('path.link')
         .data(links, (d: any) => getNodeKey(d.target));
 
       link
         .enter()
         .append('path')
-        .attr('class', 'link nraft-mindmap-link')
         .attr('fill', 'none')
-        .attr('stroke-width', 2)
         .merge(link as any)
+        .attr('class', (d: any) => {
+          const branchIdx = getBranchIndex(d.target);
+          return `link nraft-mindmap-link nraft-mindmap-link--branch-${branchIdx}`;
+        })
+        .attr('stroke-width', (d: any) => {
+          const depth = d.target?.depth ?? 1;
+          if (depth <= 1) return 2.6;
+          if (depth === 2) return 2.0;
+          return 1.5;
+        })
         .attr('d', d3.linkHorizontal<any, any>().x((d) => d.y).y((d) => d.x));
 
       link.exit().remove();
 
-      // 繪製節點群組
-      const node = g
+      // 2. 繪製節點群組（根節點與資料夾配圓角 Tonal 膠囊背景，文件為清爽輕節點）
+      const node = nodesGroup
         .selectAll<SVGGElement, any>('g.node')
         .data(nodes, (d: any) => getNodeKey(d));
 
       const nodeEnter = node
         .enter()
         .append('g')
-        .attr('class', (d: any) => `node nraft-mindmap-node nraft-mindmap-node--${d.data.type || 'folder'}`)
         .attr('transform', (d) => `translate(${d.y},${d.x})`)
         .style('cursor', 'pointer')
         .on('click', (_, d: any) => {
@@ -214,38 +309,73 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
         .on('mouseenter', (event, d: any) => {
           if (!canvasRef.current) return;
           const [x, y] = d3.pointer(event, canvasRef.current);
-          const curW = viewportRef.current.width;
-          const curH = viewportRef.current.height;
-          const clampedX = Math.min(Math.max(12, x + 16), Math.max(12, curW - 260));
-          const clampedY = Math.min(Math.max(12, y + 16), Math.max(12, curH - 80));
-          setHoverInfo({
-            name: d.data.name || '未命名',
-            type: d.data.type === 'doc' ? 'doc' : 'folder',
-            x: clampedX,
-            y: clampedY,
-          });
+          showTooltip(d.data.name || '未命名', d.data.type === 'doc' ? 'doc' : 'folder', x, y);
         })
-        .on('mouseleave', () => setHoverInfo(null));
+        .on('mousemove', (event, d: any) => {
+          if (!canvasRef.current) return;
+          const [x, y] = d3.pointer(event, canvasRef.current);
+          showTooltip(d.data.name || '未命名', d.data.type === 'doc' ? 'doc' : 'folder', x, y);
+        })
+        .on('mouseleave', () => hideTooltip());
 
       nodeEnter.append('title').text((d: any) => d.data.name || '未命名');
+
+      // 根節點與資料夾節點：圓角 Tonal 膠囊背景（rx="14" ry="14"）
+      nodeEnter
+        .filter((d: any) => isPillNode(d))
+        .append('rect')
+        .attr('class', 'nraft-mindmap-pill')
+        .attr('rx', 14)
+        .attr('ry', 14);
 
       nodeEnter
         .append('circle')
         .attr('class', 'nraft-mindmap-circle')
-        .attr('r', 7)
-        .attr('stroke-width', 2.2);
+        .attr('stroke-width', 2);
 
       nodeEnter
         .append('text')
         .attr('class', 'nraft-mindmap-label')
-        .attr('dy', '0.32em')
-        .attr('font-size', '13px');
+        .attr('dy', '0.33em');
 
       const nodeMerged = nodeEnter.merge(node as any);
-      nodeMerged.attr('transform', (d: any) => `translate(${d.y},${d.x})`);
+      nodeMerged
+        .attr('class', (d: any) => {
+          const typeCls = `nraft-mindmap-node--${d.data.type || 'folder'}`;
+          const branchIdx = getBranchIndex(d);
+          const branchCls =
+            d.depth === 0 ? 'nraft-mindmap-node--root' : `nraft-mindmap-node--branch-${branchIdx}`;
+          const collapsedCls = d._children && d._children.length > 0 ? ' nraft-mindmap-node--collapsed' : '';
+          return `node nraft-mindmap-node ${typeCls} ${branchCls}${collapsedCls}`;
+        })
+        .attr('transform', (d: any) => `translate(${d.y},${d.x})`);
+
+      // 更新膠囊背景幾何（含折疊後 (+N) 寬度即時自適應）
+      nodeMerged.each(function (d: any) {
+        if (!isPillNode(d)) return;
+        const pillSel = d3.select(this).select<SVGRectElement>('rect.nraft-mindmap-pill');
+        if (pillSel.empty()) return;
+        const isRoot = d.depth === 0;
+        const hasLeftLabel = Boolean(d.children || d._children || isRoot);
+        const labelText = getNodeDisplayLabel(d);
+        const fontSize = isRoot ? 13.5 : 13;
+        const labelW = estimateSvgLabelWidth(labelText, fontSize);
+        const pillH = isRoot ? 32 : 28;
+        const pillW = Math.max(66, labelW + 40);
+        const pillX = hasLeftLabel ? -(pillW - 14) : -14;
+
+        pillSel
+          .attr('x', pillX)
+          .attr('y', -pillH / 2)
+          .attr('width', pillW)
+          .attr('height', pillH)
+          .attr('rx', 14)
+          .attr('ry', 14);
+      });
 
       nodeMerged
-        .select('circle')
+        .select('circle.nraft-mindmap-circle')
+        .attr('r', (d: any) => (d.depth === 0 ? 6 : d.data.type === 'doc' ? 5.2 : 5.5))
         .attr('class', (d: any) => {
           if (d.data.type === 'doc') return 'nraft-mindmap-circle nraft-mindmap-circle--doc';
           return d._children
@@ -254,9 +384,10 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
         });
 
       nodeMerged
-        .select('text')
-        .attr('x', (d: any) => (d.children || d._children ? -13 : 13))
-        .attr('text-anchor', (d: any) => (d.children || d._children ? 'end' : 'start'))
+        .select('text.nraft-mindmap-label')
+        .attr('x', (d: any) => (d.children || d._children || d.depth === 0 ? -14 : 14))
+        .attr('text-anchor', (d: any) => (d.children || d._children || d.depth === 0 ? 'end' : 'start'))
+        .attr('font-size', (d: any) => (d.depth === 0 ? '13.5px' : '13px'))
         .attr('font-weight', (d: any) => (d.depth <= 1 ? 600 : 500))
         .text((d: any) => getNodeDisplayLabel(d));
 
@@ -264,6 +395,11 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
     };
 
     fitViewRef.current = fitTreeToView;
+    applyDensityRef.current = (nextDensity: MindMapDensity) => {
+      treeLayout.nodeSize(DENSITY_NODE_SIZE[nextDensity]);
+      update();
+      fitTreeToView(true);
+    };
     expandAllRef.current = () => {
       const expandRecursive = (n: any) => {
         if (n._children) {
@@ -281,7 +417,7 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
 
     update();
     fitTreeToView(false);
-  }, [data]);
+  }, [data, showTooltip, hideTooltip]);
 
   const handleZoomBy = useCallback((factor: number) => {
     if (!svgRef.current || !zoomBehaviorRef.current) return;
@@ -297,16 +433,35 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
   }, []);
 
   return (
-    <div class="nraft-visual-container" data-testid="mindmap-view">
+    <div class="nraft-visual-container nraft-visual-container--mindmap" data-testid="mindmap-view">
+      {/* 透明浮層頂欄：左上毛玻璃 HUD 膠囊 */}
       <div class="nraft-visual-container__toolbar">
-        <div class="nraft-visual-container__toolbar-left">
-          <span class="nraft-visual-container__title">層級心智導圖</span>
-          <span class="nraft-visual-container__hint">
-            點擊資料夾可折疊／展開，點擊筆記可直接開啟編輯
+        <div class="nraft-visual-container__toolbar-left nraft-visual-hud-pill">
+          <span class="nraft-visual-hud-pill__icon">
+            <MindmapIcon size={16} />
           </span>
-        </div>
-
-        <div class="nraft-visual-container__controls">
+          <span class="nraft-visual-container__title">層級心智導圖</span>
+          <span class="nraft-visual-hud-pill__divider" aria-hidden="true" />
+          <div class="nraft-visual-density-toggle" role="group" aria-label="心智圖版型密度">
+            <button
+              type="button"
+              class={`nraft-visual-density-toggle__btn ${density === 'comfortable' ? 'is-active' : ''}`}
+              aria-pressed={density === 'comfortable'}
+              onClick={() => setDensity('comfortable')}
+              title="切換為寬鬆版型"
+            >
+              寬鬆
+            </button>
+            <button
+              type="button"
+              class={`nraft-visual-density-toggle__btn ${density === 'compact' ? 'is-active' : ''}`}
+              aria-pressed={density === 'compact'}
+              onClick={() => setDensity('compact')}
+              title="切換為緊湊版型"
+            >
+              緊湊
+            </button>
+          </div>
           <button
             type="button"
             class="nraft-visual-container__ctrl-btn nraft-visual-container__ctrl-btn--text"
@@ -315,53 +470,57 @@ export function MindMap({ data, onDocClick }: MindMapProps) {
           >
             全部展開
           </button>
-          <button
-            type="button"
-            class="nraft-visual-container__ctrl-btn"
-            onClick={() => handleZoomBy(0.8)}
-            title="縮小視圖"
-            aria-label="縮小視圖"
-          >
-            −
-          </button>
-          <span class="nraft-visual-container__zoom-badge">{zoomPercent}%</span>
-          <button
-            type="button"
-            class="nraft-visual-container__ctrl-btn"
-            onClick={() => handleZoomBy(1.25)}
-            title="放大視圖"
-            aria-label="放大視圖"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            class="nraft-visual-container__ctrl-btn nraft-visual-container__ctrl-btn--text"
-            onClick={handleFitView}
-            title="自動置中並適應視窗大小"
-          >
-            適應畫面
-          </button>
+          <span class="nraft-visual-container__hint">點擊資料夾折疊・點擊筆記開啟</span>
         </div>
       </div>
 
+      {/* 滿版淡點陣互動畫布 */}
       <div ref={canvasRef} class="nraft-visual-container__canvas">
         <svg ref={svgRef} class="nraft-visual-container__svg" width="100%" height="100%" />
 
-        {hoverInfo && (
-          <div
-            class="nraft-visual-container__tooltip"
-            style={{
-              left: `${hoverInfo.x}px`,
-              top: `${hoverInfo.y}px`,
-            }}
-          >
-            <strong class="nraft-visual-container__tooltip-title">{hoverInfo.name}</strong>
-            <span class="nraft-visual-container__tooltip-hint">
-              {hoverInfo.type === 'doc' ? '點擊開啟此筆記' : '點擊折疊或展開此資料夾'}
-            </span>
-          </div>
-        )}
+        {/* 深淺色自適應毛玻璃 Tooltip */}
+        <div
+          ref={tooltipRef}
+          class="nraft-visual-container__tooltip"
+          role="tooltip"
+          aria-hidden="true"
+        >
+          <strong ref={tooltipTitleRef} class="nraft-visual-container__tooltip-title" />
+          <span ref={tooltipHintRef} class="nraft-visual-container__tooltip-hint" />
+        </div>
+      </div>
+
+      {/* 右下毛玻璃縮放控制膠囊 */}
+      <div class="nraft-visual-container__controls nraft-visual-hud-pill nraft-visual-hud-pill--controls">
+        <button
+          type="button"
+          class="nraft-visual-container__ctrl-btn"
+          onClick={() => handleZoomBy(0.8)}
+          title="縮小視圖"
+          aria-label="縮小視圖"
+        >
+          −
+        </button>
+        <span class="nraft-visual-container__zoom-badge">{zoomPercent}%</span>
+        <button
+          type="button"
+          class="nraft-visual-container__ctrl-btn"
+          onClick={() => handleZoomBy(1.25)}
+          title="放大視圖"
+          aria-label="放大視圖"
+        >
+          +
+        </button>
+        <span class="nraft-visual-hud-pill__divider" aria-hidden="true" />
+        <button
+          type="button"
+          class="nraft-visual-container__ctrl-btn nraft-visual-container__ctrl-btn--text"
+          onClick={handleFitView}
+          title="自動置中並適應視窗大小"
+        >
+          <MaximizeIcon size={13} />
+          <span>適應畫面</span>
+        </button>
       </div>
     </div>
   );

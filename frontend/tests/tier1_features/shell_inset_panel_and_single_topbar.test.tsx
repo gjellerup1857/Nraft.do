@@ -189,9 +189,10 @@ describe('Nraft 單層極簡導航欄與懸浮圓角主面板架構回歸測試'
     const rwdLayoutScss = fs.readFileSync(path.join(stylesDir, '_rwd_layout.scss'), 'utf-8');
     const mainScss = fs.readFileSync(path.join(stylesDir, 'main.scss'), 'utf-8');
 
-    expect(varsScss).toMatch(/\$nui-light-sidebar:\s*#f6f7f9/);
+    // 依已核准設計決策 D1：淺色外殼升級為 #f0f4f9，主面板圓角升級為 24px（var(--gm-radius-panel, 24px)）
+    expect(varsScss).toMatch(/\$nui-light-sidebar:\s*#f0f4f9/i);
     expect(varsScss).toMatch(/\$bg-app:\s*\$nui-light-sidebar/);
-    expect(mainScss).toMatch(/\.nraft-app[\s\S]*?&__body\s*\{[^}]*margin:\s*2px\s+12px\s+12px\s+6px[^}]*border-radius:\s*14px/);
+    expect(mainScss).toMatch(/\.nraft-app[\s\S]*?&__body\s*\{[^}]*margin:\s*2px\s+12px\s+12px\s+6px[^}]*border-radius:\s*(?:var\(--gm-radius-panel,\s*)?24px\)?/);
     expect(mainScss).toMatch(/&--sidebar-collapsed\s+&__body\s*\{[^}]*margin-left:\s*12px/);
     expect(mainScss).toMatch(/\.nui-all-docs-page\s*\{[^}]*height:\s*100%/);
     expect(rwdLayoutScss).toMatch(/@include\s+mobile\s*\{[^}]*margin:\s*0\s*!important[^}]*border-radius:\s*0\s*!important/);

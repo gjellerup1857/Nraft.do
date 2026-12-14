@@ -32,6 +32,18 @@ import {
   resolveNotificationReminderTime,
 } from '../../state/notifications';
 import { toDatetimeLocalValue } from '../../utils/taskOverdue';
+import {
+  AlarmClockIcon,
+  BellIcon,
+  BellOffIcon,
+  CheckIcon,
+  ChevronsUpDownIcon,
+  CloseIcon,
+  InfoIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  RefreshIcon,
+} from '../Common/LineIcons';
 
 function formatNotificationTime(ts?: number): string {
   if (!ts || !Number.isFinite(ts)) return '';
@@ -430,10 +442,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
         data-testid="notification-bell-btn"
         onClick={handleToggle}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
+        <BellIcon size={16} />
         {unreadCount > 0 && (
           <span class="nraft-notification-badge" data-testid="notification-unread-badge">
             {unreadCount > 99 ? '99+' : unreadCount}
@@ -470,10 +479,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                     setViewMode('list');
                   }}
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
+                  <CloseIcon size={12} strokeWidth={2.2} />
                 </button>
               </div>
 
@@ -499,18 +505,10 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                     onClick={() => setShowPresetDropdown((prev) => !prev)}
                   >
                     <span class="nraft-reminder-create-view__select-left">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="13" r="8" />
-                        <path d="M12 9v4l2 2" />
-                        <path d="M5 3 2 6" />
-                        <path d="m22 6-3-3" />
-                      </svg>
+                      <AlarmClockIcon size={15} />
                       <span>{presetTriggerLabel}</span>
                     </span>
-                    <svg class="nraft-reminder-create-view__chevrons" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m7 15 5 5 5-5" />
-                      <path d="m7 9 5-5 5 5" />
-                    </svg>
+                    <ChevronsUpDownIcon className="nraft-reminder-create-view__chevrons" size={14} />
                   </button>
 
                   {showPresetDropdown && (
@@ -587,11 +585,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                           setShowMoreMenu((prev) => !prev);
                         }}
                       >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <circle cx="5" cy="12" r="1.8" />
-                          <circle cx="12" cy="12" r="1.8" />
-                          <circle cx="19" cy="12" r="1.8" />
-                        </svg>
+                        <MoreHorizontalIcon size={16} />
                       </button>
 
                       {/* 圖片 1：⋯ 選單（全部標記為已讀 / 重新載入通知） */}
@@ -610,12 +604,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                               void handleMarkAllRead(e as any);
                             }}
                           >
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" />
-                              <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" />
-                              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                              <line x1="2" y1="2" x2="22" y2="22" />
-                            </svg>
+                            <BellOffIcon size={15} />
                             <span>全部標記為已讀</span>
                           </button>
                           <div class="nraft-notification-more-menu__divider" />
@@ -628,10 +617,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                               void handleReloadNotifications(e as any);
                             }}
                           >
-                            <svg class={isLoading ? 'nraft-spin' : ''} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                              <path d="M21 3v5h-5" />
-                            </svg>
+                            <RefreshIcon className={isLoading ? 'nraft-spin' : undefined} size={15} />
                             <span>重新載入通知</span>
                           </button>
                         </div>
@@ -647,10 +633,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                       data-testid="reminders-header-add-btn"
                       onClick={handleOpenCreateReminder}
                     >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="12" y1="5" x2="12" y2="19" />
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
+                      <PlusIcon size={16} />
                     </button>
                   )}
                 </div>
@@ -762,17 +745,9 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                                     {authorName.slice(0, 1).toUpperCase()}
                                   </span>
                                 ) : item.kind === 'task_reminder' ? (
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <circle cx="12" cy="13" r="8" />
-                                    <path d="M12 9v4l2 2" />
-                                    <path d="M5 3 2 6" />
-                                    <path d="m22 6-3-3" />
-                                  </svg>
+                                  <AlarmClockIcon size={15} />
                                 ) : (
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                                  </svg>
+                                  <BellIcon size={15} />
                                 )}
                               </span>
                               <div class="nraft-notification-item__body">
@@ -951,10 +926,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                                 <div class="nraft-reminder-row__title">{rem.title}</div>
                                 <div class="nraft-reminder-row__meta">
                                   <span class={`nraft-reminder-row__time ${sched.isPast ? 'is-overdue' : ''}`}>
-                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                      <circle cx="12" cy="13" r="8" />
-                                      <path d="M12 9v4l2 2" />
-                                    </svg>
+                                    <AlarmClockIcon size={11} />
                                     <span>{sched.label}</span>
                                   </span>
                                   {rem.docId && (
@@ -984,7 +956,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                                   void handleDeleteReminderItem(rem);
                                 }}
                               >
-                                ×
+                                <CloseIcon size={13} />
                               </button>
                             </div>
                           );
@@ -998,15 +970,12 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                           <div class="nraft-reminder-tilt-card">
                             <div class="nraft-reminder-tilt-card__lines">
                               <svg viewBox="0 0 110 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M4 12C14 6 24 18 35 12C46 6 56 17 67 11C77 6 88 15 102 10" stroke="#e4e4e7" stroke-width="3" stroke-linecap="round" />
-                                <path d="M4 30C15 24 26 35 38 29C50 23 60 33 74 28" stroke="#ececef" stroke-width="3" stroke-linecap="round" />
+                                <path d="M4 12C14 6 24 18 35 12C46 6 56 17 67 11C77 6 88 15 102 10" stroke="var(--gm-outline)" stroke-width="3" stroke-linecap="round" />
+                                <path d="M4 30C15 24 26 35 38 29C50 23 60 33 74 28" stroke="var(--gm-outline-variant)" stroke-width="3" stroke-linecap="round" />
                               </svg>
                             </div>
                             <span class="nraft-reminder-tilt-card__clock">
-                              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="9" />
-                                <polyline points="12 7 12 12 15 14" />
-                              </svg>
+                              <AlarmClockIcon size={18} />
                             </span>
                           </div>
                         </div>
@@ -1028,11 +997,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                           data-testid="reminders-how-it-works-btn"
                           onClick={() => setShowReminderGuide((prev) => !prev)}
                         >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
-                            <circle cx="12" cy="12" r="10" />
-                            <line x1="12" y1="16" x2="12" y2="12" />
-                            <line x1="12" y1="8" x2="12.01" y2="8" />
-                          </svg>
+                          <InfoIcon size={13} />
                           <span>提醒功能如何運作？</span>
                         </button>
 
@@ -1073,9 +1038,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                                     void handleToggleReminderDone(rem, false);
                                   }}
                                 >
-                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                                    <polyline points="20 6 9 17 4 12" />
-                                  </svg>
+                                  <CheckIcon size={10} strokeWidth={2.8} />
                                 </button>
                                 <div class="nraft-reminder-row__body">
                                   <div class="nraft-reminder-row__title">{rem.title}</div>
@@ -1092,7 +1055,7 @@ export function NotificationBell({ onSelectDoc }: NotificationBellProps) {
                                     void handleDeleteReminderItem(rem);
                                   }}
                                 >
-                                  ×
+                                  <CloseIcon size={13} />
                                 </button>
                               </div>
                             );
@@ -1148,12 +1111,7 @@ export function TaskReminderBanner({ onSelectDoc }: TaskReminderBannerProps) {
       data-testid="task-reminder-banner"
     >
       <span class="nraft-reminder-banner__icon" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="13" r="8" />
-          <path d="M12 9v4l2 2" />
-          <path d="M5 3 2 6" />
-          <path d="m22 6-3-3" />
-        </svg>
+        <AlarmClockIcon size={16} />
       </span>
       <div class="nraft-reminder-banner__body">
         <div class="nraft-reminder-banner__label">
@@ -1188,7 +1146,7 @@ export function TaskReminderBanner({ onSelectDoc }: TaskReminderBannerProps) {
             title="關閉"
             onClick={() => dismissReminderBanner()}
           >
-            ✕
+            <CloseIcon size={14} />
           </button>
         </Fragment>
       </div>

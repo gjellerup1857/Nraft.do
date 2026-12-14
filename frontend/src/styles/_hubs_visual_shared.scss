@@ -1,0 +1,1649 @@
+@use './breakpoints' as *;
+
+// ==============================================================================
+// Nraft.do × Gemini Design System — 視覺化畫布與與我共享中心
+// 涵蓋：KnowledgeGraph / MindMap / SharedWithMeView
+// 100% 消費 Phase 1 --gm-* 雙主題 Token + 6 色 Gemini 和諧視覺化色盤
+// ==============================================================================
+
+// ------------------------------------------------------------------------------
+// 0. 6 色 Gemini 視覺化色盤 & Google Workspace 頭像色票（Light / Dark 雙主題）
+// ------------------------------------------------------------------------------
+:root {
+  --visual-dot-color: rgba(15, 23, 42, 0.11);
+
+  // KnowledgeGraph & MindMap 6 色和諧色盤（Light）
+  --graph-palette-0: #1a73e8;
+  --graph-palette-0-bg: #e8f0fe;
+  --graph-palette-0-ink: #174ea6;
+
+  --graph-palette-1: #7b52c7;
+  --graph-palette-1-bg: #f3e8fd;
+  --graph-palette-1-ink: #5a32a3;
+
+  --graph-palette-2: #1e8e3e;
+  --graph-palette-2-bg: #e6f4ea;
+  --graph-palette-2-ink: #137333;
+
+  --graph-palette-3: #d96570;
+  --graph-palette-3-bg: #fce8ec;
+  --graph-palette-3-ink: #a5273b;
+
+  --graph-palette-4: #d97706;
+  --graph-palette-4-bg: #fef3e0;
+  --graph-palette-4-ink: #9a4d00;
+
+  --graph-palette-5: #00897b;
+  --graph-palette-5-bg: #e0f2f1;
+  --graph-palette-5-ink: #00695c;
+
+  // SharedWithMe 6 組 Google Workspace 柔和頭像配色（Light）
+  --shared-avatar-0-bg: #d3e3fd;
+  --shared-avatar-0-ink: #0842a0;
+
+  --shared-avatar-1-bg: #c4eed0;
+  --shared-avatar-1-ink: #0f5223;
+
+  --shared-avatar-2-bg: #e9ddff;
+  --shared-avatar-2-ink: #4f378b;
+
+  --shared-avatar-3-bg: #ffd8e4;
+  --shared-avatar-3-ink: #8c1d48;
+
+  --shared-avatar-4-bg: #feefc3;
+  --shared-avatar-4-ink: #8d4b00;
+
+  --shared-avatar-5-bg: #cbebf0;
+  --shared-avatar-5-ink: #005a66;
+}
+
+html[data-resolved-theme="dark"],
+html[data-theme="dark"],
+html.dark-theme,
+body.dark-theme,
+[data-resolved-theme="dark"] {
+  --visual-dot-color: rgba(227, 227, 227, 0.1);
+
+  // KnowledgeGraph & MindMap 6 色和諧色盤（Dark）
+  --graph-palette-0: #8ab4f8;
+  --graph-palette-0-bg: rgba(138, 180, 248, 0.16);
+  --graph-palette-0-ink: #d2e3fc;
+
+  --graph-palette-1: #c58af9;
+  --graph-palette-1-bg: rgba(197, 138, 249, 0.16);
+  --graph-palette-1-ink: #e9d2fd;
+
+  --graph-palette-2: #81c995;
+  --graph-palette-2-bg: rgba(129, 201, 149, 0.16);
+  --graph-palette-2-ink: #ceead6;
+
+  --graph-palette-3: #f28b82;
+  --graph-palette-3-bg: rgba(242, 139, 130, 0.16);
+  --graph-palette-3-ink: #fad2cf;
+
+  --graph-palette-4: #fdd663;
+  --graph-palette-4-bg: rgba(253, 214, 99, 0.16);
+  --graph-palette-4-ink: #feefc3;
+
+  --graph-palette-5: #78d9ec;
+  --graph-palette-5-bg: rgba(120, 217, 236, 0.16);
+  --graph-palette-5-ink: #cbf0f8;
+
+  // SharedWithMe 6 組 Google Workspace 柔和頭像配色（Dark）
+  --shared-avatar-0-bg: #004a77;
+  --shared-avatar-0-ink: #c2e7ff;
+
+  --shared-avatar-1-bg: #0f5223;
+  --shared-avatar-1-ink: #c4eed0;
+
+  --shared-avatar-2-bg: #4f378b;
+  --shared-avatar-2-ink: #e9ddff;
+
+  --shared-avatar-3-bg: #7d2043;
+  --shared-avatar-3-ink: #ffd8e4;
+
+  --shared-avatar-4-bg: #653c00;
+  --shared-avatar-4-ink: #feefc3;
+
+  --shared-avatar-5-bg: #004d57;
+  --shared-avatar-5-ink: #b8ecf4;
+}
+
+@keyframes nraftVisualHaloPulse {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.12;
+    transform: scale(1.12);
+  }
+}
+
+// ==============================================================================
+// 1. 知識圖譜 (KnowledgeGraph) & 層級心智圖 (MindMap) 滿版點陣畫布與毛玻璃 HUD
+// ==============================================================================
+.nraft-visual-container,
+body.dark-theme .nraft-visual-container,
+html.dark-theme body .nraft-visual-container,
+html[data-theme="dark"] .nraft-visual-container,
+html[data-resolved-theme="dark"] .nraft-visual-container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+
+  // 透明浮層頂欄：不佔畫布高度，直接承載左上毛玻璃 HUD 膠囊
+  &__toolbar {
+    position: absolute;
+    inset: 14px 16px auto 16px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    pointer-events: none;
+    z-index: 14;
+
+    @include mobile {
+      inset: 10px 10px auto 10px;
+    }
+  }
+
+  &__toolbar-left {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  // 共用毛玻璃 HUD 膠囊
+  .nraft-visual-hud-pill {
+    padding: 6px 12px 6px 14px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-glass);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-2);
+    color: var(--gm-on-surface);
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    @include mobile {
+      padding: 6px 10px;
+      border-radius: var(--gm-radius-xl, 20px);
+      gap: 6px 8px;
+    }
+
+    &__icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--gm-primary);
+      flex-shrink: 0;
+    }
+
+    &__divider {
+      width: 1px;
+      height: 16px;
+      background: var(--gm-outline-variant);
+      flex-shrink: 0;
+
+      @include mobile {
+        display: none;
+      }
+    }
+  }
+
+  &__title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--gm-on-surface);
+    white-space: nowrap;
+  }
+
+  &__filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  &__filter-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--gm-on-surface-muted);
+    white-space: nowrap;
+
+    @include mobile {
+      display: none;
+    }
+  }
+
+  &__select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  &__select {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 28px;
+    padding: 0 28px 0 11px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface);
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1;
+    outline: none;
+    cursor: pointer;
+    max-width: 210px;
+    text-overflow: ellipsis;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      border-color: var(--gm-outline);
+    }
+
+    &:focus-visible {
+      border-color: var(--gm-primary);
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 22%, transparent);
+    }
+
+    @include mobile {
+      max-width: 168px;
+      height: 30px;
+    }
+  }
+
+  &__select-caret {
+    position: absolute;
+    right: 9px;
+    color: var(--gm-on-surface-muted);
+    pointer-events: none;
+  }
+
+  &__hint {
+    font-size: 0.76rem;
+    color: var(--gm-on-surface-muted);
+    white-space: nowrap;
+
+    @include tablet-down {
+      display: none;
+    }
+  }
+
+  // MindMap 版型密度分段切換（寬鬆 / 緊湊）
+  .nraft-visual-density-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container);
+    border: 1px solid var(--gm-outline-variant);
+    gap: 2px;
+
+    &__btn {
+      height: 24px;
+      padding: 0 10px;
+      border: none;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+      font-size: 0.76rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        color: var(--gm-on-surface);
+      }
+
+      &.is-active {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        font-weight: 600;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 1px;
+      }
+
+      @include mobile {
+        height: 28px;
+        padding: 0 10px;
+      }
+    }
+  }
+
+  // 右下毛玻璃縮放控制膠囊
+  &__controls {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 8px;
+    z-index: 14;
+    pointer-events: auto;
+    flex-shrink: 0;
+
+    @include mobile {
+      right: 12px;
+      bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      padding: 5px 7px;
+      border-radius: var(--gm-radius-pill, 9999px);
+    }
+  }
+
+  &__ctrl-btn {
+    height: 28px;
+    min-width: 28px;
+    padding: 0 8px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: none;
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    touch-action: manipulation;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &:active {
+      background: var(--gm-surface-container-highest);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 1px;
+    }
+
+    &--text {
+      padding: 0 11px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      background: var(--gm-surface-container);
+
+      &:hover {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+    }
+
+    @include mobile {
+      min-width: 34px;
+      height: 34px;
+
+      &--text span {
+        display: none;
+      }
+    }
+  }
+
+  &__zoom-badge {
+    min-width: 44px;
+    text-align: center;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--gm-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+
+  // 滿版淡點陣畫布
+  &__canvas {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--gm-surface-canvas);
+    background-image: radial-gradient(circle, var(--visual-dot-color) 1.1px, transparent 1.1px);
+    background-size: 22px 22px;
+  }
+
+  &__svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    user-select: none;
+    touch-action: none;
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
+  // 深淺色自適應毛玻璃 Tooltip（D3 直接控制 .is-visible）
+  &__tooltip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    background: var(--gm-surface-glass);
+    backdrop-filter: blur(20px) saturate(170%);
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+    color: var(--gm-on-surface);
+    padding: 10px 14px;
+    border-radius: var(--gm-radius-lg, 16px);
+    border: 1px solid var(--gm-outline-variant);
+    font-size: 0.8rem;
+    pointer-events: none;
+    max-width: 272px;
+    box-shadow: var(--gm-elevation-3);
+    z-index: 30;
+    word-break: break-word;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px) scale(0.98);
+    transition:
+      opacity 140ms var(--gm-motion-emphasized),
+      transform 140ms var(--gm-motion-emphasized),
+      visibility 140ms linear;
+
+    &.is-visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  &__tooltip-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 4px;
+  }
+
+  &__tooltip-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--gm-primary);
+  }
+
+  &__tooltip-title {
+    display: block;
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--gm-on-surface);
+  }
+
+  &__tooltip-meta {
+    font-size: 0.74rem;
+    font-weight: 500;
+    color: var(--gm-primary);
+    margin-bottom: 5px;
+  }
+
+  &__tooltip-excerpt {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    line-clamp: 3;
+    overflow: hidden;
+    color: var(--gm-on-surface-variant);
+    font-size: 0.75rem;
+    line-height: 1.48;
+  }
+
+  &__tooltip-hint {
+    display: block;
+    color: var(--gm-on-surface-muted);
+    font-size: 0.73rem;
+    line-height: 1.4;
+  }
+
+  // ----------------------------------------------------------------------------
+  // KnowledgeGraph SVG 元素樣式（6 色盤、微弧貝茲連線、光環、1-hop 鄰居聚焦）
+  // ----------------------------------------------------------------------------
+  .nraft-graph-link {
+    stroke: color-mix(in oklab, var(--gm-on-surface-muted) 42%, transparent);
+    stroke-opacity: 0.78;
+    stroke-linecap: round;
+    transition:
+      stroke 180ms var(--gm-motion-emphasized),
+      stroke-opacity 180ms var(--gm-motion-emphasized),
+      stroke-width 180ms var(--gm-motion-emphasized);
+
+    &.is-dimmed {
+      stroke-opacity: 0.1;
+    }
+
+    &.is-highlighted {
+      stroke: var(--gm-primary);
+      stroke-opacity: 0.96;
+      stroke-width: 2.35px;
+    }
+  }
+
+  .nraft-graph-arrow-path {
+    fill: color-mix(in oklab, var(--gm-on-surface-muted) 56%, transparent);
+
+    &--active {
+      fill: var(--gm-primary);
+    }
+  }
+
+  .nraft-graph-node {
+    --graph-node-color: var(--graph-palette-0);
+    transition: opacity 180ms var(--gm-motion-emphasized);
+
+    &--p0 {
+      --graph-node-color: var(--graph-palette-0);
+    }
+    &--p1 {
+      --graph-node-color: var(--graph-palette-1);
+    }
+    &--p2 {
+      --graph-node-color: var(--graph-palette-2);
+    }
+    &--p3 {
+      --graph-node-color: var(--graph-palette-3);
+    }
+    &--p4 {
+      --graph-node-color: var(--graph-palette-4);
+    }
+    &--p5 {
+      --graph-node-color: var(--graph-palette-5);
+    }
+
+    &.is-dimmed {
+      opacity: 0.16;
+    }
+
+    &.is-highlighted {
+      opacity: 1;
+    }
+
+    &.is-hovered .nraft-graph-node-circle {
+      filter: drop-shadow(0 0 8px color-mix(in oklab, var(--graph-node-color) 48%, transparent));
+    }
+
+    &.is-hovered .nraft-graph-node-label {
+      font-weight: 700;
+    }
+  }
+
+  .nraft-graph-node-halo {
+    fill: color-mix(in oklab, var(--graph-node-color) 20%, transparent);
+    stroke: color-mix(in oklab, var(--graph-node-color) 45%, transparent);
+    stroke-width: 1.4px;
+    pointer-events: none;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nraftVisualHaloPulse 2.8s ease-in-out infinite;
+  }
+
+  .nraft-graph-node-circle {
+    fill: var(--graph-node-color);
+    stroke: var(--gm-surface-canvas);
+    transition:
+      fill 180ms var(--gm-motion-emphasized),
+      stroke 180ms var(--gm-motion-emphasized),
+      filter 180ms var(--gm-motion-emphasized);
+
+    &--current {
+      fill: var(--graph-node-color);
+      stroke: var(--gm-surface-canvas);
+    }
+  }
+
+  .nraft-graph-node:hover .nraft-graph-node-circle {
+    fill: var(--graph-node-color);
+  }
+
+  .nraft-graph-node-label,
+  .nraft-mindmap-label {
+    fill: var(--gm-on-surface);
+    pointer-events: none;
+    font-family: inherit;
+    transition: fill 160ms var(--gm-motion-emphasized);
+  }
+
+  .nraft-graph-node-label--current {
+    fill: var(--gm-on-surface);
+  }
+
+  .nraft-graph-empty-text {
+    fill: var(--gm-on-surface-muted);
+    font-weight: 500;
+  }
+
+  // ----------------------------------------------------------------------------
+  // MindMap SVG 元素樣式（圓角 Tonal 膠囊、分支層級色、漸細枝幹）
+  // ----------------------------------------------------------------------------
+  .nraft-mindmap-link {
+    stroke: color-mix(in oklab, var(--gm-on-surface-muted) 42%, transparent);
+    stroke-linecap: round;
+    stroke-opacity: 0.72;
+    transition:
+      stroke 180ms var(--gm-motion-emphasized),
+      stroke-opacity 180ms var(--gm-motion-emphasized);
+
+    &--branch-0 {
+      stroke: color-mix(in oklab, var(--graph-palette-0) 62%, var(--gm-surface-canvas));
+    }
+    &--branch-1 {
+      stroke: color-mix(in oklab, var(--graph-palette-1) 62%, var(--gm-surface-canvas));
+    }
+    &--branch-2 {
+      stroke: color-mix(in oklab, var(--graph-palette-2) 62%, var(--gm-surface-canvas));
+    }
+    &--branch-3 {
+      stroke: color-mix(in oklab, var(--graph-palette-3) 62%, var(--gm-surface-canvas));
+    }
+    &--branch-4 {
+      stroke: color-mix(in oklab, var(--graph-palette-4) 62%, var(--gm-surface-canvas));
+    }
+    &--branch-5 {
+      stroke: color-mix(in oklab, var(--graph-palette-5) 62%, var(--gm-surface-canvas));
+    }
+  }
+
+  .nraft-mindmap-node {
+    --mm-branch-color: var(--gm-primary);
+    --mm-pill-bg: var(--gm-surface-container);
+    --mm-pill-ink: var(--gm-on-surface);
+
+    &--root {
+      --mm-branch-color: var(--gm-primary);
+      --mm-pill-bg: var(--gm-primary-container);
+      --mm-pill-ink: var(--gm-on-primary-container);
+    }
+
+    &--branch-0 {
+      --mm-branch-color: var(--graph-palette-0);
+      --mm-pill-bg: var(--graph-palette-0-bg);
+      --mm-pill-ink: var(--graph-palette-0-ink);
+    }
+    &--branch-1 {
+      --mm-branch-color: var(--graph-palette-1);
+      --mm-pill-bg: var(--graph-palette-1-bg);
+      --mm-pill-ink: var(--graph-palette-1-ink);
+    }
+    &--branch-2 {
+      --mm-branch-color: var(--graph-palette-2);
+      --mm-pill-bg: var(--graph-palette-2-bg);
+      --mm-pill-ink: var(--graph-palette-2-ink);
+    }
+    &--branch-3 {
+      --mm-branch-color: var(--graph-palette-3);
+      --mm-pill-bg: var(--graph-palette-3-bg);
+      --mm-pill-ink: var(--graph-palette-3-ink);
+    }
+    &--branch-4 {
+      --mm-branch-color: var(--graph-palette-4);
+      --mm-pill-bg: var(--graph-palette-4-bg);
+      --mm-pill-ink: var(--graph-palette-4-ink);
+    }
+    &--branch-5 {
+      --mm-branch-color: var(--graph-palette-5);
+      --mm-pill-bg: var(--graph-palette-5-bg);
+      --mm-pill-ink: var(--graph-palette-5-ink);
+    }
+
+    .nraft-mindmap-pill {
+      fill: var(--mm-pill-bg);
+      stroke: color-mix(in oklab, var(--mm-branch-color) 28%, transparent);
+      stroke-width: 1.15px;
+      transition:
+        fill 160ms var(--gm-motion-emphasized),
+        stroke 160ms var(--gm-motion-emphasized),
+        filter 160ms var(--gm-motion-emphasized);
+    }
+
+    &--root .nraft-mindmap-label,
+    &--folder .nraft-mindmap-label {
+      fill: var(--mm-pill-ink);
+    }
+
+    &--collapsed .nraft-mindmap-pill {
+      stroke: var(--gm-warning);
+      stroke-width: 1.5px;
+    }
+
+    &:hover .nraft-mindmap-pill {
+      stroke: var(--mm-branch-color);
+      filter: drop-shadow(0 2px 6px color-mix(in oklab, var(--mm-branch-color) 18%, transparent));
+    }
+
+    &--doc:hover .nraft-mindmap-label {
+      fill: var(--gm-primary);
+    }
+  }
+
+  .nraft-mindmap-circle {
+    stroke: var(--gm-surface-canvas);
+    transition: fill 160ms var(--gm-motion-emphasized);
+
+    &--doc {
+      fill: var(--mm-branch-color, var(--gm-primary));
+    }
+
+    &--folder {
+      fill: var(--mm-branch-color, var(--gm-primary));
+    }
+
+    &--collapsed {
+      fill: var(--gm-warning);
+    }
+  }
+}
+
+// ==============================================================================
+// 2. 與我共享視圖 (SharedWithMeView) — Gemini 統一語言、6 色頭像與 CSS Grid RWD
+// ==============================================================================
+.nui-shared-view,
+body.dark-theme .nui-shared-view,
+html.dark-theme body .nui-shared-view,
+html[data-theme="dark"] .nui-shared-view,
+html[data-resolved-theme="dark"] .nui-shared-view {
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 28px 40px 48px;
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+  display: flex;
+  flex-direction: column;
+
+  @include tablet {
+    padding: 22px 24px 40px;
+  }
+
+  @include mobile {
+    padding: 16px 14px calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  // 1. 極簡 Gemini 頁首
+  .nui-shared-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+
+    @include mobile {
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    &__left {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    &__title-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      min-width: 0;
+    }
+  }
+
+  .nui-shared-title {
+    margin: 0;
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    color: var(--gm-on-surface);
+
+    @include tablet {
+      font-size: 1.45rem;
+    }
+
+    @include mobile {
+      font-size: 1.3rem;
+    }
+  }
+
+  .nui-shared-count-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface-variant);
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .nui-shared-desc {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--gm-on-surface-muted);
+    line-height: 1.5;
+
+    @include mobile {
+      display: none;
+    }
+  }
+
+  .nui-shared-refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface-variant);
+    font-size: 0.84rem;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    touch-action: manipulation;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+      border-color: var(--gm-outline);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @include mobile {
+      width: 36px;
+      padding: 0;
+
+      span {
+        display: none;
+      }
+    }
+  }
+
+  // 2. 篩選膠囊、搜尋框與檢視切換工具列
+  .nui-shared-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    margin-bottom: 22px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--gm-outline-variant);
+
+    @include mobile {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+    }
+
+    &__right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+
+      @include mobile {
+        width: 100%;
+        gap: 8px;
+      }
+    }
+  }
+
+  .nui-shared-filter-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    @include mobile {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+  }
+
+  .nui-shared-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 15px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    font-size: 0.84rem;
+    font-weight: 500;
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface-variant);
+    border: 1px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    touch-action: manipulation;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    // 使用 !important 徹底覆蓋舊 main.scss 中之 #10b981 !important
+    &--active {
+      background: var(--gm-primary-container) !important;
+      color: var(--gm-on-primary-container) !important;
+      border-color: transparent !important;
+      font-weight: 600;
+      box-shadow: none !important;
+    }
+  }
+
+  .nui-shared-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+
+    @include mobile {
+      flex: 1 1 auto;
+    }
+  }
+
+  .nui-shared-search-icon {
+    position: absolute;
+    left: 13px;
+    color: var(--gm-on-surface-muted);
+    pointer-events: none;
+  }
+
+  .nui-shared-search-input {
+    width: 248px;
+    height: 36px;
+    padding: 0 34px 0 36px;
+    font-size: 0.86rem;
+    background: var(--gm-surface-container);
+    border: 1px solid transparent;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface);
+    transition:
+      width var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &::placeholder {
+      color: var(--gm-on-surface-muted);
+    }
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+
+    &:focus {
+      outline: none;
+      width: 288px;
+      background: var(--gm-surface-canvas);
+      border-color: var(--gm-primary);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+    }
+
+    @include tablet {
+      width: 204px;
+
+      &:focus {
+        width: 236px;
+      }
+    }
+
+    @include mobile {
+      width: 100%;
+
+      &:focus {
+        width: 100%;
+      }
+    }
+  }
+
+  .nui-shared-search-clear {
+    position: absolute;
+    right: 7px;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    border: none;
+    color: var(--gm-on-surface-muted);
+    cursor: pointer;
+    padding: 0;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nui-shared-view-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container);
+    border: 1px solid var(--gm-outline-variant);
+    flex-shrink: 0;
+
+    &__btn {
+      width: 30px;
+      height: 28px;
+      padding: 0;
+      border: none;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        color: var(--gm-on-surface);
+      }
+
+      &.is-active {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 1px;
+      }
+    }
+  }
+
+  // 3. 內容區塊：載入、空狀態、網格卡片、CSS Grid 清單
+  .nui-shared-content {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nui-shared-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 80px 0;
+    color: var(--gm-on-surface-muted);
+    font-size: 0.9rem;
+  }
+
+  .nui-shared-spinner {
+    width: 30px;
+    height: 30px;
+    border: 2.5px solid var(--gm-surface-container-highest);
+    border-top-color: var(--gm-primary);
+    border-radius: 50%;
+    animation: nraftSpin 0.72s linear infinite;
+  }
+
+  .nui-shared-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 56px 28px;
+    max-width: 500px;
+    margin: 36px auto 0;
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-panel, 24px);
+
+    @include mobile {
+      padding: 40px 20px;
+      margin-top: 20px;
+      border-radius: var(--gm-radius-xl, 20px);
+    }
+
+    &__icon {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+
+    &__title {
+      font-size: 1.12rem;
+      font-weight: 700;
+      margin: 0 0 8px 0;
+      color: var(--gm-on-surface);
+    }
+
+    &__desc {
+      font-size: 0.88rem;
+      color: var(--gm-on-surface-muted);
+      line-height: 1.65;
+      margin: 0 0 18px 0;
+    }
+  }
+
+  .nui-shared-reset-btn {
+    height: 36px;
+    padding: 0 18px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      filter var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      filter: brightness(0.96);
+    }
+  }
+
+  // 網格卡片視圖
+  .nui-shared-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(286px, 1fr));
+    gap: 18px;
+
+    @include tablet {
+      grid-template-columns: repeat(auto-fill, minmax(256px, 1fr));
+      gap: 14px;
+    }
+
+    @include mobile {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+  }
+
+  .nui-shared-card {
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-xl, 20px);
+    padding: 18px 20px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-width: 0;
+    box-shadow: none;
+    transition:
+      transform var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      transform: translateY(-2px);
+      background: var(--gm-surface-elevated);
+      border-color: color-mix(in oklab, var(--gm-primary) 38%, var(--gm-outline-variant));
+      box-shadow: var(--gm-elevation-2);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @include mobile {
+      padding: 16px;
+      border-radius: var(--gm-radius-lg, 16px);
+
+      &:hover {
+        transform: none;
+      }
+    }
+
+    &__top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    &__time {
+      font-size: 0.76rem;
+      color: var(--gm-on-surface-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    &__title {
+      font-size: 1.02rem;
+      font-weight: 600;
+      margin: 0 0 8px 0;
+      line-height: 1.4;
+      color: var(--gm-on-surface);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &__excerpt {
+      font-size: 0.85rem;
+      color: var(--gm-on-surface-variant);
+      line-height: 1.55;
+      margin: 0 0 16px 0;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      line-clamp: 3;
+      overflow: hidden;
+      flex: 1 1 auto;
+    }
+
+    &__footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--gm-outline-variant);
+      font-size: 0.8rem;
+      min-width: 0;
+    }
+  }
+
+  // 無框 Tonal 權限徽章
+  .nui-shared-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: none;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+
+    &--editor {
+      background: var(--gm-success-container);
+      color: var(--gm-on-success-container);
+      border: none;
+    }
+
+    &--viewer {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface-variant);
+      border: none;
+    }
+  }
+
+  .nui-shared-owner-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  // 6 組 Google Workspace 柔和頭像配色
+  .nui-shared-avatar-bubble {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--shared-avatar-0-bg);
+    color: var(--shared-avatar-0-ink);
+    font-size: 0.74rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    user-select: none;
+
+    &--sm {
+      width: 22px;
+      height: 22px;
+      font-size: 0.7rem;
+    }
+
+    &--tone-0 {
+      background: var(--shared-avatar-0-bg);
+      color: var(--shared-avatar-0-ink);
+    }
+    &--tone-1 {
+      background: var(--shared-avatar-1-bg);
+      color: var(--shared-avatar-1-ink);
+    }
+    &--tone-2 {
+      background: var(--shared-avatar-2-bg);
+      color: var(--shared-avatar-2-ink);
+    }
+    &--tone-3 {
+      background: var(--shared-avatar-3-bg);
+      color: var(--shared-avatar-3-ink);
+    }
+    &--tone-4 {
+      background: var(--shared-avatar-4-bg);
+      color: var(--shared-avatar-4-ink);
+    }
+    &--tone-5 {
+      background: var(--shared-avatar-5-bg);
+      color: var(--shared-avatar-5-ink);
+    }
+  }
+
+  .nui-shared-owner-name {
+    color: var(--gm-on-surface-variant);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nui-shared-ws-tag {
+    display: inline-flex;
+    align-items: center;
+    max-width: 120px;
+    padding: 3px 9px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container);
+    border: none;
+    color: var(--gm-on-surface-muted);
+    font-size: 0.74rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  // CSS Grid 響應式清單列表視圖（零 inline width / flex）
+  .nui-shared-list {
+    display: flex;
+    flex-direction: column;
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-xl, 20px);
+    overflow: hidden;
+
+    @include mobile {
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      gap: 10px;
+      overflow: visible;
+    }
+
+    &__header {
+      display: grid;
+      grid-template-columns: minmax(220px, 2.2fr) 112px minmax(150px, 1.3fr) minmax(110px, 1fr) 96px;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 20px;
+      background: var(--gm-surface-container);
+      border-bottom: 1px solid var(--gm-outline-variant);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--gm-on-surface-muted);
+
+      @include tablet {
+        grid-template-columns: minmax(180px, 2.2fr) 104px minmax(130px, 1.3fr) 88px;
+        gap: 12px;
+        padding: 11px 16px;
+      }
+
+      @include mobile {
+        display: none;
+      }
+    }
+
+    &__col {
+      min-width: 0;
+
+      &--workspace {
+        @include tablet {
+          display: none;
+        }
+      }
+
+      &--updated {
+        text-align: right;
+      }
+    }
+  }
+
+  .nui-shared-list-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 2.2fr) 112px minmax(150px, 1.3fr) minmax(110px, 1fr) 96px;
+    align-items: center;
+    gap: 14px;
+    padding: 13px 20px;
+    border-bottom: 1px solid var(--gm-outline-variant);
+    cursor: pointer;
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    &:hover {
+      background: var(--gm-surface-container);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: -2px;
+    }
+
+    @include tablet {
+      grid-template-columns: minmax(180px, 2.2fr) 104px minmax(130px, 1.3fr) 88px;
+      gap: 12px;
+      padding: 12px 16px;
+    }
+
+    // 手機端轉換為雙行緊湊卡片（第 1 行：標題 + 權限；第 2 行：頭像分享者 + 空間 + 更新時間）
+    @include mobile {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        'title title role'
+        'owner ws updated';
+      align-items: center;
+      gap: 8px 10px;
+      padding: 14px 15px;
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-lg, 16px);
+
+      &:last-child {
+        border-bottom: 1px solid var(--gm-outline-variant);
+      }
+    }
+
+    &__title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--gm-on-surface);
+
+      @include mobile {
+        grid-area: title;
+        font-size: 0.94rem;
+        font-weight: 600;
+      }
+    }
+
+    &__doc-icon {
+      color: var(--gm-on-surface-muted);
+      flex-shrink: 0;
+    }
+
+    &__title-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    &__role {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+
+      @include mobile {
+        grid-area: role;
+        justify-content: flex-end;
+      }
+    }
+
+    &__owner {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      color: var(--gm-on-surface-variant);
+      font-size: 0.84rem;
+
+      @include mobile {
+        grid-area: owner;
+        font-size: 0.78rem;
+      }
+    }
+
+    &__owner-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    &__workspace {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+
+      @include tablet {
+        display: none;
+      }
+
+      @include mobile {
+        display: flex;
+        grid-area: ws;
+      }
+    }
+
+    &__updated {
+      text-align: right;
+      color: var(--gm-on-surface-muted);
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+
+      @include mobile {
+        grid-area: updated;
+        font-size: 0.75rem;
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nraft-visual-container .nraft-graph-node-halo {
+    animation: none;
+  }
+}

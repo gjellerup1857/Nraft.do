@@ -127,8 +127,11 @@ export function NewTaskModal({
       onClick={handleRequestClose}
     >
       <div
-        class="nui-new-task-popover nui-new-task-popover--dark"
+        class="nui-new-task-popover"
         data-testid="new-task-modal-popover"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新增任務"
         onClick={(e) => {
           e.stopPropagation();
           setShowCategoryMenu(false);
@@ -143,6 +146,7 @@ export function NewTaskModal({
               class="popover-inbox-pill"
               data-testid="new-task-category-btn"
               aria-expanded={showCategoryMenu}
+              aria-haspopup="menu"
               disabled={isSubmitting}
               onClick={() => {
                 setShowSplitMenu(false);
@@ -151,18 +155,22 @@ export function NewTaskModal({
               title="選擇任務分類"
             >
               <span class="icon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
                   <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
                 </svg>
               </span>
               <span>{activeCategoryLabel}</span>
-              <span class="chevron">⌵</span>
+              <span class="chevron" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
             </button>
 
             {showCategoryMenu && (
               <div
-                class="popover-inbox-dropdown"
+                class="popover-inbox-dropdown ws-popover-menu"
                 data-testid="new-task-category-menu"
                 role="menu"
               >
@@ -172,7 +180,7 @@ export function NewTaskModal({
                     type="button"
                     role="menuitemradio"
                     aria-checked={category === opt.id}
-                    class={`popover-inbox-dropdown__item ${category === opt.id ? 'active' : ''}`}
+                    class={`popover-inbox-dropdown__item ws-popover-menu__item ${category === opt.id ? 'active is-active' : ''}`}
                     data-testid={`new-task-category-option-${opt.id}`}
                     onClick={() => {
                       onCategoryChange(opt.id);
@@ -194,7 +202,10 @@ export function NewTaskModal({
             title="關閉"
             aria-label="關閉建立任務彈窗"
           >
-            ✕
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
           </button>
         </div>
 
@@ -302,24 +313,44 @@ export function NewTaskModal({
             </button>
 
             {showSplitMenu && (
-              <div class="split-dropdown-menu" data-testid="new-task-mode-menu">
+              <div class="split-dropdown-menu ws-popover-menu" data-testid="new-task-mode-menu" role="menu">
                 <div
-                  class={`split-dropdown-item ${createMode === 'create' ? 'active' : ''}`}
+                  role="menuitemradio"
+                  aria-checked={createMode === 'create'}
+                  tabIndex={0}
+                  class={`split-dropdown-item ws-popover-menu__item ${createMode === 'create' ? 'active is-active' : ''}`}
                   data-testid="new-task-mode-create"
                   onClick={() => {
                     onCreateModeChange('create');
                     setShowSplitMenu(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onCreateModeChange('create');
+                      setShowSplitMenu(false);
+                    }
                   }}
                 >
                   <span>建立</span>
                   {createMode === 'create' && <span class="check">✓</span>}
                 </div>
                 <div
-                  class={`split-dropdown-item ${createMode === 'create_and_open' ? 'active' : ''}`}
+                  role="menuitemradio"
+                  aria-checked={createMode === 'create_and_open'}
+                  tabIndex={0}
+                  class={`split-dropdown-item ws-popover-menu__item ${createMode === 'create_and_open' ? 'active is-active' : ''}`}
                   data-testid="new-task-mode-create-open"
                   onClick={() => {
                     onCreateModeChange('create_and_open');
                     setShowSplitMenu(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onCreateModeChange('create_and_open');
+                      setShowSplitMenu(false);
+                    }
                   }}
                 >
                   <span>建立並開啟</span>

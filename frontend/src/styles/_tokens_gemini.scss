@@ -1,0 +1,402 @@
+// ==============================================================================
+// Nraft.do — Gemini Design System Tokens (Single Source of Truth)
+// ==============================================================================
+// 涵蓋：
+// 1. Light / Dark 雙主題 color-scheme 與五階 Surface 色階
+// 2. 6 色 Gemini Accent（blue / green / purple / pink / yellow / gray）與 custom 動態混色
+// 3. Ink、Outline、Semantic（Success / Warning / Danger / Lavender）與 Sparkle Gradient
+// 4. Radius、Elevation、Emphasized Motion 曲線與無障礙降級保護
+// ==============================================================================
+
+:root {
+  // 宣告支援淺色與深色，由系統偏好與明確主題狀態控制原生捲軸／表單控制項配色
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="light"]),
+  &[data-resolved-theme="light"] {
+    color-scheme: light;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]),
+  &[data-resolved-theme="dark"],
+  &[data-theme="dark"],
+  &.dark-theme {
+    color-scheme: dark;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Surface 五階色階 (Light Mode Default)
+  // ---------------------------------------------------------------------------
+  --gm-surface-shell: #F0F4F9;
+  --gm-surface-canvas: #FFFFFF;
+  --gm-surface-container-low: #F8FAFD;
+  --gm-surface-container: #F0F4F9;
+  --gm-surface-container-high: #E4EAF3;
+  --gm-surface-container-highest: #DDE3EA;
+  --gm-surface-elevated: #FFFFFF;
+  --gm-surface-glass: rgba(255, 255, 255, 0.88);
+
+  // ---------------------------------------------------------------------------
+  // 2. Primary & Container (預設 Gemini Blue - Light)
+  // ---------------------------------------------------------------------------
+  --gm-primary: #0B57D0;
+  --gm-primary-hover: #0842A0;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #D3E3FD;
+  --gm-on-primary-container: #041E49;
+
+  // ---------------------------------------------------------------------------
+  // 3. Ink & Outline 層級 (Light)
+  // ---------------------------------------------------------------------------
+  --gm-on-surface: #1F1F1F;
+  --gm-on-surface-variant: #444746;
+  --gm-on-surface-muted: #5F6368;
+  --gm-outline: rgba(15, 23, 42, 0.16);
+  --gm-outline-variant: rgba(15, 23, 42, 0.08);
+  --gm-panel-ring: rgba(15, 23, 42, 0.045);
+  --gm-scrim: rgba(15, 23, 42, 0.42);
+  --gm-focus-ring: color-mix(in oklab, var(--gm-primary) 28%, transparent);
+
+  // ---------------------------------------------------------------------------
+  // 4. Semantic 狀態語意色 (Light - WCAG AA >= 4.5:1)
+  // ---------------------------------------------------------------------------
+  --gm-success: #146C2E;
+  --gm-on-success: #FFFFFF;
+  --gm-success-container: #C4EED0;
+  --gm-on-success-container: #072711;
+
+  --gm-warning: #B06000;
+  --gm-on-warning: #FFFFFF;
+  --gm-warning-container: #FEEFC3;
+  --gm-on-warning-container: #3D2200;
+
+  --gm-danger: #B3261E;
+  --gm-on-danger: #FFFFFF;
+  --gm-danger-container: #F9DEDC;
+  --gm-on-danger-container: #410E0B;
+
+  --gm-lavender: #65558F;
+  --gm-on-lavender: #FFFFFF;
+  --gm-lavender-container: #E9DDFF;
+  --gm-on-lavender-container: #22005D;
+
+  --gm-sparkle-gradient: linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%);
+
+  // ---------------------------------------------------------------------------
+  // 5. Radius 圓角系統
+  // ---------------------------------------------------------------------------
+  --gm-radius-xs: 4px;
+  --gm-radius-sm: 8px;
+  --gm-radius-md: 12px;
+  --gm-radius-lg: 16px;
+  --gm-radius-xl: 20px;
+  --gm-radius-panel: 24px;
+  --gm-radius-composer: 26px;
+  --gm-radius-dialog: 28px;
+  --gm-radius-pill: 9999px;
+
+  // ---------------------------------------------------------------------------
+  // 6. Elevation 柔和瀰散陰影 (Light)
+  // ---------------------------------------------------------------------------
+  --gm-elevation-1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px 1px rgba(15, 23, 42, 0.04);
+  --gm-elevation-2: 0 2px 6px 2px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.08);
+  --gm-elevation-3: 0 8px 24px 4px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.06);
+
+  // ---------------------------------------------------------------------------
+  // 7. Motion 動效曲線與時長
+  // ---------------------------------------------------------------------------
+  --gm-motion-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --gm-motion-standard: cubic-bezier(0.2, 0, 0, 1);
+  --gm-motion-decelerate: cubic-bezier(0, 0, 0, 1);
+  --gm-motion-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --gm-duration-fast: 150ms;
+  --gm-duration-medium: 260ms;
+  --gm-duration-slow: 360ms;
+}
+
+// ==============================================================================
+// Dark Mode 正宗 Gemini 色階（統一深色選擇器）
+// 外殼／側欄／頂欄 #1E1F20、主畫布 Inset Panel #131314
+// 容器層級 #1B1C1E -> #242628 -> #282A2C -> #333537
+// ==============================================================================
+html[data-resolved-theme="dark"],
+html[data-theme="dark"],
+html.dark-theme,
+body.dark-theme,
+[data-resolved-theme="dark"] {
+  color-scheme: dark;
+
+  // Surface 五階
+  --gm-surface-shell: #1E1F20;
+  --gm-surface-canvas: #131314;
+  --gm-surface-container-low: #1B1C1E;
+  --gm-surface-container: #242628;
+  --gm-surface-container-high: #282A2C;
+  --gm-surface-container-highest: #333537;
+  --gm-surface-elevated: #282A2C;
+  --gm-surface-glass: rgba(34, 36, 39, 0.90);
+
+  // Primary & Container (預設 Gemini Blue - Dark)
+  --gm-primary: #A8C7FA;
+  --gm-primary-hover: #C2D9FF;
+  --gm-on-primary: #062E6F;
+  --gm-primary-container: #004A77;
+  --gm-on-primary-container: #C2E7FF;
+
+  // Ink & Outline
+  --gm-on-surface: #E3E3E3;
+  --gm-on-surface-variant: #C4C7C5;
+  --gm-on-surface-muted: #8E918F;
+  --gm-outline: rgba(227, 227, 227, 0.16);
+  --gm-outline-variant: rgba(227, 227, 227, 0.09);
+  --gm-panel-ring: rgba(255, 255, 255, 0.06);
+  --gm-scrim: rgba(0, 0, 0, 0.68);
+  --gm-focus-ring: color-mix(in oklab, var(--gm-primary) 34%, transparent);
+
+  // Semantic 狀態語意色 (Dark - WCAG AA >= 4.5:1)
+  --gm-success: #6DD58C;
+  --gm-on-success: #0A3818;
+  --gm-success-container: #0F5223;
+  --gm-on-success-container: #C4EED0;
+
+  --gm-warning: #FDD663;
+  --gm-on-warning: #3D2200;
+  --gm-warning-container: #5C3D00;
+  --gm-on-warning-container: #FEEFC3;
+
+  --gm-danger: #F2B8B5;
+  --gm-on-danger: #601410;
+  --gm-danger-container: #8C1D18;
+  --gm-on-danger-container: #F9DEDC;
+
+  --gm-lavender: #D0BCFF;
+  --gm-on-lavender: #381E72;
+  --gm-lavender-container: #4F378B;
+  --gm-on-lavender-container: #E9DDFF;
+
+  --gm-sparkle-gradient: linear-gradient(135deg, #8AB4F8 0%, #C58AF9 50%, #F28B82 100%);
+
+  // Elevation (Dark)
+  --gm-elevation-1: 0 1px 3px 1px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.44);
+  --gm-elevation-2: 0 2px 6px 2px rgba(0, 0, 0, 0.38), 0 1px 2px rgba(0, 0, 0, 0.50);
+  --gm-elevation-3: 0 8px 24px 4px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.56);
+}
+
+// ==============================================================================
+// D2: 全站 Gemini 6 色 Accent 雙主題色票 + Custom 動態混色
+// ==============================================================================
+
+// Light Mode 6 Accents
+:root[data-accent="blue"],
+[data-accent="blue"] {
+  --gm-primary: #0B57D0;
+  --gm-primary-hover: #0842A0;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #D3E3FD;
+  --gm-on-primary-container: #041E49;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+:root[data-accent="green"],
+[data-accent="green"] {
+  --gm-primary: #146C2E;
+  --gm-primary-hover: #0F5223;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #C4EED0;
+  --gm-on-primary-container: #072711;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+:root[data-accent="purple"],
+[data-accent="purple"] {
+  --gm-primary: #6750A4;
+  --gm-primary-hover: #4F378B;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #E9DDFF;
+  --gm-on-primary-container: #22005D;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+:root[data-accent="pink"],
+[data-accent="pink"] {
+  --gm-primary: #B3265A;
+  --gm-primary-hover: #901B46;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #FFD8E9;
+  --gm-on-primary-container: #3D0020;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+:root[data-accent="yellow"],
+[data-accent="yellow"] {
+  --gm-primary: #945700;
+  --gm-primary-hover: #734300;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #FFDFB3;
+  --gm-on-primary-container: #2D1600;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+:root[data-accent="gray"],
+[data-accent="gray"] {
+  --gm-primary: #444746;
+  --gm-primary-hover: #2E3130;
+  --gm-on-primary: #FFFFFF;
+  --gm-primary-container: #E1E3E1;
+  --gm-on-primary-container: #1F1F1F;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+// Custom Accent（使用 oklab 混色避免 Chromium oklch 無色相偏紅缺陷）
+:root[data-accent="custom"],
+[data-accent="custom"] {
+  --gm-primary-hover: color-mix(in oklab, var(--gm-primary) 86%, #000000);
+  --gm-primary-container: color-mix(in oklab, var(--gm-primary) 14%, var(--gm-surface-canvas));
+  --gm-on-primary-container: color-mix(in oklab, var(--gm-primary) 82%, var(--gm-on-surface));
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+// Dark Mode 6 Accents
+html[data-resolved-theme="dark"][data-accent="blue"],
+html[data-theme="dark"][data-accent="blue"],
+html.dark-theme[data-accent="blue"],
+[data-resolved-theme="dark"][data-accent="blue"] {
+  --gm-primary: #A8C7FA;
+  --gm-primary-hover: #C2D9FF;
+  --gm-on-primary: #062E6F;
+  --gm-primary-container: #004A77;
+  --gm-on-primary-container: #C2E7FF;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+html[data-resolved-theme="dark"][data-accent="green"],
+html[data-theme="dark"][data-accent="green"],
+html.dark-theme[data-accent="green"],
+[data-resolved-theme="dark"][data-accent="green"] {
+  --gm-primary: #6DD58C;
+  --gm-primary-hover: #8DE0A5;
+  --gm-on-primary: #0A3818;
+  --gm-primary-container: #0F5223;
+  --gm-on-primary-container: #C4EED0;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+html[data-resolved-theme="dark"][data-accent="purple"],
+html[data-theme="dark"][data-accent="purple"],
+html.dark-theme[data-accent="purple"],
+[data-resolved-theme="dark"][data-accent="purple"] {
+  --gm-primary: #D0BCFF;
+  --gm-primary-hover: #E0D2FF;
+  --gm-on-primary: #381E72;
+  --gm-primary-container: #4F378B;
+  --gm-on-primary-container: #E9DDFF;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+html[data-resolved-theme="dark"][data-accent="pink"],
+html[data-theme="dark"][data-accent="pink"],
+html.dark-theme[data-accent="pink"],
+[data-resolved-theme="dark"][data-accent="pink"] {
+  --gm-primary: #FFAFD4;
+  --gm-primary-hover: #FFC7E1;
+  --gm-on-primary: #5E0C36;
+  --gm-primary-container: #86144E;
+  --gm-on-primary-container: #FFD8E9;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+html[data-resolved-theme="dark"][data-accent="yellow"],
+html[data-theme="dark"][data-accent="yellow"],
+html.dark-theme[data-accent="yellow"],
+[data-resolved-theme="dark"][data-accent="yellow"] {
+  --gm-primary: #FFBA69;
+  --gm-primary-hover: #FFCC8F;
+  --gm-on-primary: #4A2800;
+  --gm-primary-container: #6A3B00;
+  --gm-on-primary-container: #FFDFB3;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+html[data-resolved-theme="dark"][data-accent="gray"],
+html[data-theme="dark"][data-accent="gray"],
+html.dark-theme[data-accent="gray"],
+[data-resolved-theme="dark"][data-accent="gray"] {
+  --gm-primary: #C4C7C5;
+  --gm-primary-hover: #D8DBD9;
+  --gm-on-primary: #1F1F1F;
+  --gm-primary-container: #3C3E3D;
+  --gm-on-primary-container: #E3E3E3;
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+// Dark Mode Custom Accent（以 oklab 衍生深色容器與前景）
+html[data-resolved-theme="dark"][data-accent="custom"],
+html[data-theme="dark"][data-accent="custom"],
+html.dark-theme[data-accent="custom"],
+[data-resolved-theme="dark"][data-accent="custom"] {
+  --gm-primary-hover: color-mix(in oklab, var(--gm-primary) 86%, #ffffff);
+  --gm-primary-container: color-mix(in oklab, var(--gm-primary) 22%, var(--gm-surface-canvas));
+  --gm-on-primary-container: color-mix(in oklab, var(--gm-primary) 24%, var(--gm-on-surface));
+  --nui-accent: var(--gm-primary);
+  --nui-accent-color: var(--gm-primary);
+  --accent-color: var(--gm-primary);
+}
+
+// ==============================================================================
+// 無障礙保護：減少動態效果 & Forced Colors Mode 高對比邊界
+// ==============================================================================
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --gm-duration-fast: 1ms;
+    --gm-duration-medium: 1ms;
+    --gm-duration-slow: 1ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --gm-panel-ring: CanvasText;
+    --gm-outline: CanvasText;
+    --gm-outline-variant: CanvasText;
+  }
+
+  .nraft-app__body {
+    border: 1px solid CanvasText !important;
+    box-shadow: none !important;
+  }
+}

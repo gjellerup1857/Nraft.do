@@ -82,6 +82,7 @@ import {
   leftSidebarWidth,
   saveAiCustomConfig,
   DEFAULT_LEFT_SIDEBAR_WIDTH,
+  DESKTOP_SIDEBAR_RAIL_WIDTH,
   resetSidebarWidths,
   startSidebarResize,
   activeTag,
@@ -103,6 +104,7 @@ import { installContextMenuGuard } from './utils/contextMenuGuard';
 import { LocalDocStore } from './services/idb';
 import { Sidebar } from './components/Layout/Sidebar';
 import { OutlineSidebar } from './components/Editor/OutlineSidebar';
+import { ArrowLeftIcon } from './components/Common/LineIcons';
 import { TabBar } from './components/Layout/TabBar';
 import { TaskReminderBanner } from './components/Layout/NotificationPopover';
 import {
@@ -2272,6 +2274,9 @@ export function App() {
     return <AuthPage />;
   }
 
+  // 桌面端側邊欄收合改為 68px Gemini Icon Mini Rail（D3），唯讀分享檢視與平板/手機維持完整隱藏
+  const isDesktopRail = isDesktop.value && sidebarCollapsed.value && !isSharedDocView.value;
+
   return (
     <div
       class={`nraft-app ${isMobile.value ? 'nraft-app--mobile' : ''} ${isTablet.value ? 'nraft-app--tablet' : ''} ${isDesktop.value ? 'nraft-app--desktop' : ''} ${sidebarCollapsed.value ? 'nraft-app--sidebar-collapsed' : ''}`}
@@ -2289,44 +2294,17 @@ export function App() {
         <div
           class="nraft-shared-return-bar"
           data-testid="shared-view-return-bar"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            height: '44px',
-            padding: '0 14px',
-            borderBottom: '1px solid var(--border-subtle, rgba(0,0,0,0.08))',
-            background: 'var(--bg-elevated, #ffffff)',
-            zIndex: 5000,
-            flexShrink: 0,
-          }}
         >
           <button
             type="button"
             class="nraft-shared-return-btn"
             data-testid="shared-view-return-workspace-btn"
             onClick={handleExitSharedView}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '5px 12px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-subtle, rgba(0,0,0,0.12))',
-              background: 'transparent',
-              color: 'inherit',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="19" y1="12" x2="5" y2="12" />
-              <polyline points="12 19 5 12 12 5" />
-            </svg>
+            <ArrowLeftIcon size={15} />
             <span>返回我的工作區</span>
           </button>
-          <span style={{ fontSize: '12px', opacity: 0.72 }}>
+          <span class="nraft-shared-return-bar__meta">
             唯讀分享檢視{currentDoc.value?.title ? ` · ${currentDoc.value.title}` : ''}
           </span>
         </div>
@@ -2343,11 +2321,18 @@ export function App() {
             aria-label="點擊關閉側邊欄"
           />
         )}
-        {/* 側邊欄容器：工作區設定僅以浮動彈窗顯示，一般模式與分享閱讀模式均提供側邊欄 (預設開啟，可透過點擊 icon 開啟/關閉) */}
+        {/* 側邊欄容器：工作區設定僅以浮動彈窗顯示，一般模式與分享閱讀模式均提供側邊欄 (預設開啟，桌面收合態切為 68px Gemini Icon Mini Rail) */}
           <div
-            class={`nraft-app__sidebar ${sidebarCollapsed.value ? 'nraft-app__sidebar--collapsed' : ''} ${isSharedDocView.value ? 'nraft-app__sidebar--shared' : ''}`}
+            class={`nraft-app__sidebar ${isDesktopRail ? 'nraft-app__sidebar--rail' : sidebarCollapsed.value ? 'nraft-app__sidebar--collapsed' : ''} ${isSharedDocView.value ? 'nraft-app__sidebar--shared' : ''}`}
             style={
-              sidebarCollapsed.value
+              isDesktopRail
+                ? {
+                    position: 'relative',
+                    width: `${DESKTOP_SIDEBAR_RAIL_WIDTH}px`,
+                    minWidth: `${DESKTOP_SIDEBAR_RAIL_WIDTH}px`,
+                    maxWidth: `${DESKTOP_SIDEBAR_RAIL_WIDTH}px`,
+                  }
+                : sidebarCollapsed.value
                 ? { width: '0px', minWidth: '0px', maxWidth: '0px', padding: '0px', borderRight: 'none', overflow: 'hidden' }
                 : isMobile.value
                 ? {
@@ -2372,7 +2357,7 @@ export function App() {
                 title="拖曳伸縮側邊欄寬度（雙擊恢復默認寬度）"
               />
             )}
-            {isSharedDocView.value || (effectiveView === 'editor' && currentDoc.value && editorLeftSidebarMode.value === 'document') ? (
+            {!isDesktopRail && (isSharedDocView.value || (effectiveView === 'editor' && currentDoc.value && editorLeftSidebarMode.value === 'document')) ? (
               <OutlineSidebar
                 document={currentDoc.value!}
                 isSharedView={isSharedDocView.value}
@@ -2545,24 +2530,26 @@ export function App() {
               />
             )}
 
-            {/* 側邊欄左下角：工作區 / 文件側邊欄切換膠囊 (僅在一般編輯器模式下顯示，分享視圖下不需顯示) */}
-            {!isSharedDocView.value && effectiveView === 'editor' && currentDoc.value && (
+            {/* 側邊欄左下角：工作區 / 文件側邊欄切換膠囊 (僅在一般編輯器展開態下顯示，Mini Rail 與分享視圖下不顯示) */}
+            {!sidebarCollapsed.value && !isSharedDocView.value && effectiveView === 'editor' && currentDoc.value && (
               <div class="nui-sidebar-mode-switcher-pill">
                 <button
+                  type="button"
                   class={`mode-pill-btn ${editorLeftSidebarMode.value === 'workspace' ? 'active' : ''}`}
                   onClick={() => (editorLeftSidebarMode.value = 'workspace')}
                   title="切換顯示工作區側邊欄"
                 >
-                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke={editorLeftSidebarMode.value === 'workspace' ? '#10b981' : 'currentColor'} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                   </svg>
                 </button>
                 <button
+                  type="button"
                   class={`mode-pill-btn ${editorLeftSidebarMode.value === 'document' ? 'active' : ''}`}
                   onClick={() => (editorLeftSidebarMode.value = 'document')}
                   title="切換顯示文件的側邊欄 (大綱目錄、文檔任務、附件)"
                 >
-                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke={editorLeftSidebarMode.value === 'document' ? '#10b981' : 'currentColor'} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                     <polyline points="14 2 14 8 20 8" />
                     <line x1="16" y1="13" x2="8" y2="13" />

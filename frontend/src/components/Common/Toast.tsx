@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useEffect, useState, useRef } from 'preact/hooks';
 import { isSafeInlineUrl } from '../../utils/inlineMarkdown';
-import { AlertTriangleIcon, CheckCircleIcon } from './LineIcons';
+import { AlertTriangleIcon, CheckCircleIcon, CloseIcon } from './LineIcons';
 
 const ERROR_KEYWORDS = ['失敗', '錯誤', '異常', '無效', '無法', '警告', '請先', '尚未', '權限不足', '過期', '超限'];
 
@@ -43,9 +43,14 @@ export function Toast({ message, onClose, autoFadeDelayMs = 500 }: ToastProps) {
 
   if (!message) return null;
 
+  const isWarn = ERROR_KEYWORDS.some((kw) => message.text.includes(kw));
+
   return (
     <div
-      class={`nraft-toast ${isFading ? 'nraft-toast--fading' : ''}`}
+      class={`nraft-toast ${isWarn ? 'nraft-toast--warn' : ''} ${isFading ? 'nraft-toast--fading' : ''}`}
+      role={isWarn ? 'alert' : 'status'}
+      aria-live={isWarn ? 'assertive' : 'polite'}
+      aria-atomic="true"
       onMouseEnter={() => {
         // 使用者懸停時暫停淡出
         if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
@@ -61,11 +66,9 @@ export function Toast({ message, onClose, autoFadeDelayMs = 500 }: ToastProps) {
       }}
     >
       <div
-        class={`nraft-toast__icon${
-          ERROR_KEYWORDS.some((kw) => message.text.includes(kw)) ? ' nraft-toast__icon--warn' : ''
-        }`}
+        class={`nraft-toast__icon${isWarn ? ' nraft-toast__icon--warn' : ''}`}
       >
-        {ERROR_KEYWORDS.some((kw) => message.text.includes(kw)) ? (
+        {isWarn ? (
           <AlertTriangleIcon size={16} />
         ) : (
           <CheckCircleIcon size={16} />
@@ -85,10 +88,12 @@ export function Toast({ message, onClose, autoFadeDelayMs = 500 }: ToastProps) {
           </a>
         )}
       </div>
-      {/* 手動點擊 X 關閉按鈕 (問題 3) */}
+      {/* 手動點擊關閉按鈕 */}
       <button
+        type="button"
         class="nraft-toast__close"
         title="關閉提示"
+        aria-label="關閉提示"
         onClick={(e) => {
           e.stopPropagation();
           if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
@@ -96,7 +101,7 @@ export function Toast({ message, onClose, autoFadeDelayMs = 500 }: ToastProps) {
           onClose();
         }}
       >
-        ✕
+        <CloseIcon size={14} />
       </button>
     </div>
   );

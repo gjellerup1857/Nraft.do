@@ -4,6 +4,7 @@ import { Document, DocSnapshot } from '../../types';
 import { LocalDocStore } from '../../services/idb';
 import { docSnapshots, previewSnapshot } from '../../state/docs';
 import { toastMessage } from '../../state/ui';
+import { CloseIcon, HistoryIcon, PlusIcon, TrashIcon } from '../Common/LineIcons';
 
 interface HistorySidebarProps {
   document: Document;
@@ -67,22 +68,33 @@ export function HistorySidebar({ document, onRestore, onClose }: HistorySidebarP
   };
 
   return (
-    <div class="nraft-history-sidebar">
+    <aside class="nraft-history-sidebar nraft-right-drawer" data-history-sidebar="true">
       <div class="nraft-history-sidebar__header">
         <div class="nraft-history-sidebar__title-row">
-          <span class="nraft-history-sidebar__title">版本歷史紀錄</span>
-          <button class="nraft-history-sidebar__close-btn" onClick={onClose} title="關閉">
-            ✕
+          <span class="nraft-history-sidebar__title">
+            <HistoryIcon size={16} />
+            <span>版本歷史紀錄</span>
+          </span>
+          <button
+            type="button"
+            class="nraft-history-sidebar__close-btn"
+            onClick={onClose}
+            title="關閉"
+            aria-label="關閉版本歷史紀錄"
+          >
+            <CloseIcon size={14} />
           </button>
         </div>
         <p class="nraft-history-sidebar__subtitle">
           文件快照時光機，隨時預覽或恢復至過去任一時間點
         </p>
         <button
+          type="button"
           class="nraft-history-sidebar__manual-btn"
           onClick={handleCreateManualSnapshot}
         >
-          立即建立新快照
+          <PlusIcon size={14} />
+          <span>立即建立新快照</span>
         </button>
       </div>
 
@@ -95,7 +107,7 @@ export function HistorySidebar({ document, onRestore, onClose }: HistorySidebarP
             點擊上方按鈕或在編輯時系統將自動產生！
           </div>
         ) : (
-          <div class="nraft-history-sidebar__list">
+          <div class="nraft-history-sidebar__list nraft-history-timeline">
             {docSnapshots.value.map((snap) => {
               const isSelected = previewSnapshot.value?.id === snap.id;
               return (
@@ -106,58 +118,64 @@ export function HistorySidebar({ document, onRestore, onClose }: HistorySidebarP
                     previewSnapshot.value = snap;
                   }}
                 >
-                  <div class="nraft-history-item__top">
-                    <span class="nraft-history-item__time">{formatTime(snap.timestamp)}</span>
-                    {snap.isManual && (
-                      <span class="nraft-history-item__badge">手動</span>
-                    )}
-                    <button
-                      type="button"
-                      class="nraft-history-item__del"
-                      onClick={(e) => handleDeleteSnapshot(e, snap.id)}
-                      title="刪除此快照"
-                      aria-label="刪除此快照"
-                    >
-                      ✕
-                    </button>
-                  </div>
-
-                  <div class="nraft-history-item__title">
-                    {snap.title && snap.title !== '未命名筆記' ? snap.title : '未命名頁面'}
-                  </div>
-
-                  <div class="nraft-history-item__meta">
-                    {snap.blocks.length} 個區塊 • {new Date(snap.timestamp).toLocaleTimeString('zh-TW')}
-                  </div>
-
-                  {isSelected && (
-                    <div class="nraft-history-item__actions">
+                  <span class="nraft-history-item__node" aria-hidden="true" />
+                  <div class="nraft-history-item__card">
+                    <div class="nraft-history-item__top">
+                      <span class="nraft-history-item__time">{formatTime(snap.timestamp)}</span>
+                      {snap.isManual && (
+                        <span class="nraft-history-item__badge">手動</span>
+                      )}
                       <button
-                        class="nraft-history-btn nraft-history-btn--restore"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRestore(snap);
-                        }}
+                        type="button"
+                        class="nraft-history-item__del"
+                        onClick={(e) => handleDeleteSnapshot(e, snap.id)}
+                        title="刪除此快照"
+                        aria-label="刪除此快照"
                       >
-                        還原此版本
-                      </button>
-                      <button
-                        class="nraft-history-btn nraft-history-btn--exit"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          previewSnapshot.value = null;
-                        }}
-                      >
-                        取消預覽
+                        <TrashIcon size={13} aria-hidden="true" />
+                        <span class="nraft-sr-only" aria-hidden="true">✕</span>
                       </button>
                     </div>
-                  )}
+
+                    <div class="nraft-history-item__title">
+                      {snap.title && snap.title !== '未命名筆記' ? snap.title : '未命名頁面'}
+                    </div>
+
+                    <div class="nraft-history-item__meta">
+                      {snap.blocks.length} 個區塊 • {new Date(snap.timestamp).toLocaleTimeString('zh-TW')}
+                    </div>
+
+                    {isSelected && (
+                      <div class="nraft-history-item__actions">
+                        <button
+                          type="button"
+                          class="nraft-history-btn nraft-history-btn--restore"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRestore(snap);
+                          }}
+                        >
+                          還原此版本
+                        </button>
+                        <button
+                          type="button"
+                          class="nraft-history-btn nraft-history-btn--exit"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            previewSnapshot.value = null;
+                          }}
+                        >
+                          取消預覽
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </div>
-    </div>
+    </aside>
   );
 }

@@ -64,12 +64,14 @@
     flex-direction: column;
     overflow: hidden;
     position: relative;
-    background: #ffffff !important;
+    background: var(--gm-surface-canvas);
     min-width: 0;
     min-height: 0;
     width: auto;
     height: auto;
-    transition: margin 0.25s cubic-bezier(0.2, 0, 0, 1), all 0.25s cubic-bezier(0.2, 0, 0, 1);
+    transition: margin 0.25s var(--gm-motion-emphasized),
+                border-radius 0.25s var(--gm-motion-emphasized),
+                background-color 0.2s ease;
 
     @include mobile {
       width: 100% !important;

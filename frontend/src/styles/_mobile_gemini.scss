@@ -1,0 +1,1192 @@
+@use './breakpoints' as *;
+
+// ==============================================================================
+// Nraft.do × Gemini Design System — 通知中心、提醒橫幅與行動端專屬介面
+// 涵蓋：NotificationPopover / TaskReminderBanner / MobileFloatingDock / MobileHomeView
+// 全部以 _tokens_gemini.scss 之 --gm-* 為單一色票真相來源（SSOT），零硬寫紫色。
+// ==============================================================================
+
+// ------------------------------------------------------------------------------
+// 1. NotificationPopover（24px 圓角、去紫色、全膠囊分段切換）
+// ------------------------------------------------------------------------------
+.nraft-notification-wrap {
+  .nraft-notification-badge {
+    background: var(--gm-danger);
+    color: var(--gm-on-danger);
+    border-radius: var(--gm-radius-pill, 9999px);
+    box-shadow: var(--gm-elevation-1);
+  }
+}
+
+.nraft-notification-popover {
+  width: 368px;
+  max-width: min(368px, calc(100vw - 24px));
+  background: var(--gm-surface-elevated);
+  color: var(--gm-on-surface);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-panel, 24px);
+  box-shadow: var(--gm-elevation-3);
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+              border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &--compact {
+    width: 348px;
+    max-width: min(348px, calc(100vw - 24px));
+  }
+
+  @include mobile {
+    right: -6px;
+    max-width: calc(100vw - 20px);
+  }
+
+  &__header {
+    padding: 18px 18px 12px;
+  }
+
+  &__title {
+    color: var(--gm-on-surface);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  &__list {
+    padding: 6px 12px 14px;
+    gap: 6px;
+  }
+}
+
+.nraft-notification-header-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  color: var(--gm-on-surface-variant);
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+              color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover,
+  &.is-active {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gm-primary);
+    outline-offset: 2px;
+  }
+}
+
+.nraft-notification-more-menu,
+.nraft-reminder-preset-menu {
+  padding: 6px;
+  border-radius: var(--gm-radius-lg, 16px);
+  background: var(--gm-surface-elevated);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
+
+  &__item {
+    border-radius: var(--gm-radius-md, 12px);
+    color: var(--gm-on-surface);
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+
+    &.is-selected {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-weight: 600;
+    }
+
+    svg {
+      color: var(--gm-on-surface-variant);
+    }
+  }
+
+  &__divider {
+    background: var(--gm-outline-variant);
+  }
+
+  &__hint {
+    color: var(--gm-on-surface-muted);
+  }
+}
+
+// 全膠囊分段頁籤（活動紀錄 / 提醒事項）
+.nraft-notification-tabs {
+  margin: 0 16px 12px;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  background: var(--gm-surface-container);
+  border: 1px solid var(--gm-outline-variant);
+
+  &__btn {
+    padding: 7px 14px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      color: var(--gm-on-surface);
+    }
+
+    &.is-active {
+      background: var(--gm-surface-canvas);
+      color: var(--gm-on-surface);
+      font-weight: 600;
+      box-shadow: var(--gm-elevation-1);
+    }
+  }
+
+  &__count {
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-primary);
+    color: var(--gm-on-primary);
+
+    &--subtle {
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface-variant);
+    }
+  }
+}
+
+.nraft-notification-panel {
+  border-bottom-left-radius: var(--gm-radius-panel, 24px);
+  border-bottom-right-radius: var(--gm-radius-panel, 24px);
+}
+
+.nraft-notification-filter-bar {
+  margin: 0 14px 8px;
+  padding: 7px 12px;
+  border-radius: var(--gm-radius-md, 12px);
+  background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+  color: var(--gm-primary);
+
+  &__clear {
+    color: var(--gm-primary);
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 2px 8px;
+
+    &:hover {
+      background: color-mix(in oklab, var(--gm-primary) 12%, transparent);
+      text-decoration: none;
+    }
+  }
+}
+
+.nraft-notification-item-card {
+  border-radius: var(--gm-radius-lg, 16px);
+  border: 1px solid transparent;
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+              border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &--unread {
+    background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+  }
+
+  &--focused {
+    border-color: color-mix(in oklab, var(--gm-primary) 35%, transparent);
+    background: color-mix(in oklab, var(--gm-primary) 12%, transparent);
+  }
+
+  &:hover {
+    background: var(--gm-surface-container-low);
+  }
+
+  &--unread:hover {
+    background: color-mix(in oklab, var(--gm-primary) 14%, transparent);
+  }
+}
+
+.nraft-notification-item {
+  border-radius: var(--gm-radius-lg, 16px);
+  color: var(--gm-on-surface);
+
+  &__icon {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--gm-radius-md, 12px);
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+
+    &--comment {
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+    }
+  }
+
+  &__title {
+    color: var(--gm-on-surface);
+  }
+
+  &__dot {
+    background: var(--gm-primary);
+  }
+
+  &__quote {
+    border-left: 2px solid color-mix(in oklab, var(--gm-primary) 42%, transparent);
+    color: var(--gm-on-surface-muted);
+  }
+
+  &__content {
+    color: var(--gm-on-surface-variant);
+    opacity: 1;
+  }
+
+  &__meta {
+    color: var(--gm-on-surface-muted);
+    opacity: 1;
+  }
+
+  &__resolved-badge {
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-success-container);
+    color: var(--gm-on-success-container);
+  }
+}
+
+.nraft-notification-comment-actions {
+  &__btn {
+    color: var(--gm-primary);
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 3px 10px;
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+    }
+
+    &--danger {
+      color: var(--gm-danger);
+
+      &:hover {
+        background: color-mix(in oklab, var(--gm-danger) 12%, transparent);
+      }
+    }
+  }
+}
+
+.nraft-notification-reply-form {
+  &__input {
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-md, 12px);
+    background: var(--gm-surface-container-low);
+    color: var(--gm-on-surface);
+
+    &::placeholder {
+      color: var(--gm-on-surface-muted);
+    }
+
+    &:focus {
+      background: var(--gm-surface-canvas);
+      border-color: var(--gm-primary);
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+    }
+  }
+
+  &__submit {
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 6px 14px;
+    background: var(--gm-primary);
+    color: var(--gm-on-primary);
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                opacity var(--gm-duration-fast, 150ms) ease;
+
+    &:hover:not(:disabled) {
+      background: var(--gm-primary-hover);
+    }
+  }
+}
+
+.nraft-notification-empty-card {
+  &__title {
+    color: var(--gm-on-surface);
+  }
+
+  &__desc {
+    color: var(--gm-on-surface-muted);
+  }
+}
+
+.nraft-notification-empty-glow,
+.nraft-reminder-empty-glow {
+  background: radial-gradient(
+      circle at 30% 42%,
+      color-mix(in oklab, var(--gm-primary) 24%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      circle at 74% 48%,
+      color-mix(in oklab, var(--gm-lavender) 22%, transparent),
+      transparent 62%
+    );
+}
+
+.nraft-notification-skeleton-row,
+.nraft-reminder-tilt-card {
+  border-radius: var(--gm-radius-md, 12px);
+  background: var(--gm-surface-canvas);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-1);
+}
+
+.nraft-notification-skeleton-dot {
+  background: var(--gm-surface-container-highest);
+}
+
+.nraft-notification-skeleton-lines span {
+  background: var(--gm-surface-container-high);
+}
+
+.nraft-reminder-tilt-card {
+  border-radius: var(--gm-radius-lg, 16px);
+
+  &__clock {
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+  }
+}
+
+.nraft-notification-primary-cta {
+  border-radius: var(--gm-radius-pill, 9999px);
+  padding: 9px 24px;
+  background: var(--gm-primary);
+  color: var(--gm-on-primary);
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+              transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover {
+    background: var(--gm-primary-hover);
+  }
+}
+
+.nraft-notification-guide-box {
+  border-radius: var(--gm-radius-lg, 16px);
+  background: color-mix(in oklab, var(--gm-primary) 8%, var(--gm-surface-container-low));
+  border: 1px solid color-mix(in oklab, var(--gm-primary) 18%, transparent);
+  color: var(--gm-on-surface-variant);
+
+  &__close {
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 5px 14px;
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+
+    &:hover {
+      filter: brightness(0.96);
+    }
+  }
+}
+
+.nraft-reminder-how-it-works-btn {
+  border-radius: var(--gm-radius-pill, 9999px);
+  color: var(--gm-on-surface-muted);
+
+  &:hover {
+    color: var(--gm-on-surface);
+    background: var(--gm-surface-container-high);
+  }
+}
+
+.nraft-reminder-row {
+  border-radius: var(--gm-radius-md, 12px);
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover {
+    background: var(--gm-surface-container-low);
+  }
+
+  &__check {
+    border: 1.75px solid var(--gm-outline);
+    color: var(--gm-on-primary);
+
+    &:hover {
+      border-color: var(--gm-primary);
+      background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+    }
+
+    &.is-checked {
+      border-color: var(--gm-primary);
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+    }
+  }
+
+  &__title {
+    color: var(--gm-on-surface);
+  }
+
+  &__meta {
+    color: var(--gm-on-surface-muted);
+  }
+
+  &__time.is-overdue {
+    color: var(--gm-danger);
+  }
+
+  &__doc-link {
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+    color: var(--gm-primary);
+
+    &:hover {
+      background: color-mix(in oklab, var(--gm-primary) 16%, transparent);
+    }
+  }
+
+  &__delete {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-muted);
+
+    &:hover {
+      background: color-mix(in oklab, var(--gm-danger) 12%, transparent);
+      color: var(--gm-danger);
+    }
+  }
+
+  &--resolved {
+    .nraft-reminder-row__title {
+      color: var(--gm-on-surface-muted);
+    }
+  }
+}
+
+.nraft-reminders-resolved-section {
+  border-top: 1px solid var(--gm-outline-variant);
+
+  &__header,
+  &__empty {
+    color: var(--gm-on-surface-muted);
+  }
+}
+
+.nraft-reminders-footer-btn {
+  border-top: 1px solid var(--gm-outline-variant);
+  background: var(--gm-surface-container-low);
+  color: var(--gm-on-surface-variant);
+  border-bottom-left-radius: var(--gm-radius-panel, 24px);
+  border-bottom-right-radius: var(--gm-radius-panel, 24px);
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+              color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover {
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface);
+  }
+}
+
+.nraft-reminder-create-view {
+  padding: 18px;
+  gap: 14px;
+
+  &__title {
+    color: var(--gm-on-surface);
+  }
+
+  &__close {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface-variant);
+
+    &:hover {
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  &__input,
+  &__select-btn,
+  &__datetime {
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-md, 12px);
+    background: var(--gm-surface-container-low);
+    color: var(--gm-on-surface);
+
+    &::placeholder {
+      color: var(--gm-on-surface-muted);
+    }
+  }
+
+  &__input:focus,
+  &__datetime:focus {
+    background: var(--gm-surface-canvas);
+    border-color: var(--gm-primary);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+  }
+
+  &__select-btn:hover {
+    background: var(--gm-surface-container);
+  }
+
+  &__chevrons {
+    color: var(--gm-on-surface-muted);
+  }
+
+  &__submit {
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-primary);
+    color: var(--gm-on-primary);
+
+    &:hover:not(:disabled) {
+      background: var(--gm-primary-hover);
+    }
+
+    &:disabled {
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 2. TaskReminderBanner（20px 圓角浮動卡、去紫色）
+// ------------------------------------------------------------------------------
+.nraft-reminder-banner {
+  padding: 12px 14px;
+  gap: 12px;
+  border-radius: var(--gm-radius-xl, 20px);
+  background: var(--gm-surface-elevated);
+  color: var(--gm-on-surface);
+  border: 1px solid color-mix(in oklab, var(--gm-primary) 26%, var(--gm-outline-variant));
+  box-shadow: var(--gm-elevation-3);
+
+  @include mobile {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+
+  &__icon {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--gm-radius-md, 12px);
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+  }
+
+  &__label {
+    color: var(--gm-primary);
+  }
+
+  &__title {
+    color: var(--gm-on-surface);
+  }
+
+  &__content {
+    color: var(--gm-on-surface-variant);
+    opacity: 1;
+  }
+
+  &__view-btn {
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 5px 14px;
+    background: var(--gm-primary);
+    color: var(--gm-on-primary);
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-primary-hover);
+    }
+  }
+
+  &__close-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--gm-radius-pill, 9999px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--gm-on-surface-muted);
+    opacity: 1;
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 深色模式明確覆蓋（確保壓過既有 main.scss 的 html.dark-theme / html[data-theme='dark'] 硬色）
+// ------------------------------------------------------------------------------
+html[data-resolved-theme="dark"],
+html[data-theme="dark"],
+html.dark-theme,
+body.dark-theme,
+[data-resolved-theme="dark"] {
+  .nraft-notification-popover,
+  .nraft-reminder-banner {
+    background: var(--gm-surface-elevated);
+    color: var(--gm-on-surface);
+    border-color: var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+  }
+
+  .nraft-reminder-banner {
+    border-color: color-mix(in oklab, var(--gm-primary) 30%, var(--gm-outline-variant));
+  }
+
+  .nraft-notification-popover__title,
+  .nraft-reminder-create-view__title,
+  .nraft-notification-empty-card__title,
+  .nraft-reminder-row__title {
+    color: var(--gm-on-surface);
+  }
+
+  .nraft-notification-header-icon-btn {
+    color: var(--gm-on-surface-variant);
+
+    &:hover,
+    &.is-active {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nraft-notification-more-menu,
+  .nraft-reminder-preset-menu {
+    background: var(--gm-surface-elevated);
+    border-color: var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+
+    &__item {
+      color: var(--gm-on-surface);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+
+      &.is-selected {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+
+      svg {
+        color: var(--gm-on-surface-variant);
+      }
+    }
+
+    &__divider {
+      background: var(--gm-outline-variant);
+    }
+  }
+
+  .nraft-notification-tabs {
+    background: var(--gm-surface-container);
+    border-color: var(--gm-outline-variant);
+
+    &__btn {
+      color: var(--gm-on-surface-variant);
+
+      &:hover {
+        color: var(--gm-on-surface);
+      }
+
+      &.is-active {
+        background: var(--gm-surface-container-highest);
+        color: var(--gm-on-surface);
+        box-shadow: var(--gm-elevation-1);
+      }
+    }
+
+    &__count {
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+
+      &--subtle {
+        background: var(--gm-surface-container-highest);
+        color: var(--gm-on-surface-variant);
+      }
+    }
+  }
+
+  .nraft-notification-item-card {
+    &--unread {
+      background: color-mix(in oklab, var(--gm-primary) 14%, transparent);
+    }
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+  }
+
+  .nraft-notification-item__quote,
+  .nraft-notification-empty-card__desc,
+  .nraft-reminder-how-it-works-btn {
+    color: var(--gm-on-surface-muted);
+  }
+
+  .nraft-notification-skeleton-row,
+  .nraft-reminder-tilt-card {
+    background: var(--gm-surface-container);
+    border-color: var(--gm-outline-variant);
+  }
+
+  .nraft-notification-skeleton-dot {
+    background: var(--gm-surface-container-highest);
+  }
+
+  .nraft-notification-skeleton-lines span {
+    background: var(--gm-surface-container-high);
+  }
+
+  .nraft-notification-guide-box {
+    background: color-mix(in oklab, var(--gm-primary) 12%, var(--gm-surface-container));
+    border-color: color-mix(in oklab, var(--gm-primary) 26%, transparent);
+    color: var(--gm-on-surface-variant);
+  }
+
+  .nraft-reminders-footer-btn {
+    background: var(--gm-surface-container);
+    border-top-color: var(--gm-outline-variant);
+    color: var(--gm-on-surface-variant);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nraft-reminder-create-view {
+    &__close {
+      background: var(--gm-surface-container-highest);
+      color: var(--gm-on-surface-variant);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    &__input,
+    &__select-btn,
+    &__datetime {
+      background: var(--gm-surface-container);
+      border-color: var(--gm-outline-variant);
+      color: var(--gm-on-surface);
+    }
+
+    &__input:focus,
+    &__datetime:focus {
+      background: var(--gm-surface-canvas);
+      border-color: var(--gm-primary);
+    }
+  }
+
+  .nraft-notification-reply-form__input {
+    background: var(--gm-surface-container);
+    border-color: var(--gm-outline-variant);
+    color: var(--gm-on-surface);
+
+    &:focus {
+      background: var(--gm-surface-canvas);
+      border-color: var(--gm-primary);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 3. MobileFloatingDock（同心圓角雙膠囊磨砂玻璃＋統一 --gm-primary-container 選中態＋主色 + FAB）
+// 使用完整選擇器權重確保在淺色與深色皆覆寫舊 _rwd_explorer.scss 樣式
+// ------------------------------------------------------------------------------
+.nui-mobile-floating-dock-container,
+html:not([data-theme="dark"]) body:not(.dark-theme) .nui-mobile-floating-dock-container,
+html[data-resolved-theme="dark"] body .nui-mobile-floating-dock-container,
+body.light-theme .nui-mobile-floating-dock-container,
+body.dark-theme .nui-mobile-floating-dock-container {
+  gap: 10px;
+  transition: transform var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized),
+              opacity var(--gm-duration-fast, 150ms) ease;
+
+  .nui-dock-capsule {
+    height: 52px;
+    padding: 5px 6px;
+    gap: 4px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-glass);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+
+    .dock-btn {
+      width: 44px;
+      height: 42px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      border: none;
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+      transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                  color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                  transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        color: var(--gm-on-surface);
+        background: color-mix(in oklab, var(--gm-on-surface) 6%, transparent);
+      }
+
+      &:active {
+        transform: scale(0.95);
+      }
+
+      &.dock-btn--active {
+        background: var(--gm-primary-container);
+        border: none;
+        color: var(--gm-on-primary-container);
+        border-radius: var(--gm-radius-pill, 9999px);
+      }
+
+      &.dock-btn--ai {
+        width: 42px;
+        height: 42px;
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+        color: var(--gm-primary);
+
+        &:hover {
+          background: color-mix(in oklab, var(--gm-primary) 16%, transparent);
+        }
+      }
+
+      &.dock-btn--add {
+        width: 42px;
+        height: 42px;
+        margin-left: 2px;
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-primary);
+        color: var(--gm-on-primary);
+        box-shadow: var(--gm-elevation-2);
+
+        svg {
+          stroke: currentColor !important;
+        }
+
+        &:hover {
+          background: var(--gm-primary-hover);
+          color: var(--gm-on-primary);
+        }
+
+        &:active {
+          transform: scale(0.94);
+        }
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 4. MobileHomeView（--gm-surface-shell 底托起 20px 圓角 --gm-surface-canvas 分組卡片＋18px 最近編輯卡片）
+// ------------------------------------------------------------------------------
+.nui-mobile-home-container {
+  min-height: 100%;
+  background: var(--gm-surface-shell);
+  color: var(--gm-on-surface);
+  padding: 14px 14px 104px 14px;
+
+  .nui-mobile-home-header {
+    padding: 0 4px;
+    margin-bottom: 16px;
+
+    .nui-mobile-home-title {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--gm-on-surface);
+    }
+  }
+
+  // 主導航群組（20px 圓角畫布卡片）
+  .nui-mobile-nav-group {
+    padding: 6px;
+    gap: 2px;
+    margin-bottom: 16px;
+    border-radius: var(--gm-radius-xl, 20px);
+    background: var(--gm-surface-canvas);
+    box-shadow: 0 0 0 1px var(--gm-panel-ring), var(--gm-elevation-1);
+
+    .nui-mobile-nav-item {
+      padding: 12px 14px;
+      border-radius: 14px;
+      color: var(--gm-on-surface);
+      transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover,
+      &:active {
+        background: var(--gm-surface-container-low);
+      }
+
+      .nav-item-left {
+        gap: 12px;
+
+        .nav-item-icon {
+          color: var(--gm-on-surface-variant);
+        }
+
+        .nav-item-label {
+          font-size: 15.5px;
+          font-weight: 600;
+          color: var(--gm-on-surface);
+        }
+      }
+
+      .nav-item-badge {
+        min-width: 24px;
+        padding: 2px 8px;
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface-variant);
+        font-size: 12.5px;
+        font-weight: 600;
+        text-align: center;
+      }
+    }
+  }
+
+  // 分組區塊：收藏與資料夾以 20px 圓角畫布卡片承托
+  .nui-mobile-section {
+    margin-bottom: 16px;
+
+    &:not(.nui-mobile-recent-section) {
+      padding: 10px 8px 8px;
+      border-radius: var(--gm-radius-xl, 20px);
+      background: var(--gm-surface-canvas);
+      box-shadow: 0 0 0 1px var(--gm-panel-ring), var(--gm-elevation-1);
+    }
+
+    .nui-mobile-section-header {
+      padding: 4px 10px 6px;
+      margin-bottom: 2px;
+
+      .section-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--gm-on-surface-muted);
+        letter-spacing: 0.02em;
+      }
+
+      .section-actions {
+        .section-icon-btn,
+        .section-toggle-btn {
+          min-width: 28px;
+          height: 28px;
+          border-radius: var(--gm-radius-pill, 9999px);
+          color: var(--gm-on-surface-muted);
+          transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+          &:hover,
+          &:active {
+            color: var(--gm-on-surface);
+            background: var(--gm-surface-container-high);
+          }
+        }
+
+        .section-icon-btn--text {
+          width: auto;
+          padding: 4px 10px;
+          gap: 3px;
+          font-size: 12.5px;
+          font-weight: 600;
+          color: var(--gm-primary);
+
+          &:hover,
+          &:active {
+            color: var(--gm-primary);
+            background: color-mix(in oklab, var(--gm-primary) 10%, transparent);
+          }
+        }
+
+        .section-toggle-btn svg {
+          transition: transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+        }
+      }
+    }
+
+    .nui-mobile-starred-list {
+      .nui-mobile-list-item {
+        padding: 11px 12px;
+        border-radius: 14px;
+        color: var(--gm-on-surface);
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover,
+        &:active {
+          background: var(--gm-surface-container-low);
+        }
+
+        .list-item-icon--star {
+          color: var(--gm-warning);
+
+          svg {
+            fill: color-mix(in oklab, var(--gm-warning) 24%, transparent);
+          }
+        }
+
+        .list-item-title {
+          color: var(--gm-on-surface);
+        }
+      }
+
+      .nui-mobile-empty-hint {
+        padding: 10px 12px 12px;
+        color: var(--gm-on-surface-muted);
+      }
+    }
+
+    .nui-mobile-folder-list {
+      .nui-mobile-folder-item {
+        padding: 10px 12px;
+        border-radius: 14px;
+        color: var(--gm-on-surface);
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover,
+        &:active {
+          background: var(--gm-surface-container-low);
+        }
+
+        .folder-item-left {
+          gap: 12px;
+
+          .nui-mobile-folder-icon {
+            color: var(--gm-on-surface-variant);
+          }
+
+          .folder-item-name {
+            color: var(--gm-on-surface);
+          }
+        }
+
+        .folder-item-count {
+          color: var(--gm-on-surface-muted);
+          font-size: 13px;
+        }
+      }
+    }
+  }
+
+  // 最近編輯橫向滑動快捷卡片列（18px 圓角）
+  .nui-mobile-recent-strip {
+    gap: 10px;
+    padding: 4px 2px 6px;
+
+    .nui-mobile-recent-card {
+      flex: 0 0 144px;
+      min-width: 144px;
+      max-width: 156px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: var(--gm-surface-canvas);
+      border: 1px solid var(--gm-outline-variant);
+      box-shadow: var(--gm-elevation-1);
+      color: var(--gm-on-surface);
+      transition: transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                  background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                  box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:active {
+        transform: scale(0.97);
+        background: var(--gm-surface-container-low);
+      }
+
+      .recent-card-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 10px;
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+
+      .recent-card-title {
+        color: var(--gm-on-surface);
+      }
+    }
+  }
+}
+
+.nui-mobile-folder-more-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--gm-radius-pill, 9999px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gm-on-surface-muted);
+  transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+              color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover,
+  &:active {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
+  }
+}
+
+// 確保深色主題下 MobileHomeView 卡片與 hover 不受舊 _rwd_explorer.scss 干擾
+html[data-resolved-theme="dark"],
+html[data-theme="dark"],
+html.dark-theme,
+body.dark-theme,
+[data-resolved-theme="dark"] {
+  .nui-mobile-home-container {
+    background: var(--gm-surface-shell);
+
+    .nui-mobile-nav-group .nui-mobile-nav-item:hover,
+    .nui-mobile-nav-group .nui-mobile-nav-item:active,
+    .nui-mobile-section .nui-mobile-starred-list .nui-mobile-list-item:hover,
+    .nui-mobile-section .nui-mobile-starred-list .nui-mobile-list-item:active,
+    .nui-mobile-section .nui-mobile-folder-list .nui-mobile-folder-item:hover,
+    .nui-mobile-section .nui-mobile-folder-list .nui-mobile-folder-item:active {
+      background: var(--gm-surface-container-high);
+    }
+
+    .nui-mobile-recent-strip .nui-mobile-recent-card {
+      background: var(--gm-surface-canvas);
+      border-color: var(--gm-outline-variant);
+
+      &:active {
+        background: var(--gm-surface-container-high);
+      }
+    }
+
+    .nui-mobile-section .nui-mobile-section-header .section-actions .section-icon-btn:hover,
+    .nui-mobile-section .nui-mobile-section-header .section-actions .section-toggle-btn:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 無障礙高對比邊界保護
+// ------------------------------------------------------------------------------
+@media (forced-colors: active) {
+  .nraft-notification-popover,
+  .nraft-reminder-banner,
+  .nui-mobile-floating-dock-container .nui-dock-capsule,
+  .nui-mobile-home-container .nui-mobile-nav-group,
+  .nui-mobile-home-container .nui-mobile-section:not(.nui-mobile-recent-section),
+  .nui-mobile-home-container .nui-mobile-recent-strip .nui-mobile-recent-card {
+    border: 1px solid CanvasText !important;
+    box-shadow: none !important;
+  }
+}

@@ -78,11 +78,12 @@ describe('Milestone 2: Nraft Design Tokens & Visual Parity Suite', () => {
     expect(NRAFT_ACCENT_COLORS.yellow).toBe('#f59e0b');
     expect(NRAFT_ACCENT_COLORS.gray).toBe('#71717a');
 
-    // 測試切換至 blue
+    // 測試切換至 blue（依已核准 D2 / Phase 1 規格：預設色由 CSS 雙態規則驅動，不以 inline --nui-accent 壓死深色覆寫）
     applyThemeAndAccent('dark', '#2080f0');
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.getAttribute('data-resolved-theme')).toBe('dark');
     expect(document.documentElement.getAttribute('data-accent')).toBe('blue');
-    expect(document.documentElement.style.getPropertyValue('--nui-accent')).toBe('#2080f0');
+    expect(document.documentElement.style.getPropertyValue('--nui-accent')).toBe('');
 
     // 測試切換至 pink
     applyThemeAndAccent('light', '#e11d48');
@@ -104,6 +105,11 @@ describe('Milestone 2: Nraft Design Tokens & Visual Parity Suite', () => {
     // 測試切換至 gray
     applyThemeAndAccent('light', '#71717a');
     expect(document.documentElement.getAttribute('data-accent')).toBe('gray');
+
+    // 測試自訂色時正確寫入 data-accent="custom" 與 inline --nui-accent
+    applyThemeAndAccent('light', '#ff6600');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('custom');
+    expect(document.documentElement.style.getPropertyValue('--nui-accent')).toBe('#ff6600');
   });
 
   it('TC-M2-03: 十色編輯器調色盤 (10 Editor Colors) 在深淺色模式下的定義檢驗', () => {

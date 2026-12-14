@@ -2,6 +2,7 @@ import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { ApiService } from '../../services/api';
 import { authNoticeMessage, setAuthSession } from '../../state/auth';
+import { GeminiSparkleIcon, CheckIcon } from '../Common/LineIcons';
 
 declare global {
   interface ImportMeta {
@@ -324,7 +325,7 @@ export function AuthPage() {
 
   return (
     <div class="nui-auth-page">
-      {/* 深邃星夜極光背景（#09090b 曜石黑 ＋ 微光極光暈染 ＋ 透視科技網格） */}
+      {/* 雙主題柔和極光氛圍層（保留 .nui-auth-aurora 與 .aurora-grid-overlay 並降噪為溫潤微光） */}
       <div class="nui-auth-aurora" aria-hidden="true">
         <div class="aurora-glow aurora-glow--emerald" />
         <div class="aurora-glow aurora-glow--cyan" />
@@ -333,218 +334,244 @@ export function AuthPage() {
         <div class="aurora-vignette" />
       </div>
 
-      {/* 中心深色磨砂極光卡片 */}
+      {/* D5：桌面 >=880px 對稱雙欄 28px 呼吸卡片，以下自動單欄 */}
       <div class="nui-auth-card">
         <div class="nui-auth-card__top-beam" aria-hidden="true" />
 
-        {/* 頂部懸浮 Nraft Logo 徽章 */}
-        <div class="nui-auth-logo-badge">
-          <img src="/logo.png" alt="Nraft" width="34" height="34" style={{ objectFit: 'contain', display: 'block' }} />
-        </div>
-
-        <div class="nui-auth-kicker">
-          <span class="nui-auth-kicker__dot" aria-hidden="true" />
-          <span>NRAFT WORKSPACE · KNOWLEDGE ENGINE</span>
-        </div>
-
-        {/* 標題與說明文字 */}
-        <h1 class="nui-auth-title">
-          {isRegisterMode ? '建立 Nraft 帳號' : '歡迎使用 Nraft'}
-        </h1>
-        <div class="nui-auth-subtitle">
-          {!showPasswordField ? (
-            <span>
-              請確認你的電子郵件以繼續，或{' '}
-              <button
-                type="button"
-                class="nui-auth-link"
-                onClick={() => {
-                  setShowPasswordField(true);
-                  setIsRegisterMode(false);
-                  setAuthError('');
-                  authNoticeMessage.value = null;
-                }}
-              >
-                使用密碼登入
-              </button>
-            </span>
-          ) : isRegisterMode ? (
-            <span>
-              建立新帳號以開始使用，或{' '}
-              <button
-                type="button"
-                class="nui-auth-link"
-                onClick={() => {
-                  setIsRegisterMode(false);
-                  setAuthError('');
-                  authNoticeMessage.value = null;
-                }}
-              >
-                切換為登入
-              </button>
-            </span>
-          ) : (
-            <span>
-              使用密碼登入你的帳號，或{' '}
-              <button
-                type="button"
-                class="nui-auth-link"
-                onClick={() => {
-                  setIsRegisterMode(true);
-                  setAuthError('');
-                  authNoticeMessage.value = null;
-                }}
-              >
-                註冊新帳號
-              </button>
-            </span>
-          )}
-        </div>
-
-        {/* 錯誤或憑證過期提示 */}
-        {(authError || authNoticeMessage.value) && (
-          <div class="nui-auth-error-banner" role="alert">
-            {authError || authNoticeMessage.value}
-          </div>
-        )}
-
-        {/* 核心輸入表單 */}
-        <form onSubmit={handleSubmit} class="nui-auth-form">
-          <div class="nui-auth-input-wrap">
-            <label for="auth-email" class="nui-auth-field-label">
-              電子郵件
-            </label>
-            <input
-              id="auth-email"
-              name="email"
-              type="email"
-              autocomplete="username"
-              {...({ spellcheck: 'false' } as any)}
-              enterkeyhint={showPasswordField ? 'next' : 'done'}
-              required
-              placeholder="name@work-email.com"
-              value={email}
-              onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-              class="nui-auth-input"
-            />
+        {/* 左欄：品牌視覺與引導敘事 */}
+        <div class="nui-auth-card__brand-col">
+          <div class="nui-auth-logo-badge">
+            <img src="/logo.png" alt="Nraft" width="34" height="34" class="nui-auth-logo-img" />
           </div>
 
-          {/* 密碼輸入框 */}
-          {showPasswordField && (
-            <div class="nui-auth-input-wrap nui-auth-password-animate">
-              <div class="nui-auth-label-row">
-                <label for="auth-password" class="nui-auth-field-label">
-                  密碼
-                </label>
+          <div class="nui-auth-kicker">
+            <span class="nui-auth-kicker__dot" aria-hidden="true" />
+            <span>NRAFT WORKSPACE · KNOWLEDGE ENGINE</span>
+          </div>
+
+          <h1 class="nui-auth-title">
+            {isRegisterMode ? '建立 Nraft 帳號' : '歡迎使用 Nraft'}
+          </h1>
+
+          <div class="nui-auth-subtitle">
+            {!showPasswordField ? (
+              <span>
+                請確認你的電子郵件以繼續，或{' '}
                 <button
                   type="button"
-                  class="nui-auth-mode-switch-btn"
+                  class="nui-auth-link"
                   onClick={() => {
-                    setIsRegisterMode(!isRegisterMode);
+                    setShowPasswordField(true);
+                    setIsRegisterMode(false);
                     setAuthError('');
                     authNoticeMessage.value = null;
                   }}
                 >
-                  {isRegisterMode ? '已有帳號？直接登入' : '新使用者？建立新帳號'}
+                  使用密碼登入
                 </button>
-              </div>
-              <div class="nui-auth-password-field">
-                <input
-                  id="auth-password"
-                  name="password"
-                  type={showPasswordText ? 'text' : 'password'}
-                  autocomplete={isRegisterMode ? 'new-password' : 'current-password'}
-                  enterkeyhint="done"
-                  required
-                  placeholder={isRegisterMode ? '請設定密碼 (至少 6 位)' : '請輸入密碼'}
-                  value={password}
-                  onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
-                  class="nui-auth-input nui-auth-input--with-toggle"
-                />
+              </span>
+            ) : isRegisterMode ? (
+              <span>
+                建立新帳號以開始使用，或{' '}
                 <button
                   type="button"
-                  class="nui-auth-password-toggle"
-                  aria-label={showPasswordText ? '隱藏密碼' : '顯示密碼'}
-                  title={showPasswordText ? '隱藏密碼' : '顯示密碼'}
-                  onClick={() => setShowPasswordText((prev) => !prev)}
+                  class="nui-auth-link"
+                  onClick={() => {
+                    setIsRegisterMode(false);
+                    setAuthError('');
+                    authNoticeMessage.value = null;
+                  }}
                 >
-                  {showPasswordText ? '隱藏' : '顯示'}
+                  切換為登入
                 </button>
-              </div>
+              </span>
+            ) : (
+              <span>
+                使用密碼登入你的帳號，或{' '}
+                <button
+                  type="button"
+                  class="nui-auth-link"
+                  onClick={() => {
+                    setIsRegisterMode(true);
+                    setAuthError('');
+                    authNoticeMessage.value = null;
+                  }}
+                >
+                  註冊新帳號
+                </button>
+              </span>
+            )}
+          </div>
+
+          <ul class="nui-auth-highlights" aria-label="產品核心特色">
+            <li>
+              <span class="nui-auth-highlights__icon" aria-hidden="true">
+                <GeminiSparkleIcon size={15} />
+              </span>
+              <span>語意知識圖譜與 AI 深度知識庫協作</span>
+            </li>
+            <li>
+              <span class="nui-auth-highlights__icon" aria-hidden="true">
+                <CheckIcon size={14} />
+              </span>
+              <span>本地優先離線快取與即時雲端同步</span>
+            </li>
+            <li>
+              <span class="nui-auth-highlights__icon" aria-hidden="true">
+                <CheckIcon size={14} />
+              </span>
+              <span>雙向連結筆記、任務排程與團隊共享空間</span>
+            </li>
+          </ul>
+        </div>
+
+        {/* 右欄：表單輸入、全膠囊行動鈕與 Google SSO */}
+        <div class="nui-auth-card__form-col">
+          {/* 錯誤或憑證過期提示 */}
+          {(authError || authNoticeMessage.value) && (
+            <div class="nui-auth-error-banner" role="alert">
+              {authError || authNoticeMessage.value}
             </div>
           )}
 
-          {/* 主行動按鈕 */}
-          <button type="submit" class="nui-auth-btn-primary" disabled={loading}>
-            <span>{loading ? '處理中...' : isRegisterMode ? '註冊新帳號' : '繼續'}</span>
-            {!loading && (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="5" y1="12" x2="19" y2="12" />
-                <polyline points="12 5 19 12 12 19" />
-              </svg>
+          {/* 核心輸入表單 */}
+          <form onSubmit={handleSubmit} class="nui-auth-form">
+            <div class="nui-auth-input-wrap">
+              <label for="auth-email" class="nui-auth-field-label">
+                電子郵件
+              </label>
+              <input
+                id="auth-email"
+                name="email"
+                type="email"
+                autocomplete="username"
+                {...({ spellcheck: 'false' } as any)}
+                enterkeyhint={showPasswordField ? 'next' : 'done'}
+                required
+                placeholder="name@work-email.com"
+                value={email}
+                onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+                class="nui-auth-input"
+              />
+            </div>
+
+            {/* 密碼輸入框 */}
+            {showPasswordField && (
+              <div class="nui-auth-input-wrap nui-auth-password-animate">
+                <div class="nui-auth-label-row">
+                  <label for="auth-password" class="nui-auth-field-label">
+                    密碼
+                  </label>
+                  <button
+                    type="button"
+                    class="nui-auth-mode-switch-btn"
+                    onClick={() => {
+                      setIsRegisterMode(!isRegisterMode);
+                      setAuthError('');
+                      authNoticeMessage.value = null;
+                    }}
+                  >
+                    {isRegisterMode ? '已有帳號？直接登入' : '新使用者？建立新帳號'}
+                  </button>
+                </div>
+                <div class="nui-auth-password-field">
+                  <input
+                    id="auth-password"
+                    name="password"
+                    type={showPasswordText ? 'text' : 'password'}
+                    autocomplete={isRegisterMode ? 'new-password' : 'current-password'}
+                    enterkeyhint="done"
+                    required
+                    placeholder={isRegisterMode ? '請設定密碼 (至少 6 位)' : '請輸入密碼'}
+                    value={password}
+                    onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
+                    class="nui-auth-input nui-auth-input--with-toggle"
+                  />
+                  <button
+                    type="button"
+                    class="nui-auth-password-toggle"
+                    aria-label={showPasswordText ? '隱藏密碼' : '顯示密碼'}
+                    title={showPasswordText ? '隱藏密碼' : '顯示密碼'}
+                    onClick={() => setShowPasswordText((prev) => !prev)}
+                  >
+                    {showPasswordText ? '隱藏' : '顯示'}
+                  </button>
+                </div>
+              </div>
             )}
-          </button>
-        </form>
 
-        {/* 「或」分隔標記 */}
-        <div class="nui-auth-divider">
-          <span>或</span>
-        </div>
+            {/* 全膠囊主行動按鈕 */}
+            <button type="submit" class="nui-auth-btn-primary" disabled={loading}>
+              <span>{loading ? '處理中...' : isRegisterMode ? '註冊新帳號' : '繼續'}</span>
+              {!loading && (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
+                </svg>
+              )}
+            </button>
+          </form>
 
-        {/* 第三方 SSO 按鈕組 */}
-        <div class="nui-auth-sso-group">
-          <button
-            type="button"
-            class="nui-auth-sso-btn"
-            onClick={() => handleSSOClick('google')}
-            disabled={loading}
-          >
-            <span class="sso-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                />
-              </svg>
-            </span>
-            <span class="sso-label">使用 Google 繼續</span>
-          </button>
-        </div>
+          {/* 「或」分隔標記 */}
+          <div class="nui-auth-divider">
+            <span>或</span>
+          </div>
 
-        {/* 底部條款與安全宣告 */}
-        <div class="nui-auth-legal-footer">
-          <p>
-            點擊繼續即表示你同意我們的{' '}
-            <a href="#terms" onClick={(e) => e.preventDefault()}>
-              使用條款
-            </a>{' '}
-            和{' '}
-            <a href="#privacy" onClick={(e) => e.preventDefault()}>
-              隱私政策
-            </a>
-          </p>
-          <p class="recaptcha-notice">
-            此網站受 reCAPTCHA 保護，適用 Google{' '}
-            <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">
-              使用條款
-            </a>{' '}
-            和{' '}
-            <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
-              隱私政策
-            </a>
-          </p>
+          {/* 第三方 SSO 按鈕組 */}
+          <div class="nui-auth-sso-group">
+            <button
+              type="button"
+              class="nui-auth-sso-btn"
+              onClick={() => handleSSOClick('google')}
+              disabled={loading}
+            >
+              <span class="sso-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
+                  />
+                </svg>
+              </span>
+              <span class="sso-label">使用 Google 繼續</span>
+            </button>
+          </div>
+
+          {/* 底部條款與安全宣告 */}
+          <div class="nui-auth-legal-footer">
+            <p>
+              點擊繼續即表示你同意我們的{' '}
+              <a href="#terms" onClick={(e) => e.preventDefault()}>
+                使用條款
+              </a>{' '}
+              和{' '}
+              <a href="#privacy" onClick={(e) => e.preventDefault()}>
+                隱私政策
+              </a>
+            </p>
+            <p class="recaptcha-notice">
+              此網站受 reCAPTCHA 保護，適用 Google{' '}
+              <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">
+                使用條款
+              </a>{' '}
+              和{' '}
+              <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
+                隱私政策
+              </a>
+            </p>
+          </div>
         </div>
       </div>
     </div>

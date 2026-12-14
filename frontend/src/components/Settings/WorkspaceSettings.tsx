@@ -46,6 +46,7 @@ import {
   startSidebarResize,
   showCreateWorkspaceModal,
   showWorkspaceSettingsModal,
+  showWorkspaceMembersModal,
   isMobile,
 } from '../../state/ui';
 import { ApiService } from '../../services/api';
@@ -56,6 +57,13 @@ import {
   playUISound,
 } from '../../utils/soundHaptics';
 import { PluginMarketplaceSection } from './PluginMarketplaceSection';
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  PlusIcon,
+  UsersIcon,
+} from '../Common/LineIcons';
 
 interface WorkspaceSettingsProps {
   onClose: () => void;
@@ -247,8 +255,11 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
     return 250;
   });
 
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
   const handleStartSettingsResize = (e: MouseEvent) => {
     e.preventDefault();
+    resizeCleanupRef.current?.();
     const startX = e.clientX;
     const startWidth = settingsSidebarWidth;
     window.document.body.classList.add('is-resizing-sidebar');
@@ -256,18 +267,29 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
       const next = Math.max(190, Math.min(400, startWidth + (moveEvt.clientX - startX)));
       setSettingsSidebarWidth(next);
     };
-    const onUp = (upEvt: MouseEvent) => {
+    const cleanup = () => {
       window.document.body.classList.remove('is-resizing-sidebar');
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
+    };
+    const onUp = (upEvt: MouseEvent) => {
+      cleanup();
       const finalWidth = Math.max(190, Math.min(400, startWidth + (upEvt.clientX - startX)));
       try {
         localStorage.setItem('nraft_settings_sidebar_width', String(finalWidth));
       } catch {}
     };
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
+
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+  }, []);
 
   // 初始化時套用主題、強調色與應用程式圖示，並在切換設定分頁時恢復默認側邊欄寬度
   useEffect(() => {
@@ -617,11 +639,19 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
         {/* 手機端專屬頂部列 (帶標題與關閉按鈕) */}
         <div class="nraft-settings-sidebar__mobile-header">
           <span class="nraft-settings-sidebar__mobile-title">設定</span>
-          <button class="nraft-settings-close-btn" onClick={onClose} title="關閉">✕</button>
+          <button
+            type="button"
+            class="nraft-settings-close-btn"
+            onClick={onClose}
+            title="關閉"
+            aria-label="關閉設定"
+          >
+            <CloseIcon size={15} />
+          </button>
         </div>
 
         {/* 工作區大頭像與空間切換列 (圖 1 頂部) */}
-        <div class="nraft-settings-sidebar__header" style={{ position: 'relative' }}>
+        <div class="nraft-settings-sidebar__header">
           <div class="nraft-settings-sidebar__avatar-wrap">
             <div
               class="nraft-settings-sidebar__avatar"
@@ -647,7 +677,6 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
               playUISound('click');
               setShowWsMenu(!showWsMenu);
             }}
-            style={{ cursor: 'pointer' }}
           >
             <span class="nraft-settings-sidebar__ws-name">{wsName}</span>
             <span class="nraft-settings-sidebar__ws-arrow">{showWsMenu ? '▴' : '⌵'}</span>
@@ -660,7 +689,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
               onClick={(e) => e.stopPropagation()}
             >
               {/* 使用者可切換的空間列表 */}
-              <div class="ws-dropdown-list" style={{ maxHeight: '200px', overflowY: 'auto' }}>
+              <div class="ws-dropdown-list">
                 {workspaceList.map((ws) => {
                   const isCurrent = ws.id === currentWorkspaceId.value;
                   return (
@@ -673,21 +702,15 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                         }
                         setShowWsMenu(false);
                       }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '8px 12px',
-                        borderRadius: '6px',
-                        cursor: 'pointer',
-                        fontSize: '13px',
-                        fontWeight: isCurrent ? 600 : 400,
-                      }}
                     >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span class="ws-dropdown-item__name">
                         {ws.name}
                       </span>
-                      {isCurrent && <span style={{ color: '#10b981', fontWeight: 'bold' }}>✓</span>}
+                      {isCurrent && (
+                        <span class="ws-dropdown-item__check" aria-hidden="true">
+                          <CheckIcon size={14} />
+                        </span>
+                      )}
                     </div>
                   );
                 })}
@@ -704,21 +727,8 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   showWorkspaceSettingsModal.value = false;
                   showCreateWorkspaceModal.value = true;
                 }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
+                <PlusIcon size={14} />
                 <span>Create a new space</span>
               </div>
             </div>
@@ -931,10 +941,11 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
       {/* 右側：設定主畫布 (沉浸式深黑灰質感，支援主題) */}
       {/* ============================================================== */}
       <main class="nraft-settings-main">
-        {/* 頂部導航列：標題在左 + 圓形關閉按鈕 ✕ 在右上角 (100% 對齊圖 1 原廠規格) */}
-        <div class="nraft-settings-main__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {/* 頂部導航列：標題在左 + 圓形關閉按鈕在右上角 */}
+        <div class="nraft-settings-main__header">
+          <div class="nraft-settings-main__header-left">
             <button
+              type="button"
               class="nraft-settings-mobile-back-btn"
               onClick={() => setMobileSubPageOpen(false)}
               title="返回設定清單"
@@ -960,22 +971,24 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             </h2>
           </div>
           <button
+            type="button"
             class="nraft-settings-close-btn"
             onClick={onClose}
             title="關閉設定回到工作區"
+            aria-label="關閉設定回到工作區"
           >
-            ✕
+            <CloseIcon size={15} />
           </button>
         </div>
 
         {/* 內容區塊 */}
         <div class="nraft-settings-main__content">
           {/* ========================================================== */}
-          {/* 1. 工作區設定 (100% 像素級對齊圖 1) */}
+          {/* 1. 工作區設定 (100% 像素級對齊圖 1 + 空間協作成員 Tonal 導引卡) */}
           {/* ========================================================== */}
           {activeMenu === 'workspace' && (
             <div class="nraft-settings-workspace-view">
-              {/* 超大圓角幾何紋理圖標 + 相機更換按鈕 (圖 1 核心視覺) */}
+              {/* 超大圓角幾何紋理圖標 + 雙向交換按鈕 (圖 1 核心視覺) */}
               <div class="nraft-settings-avatar-container">
                 <div
                   class="nraft-settings-hero-avatar"
@@ -993,15 +1006,17 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   </svg>
                 </div>
                 <button
+                  type="button"
                   class="nraft-settings-camera-btn"
                   title="切換工作區圖示外觀風格"
+                  aria-label="切換工作區圖示外觀風格"
                   onClick={() => {
                     const idx = APP_ICONS_LIST.findIndex((i) => i.id === appIcon.value);
                     const nextIcon = APP_ICONS_LIST[(idx + 1) % APP_ICONS_LIST.length];
                     handleAppIconChange(nextIcon.id);
                   }}
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M8 3L4 7l4 4" />
                     <path d="M4 7h16" />
                     <path d="M16 21l4-4-4-4" />
@@ -1010,7 +1025,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                 </button>
               </div>
 
-              {/* 置中圓角卡片「工作區名稱」與鉛筆編輯鈕 (圖 1) */}
+              {/* 置中圓角卡片「工作區名稱」與鉛筆編輯鈕 */}
               <div class="nraft-settings-card nraft-settings-card--name-box">
                 <div class="nraft-settings-card__label">工作區名稱</div>
                 <div class="nraft-settings-card__input-row">
@@ -1032,6 +1047,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     </span>
                   )}
                   <button
+                    type="button"
                     class="nraft-settings-card__edit-btn"
                     onClick={() => {
                       if (isEditingName) {
@@ -1041,6 +1057,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                       }
                     }}
                     title="編輯名稱"
+                    aria-label="編輯名稱"
                   >
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M12 20h9" />
@@ -1048,6 +1065,34 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     </svg>
                   </button>
                 </div>
+              </div>
+
+              {/* 空間協作成員 Tonal 導引卡 */}
+              <div class="nraft-settings-card nraft-settings-members-guide-card">
+                <div class="nraft-settings-members-guide-card__info">
+                  <span class="nraft-settings-members-guide-card__icon" aria-hidden="true">
+                    <UsersIcon size={18} />
+                  </span>
+                  <div class="nraft-settings-members-guide-card__text">
+                    <div class="nraft-settings-members-guide-card__title">空間協作成員</div>
+                    <div class="nraft-settings-members-guide-card__desc">
+                      管理協作者權限，或透過 Email 與 Magic Link 邀請團隊成員加入工作區。
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="nraft-settings-tonal-btn"
+                  data-testid="settings-open-members-btn"
+                  onClick={() => {
+                    playUISound('click');
+                    showWorkspaceSettingsModal.value = false;
+                    showWorkspaceMembersModal.value = true;
+                  }}
+                >
+                  <span>管理成員</span>
+                  <ChevronRightIcon size={15} />
+                </button>
               </div>
             </div>
           )}
@@ -1080,7 +1125,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     <span class="nraft-theme-card__name">系統</span>
                     <div class={`nraft-theme-card__radio ${appTheme.value === 'system' ? 'is-active' : ''}`}>
                       {appTheme.value === 'system' && (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       )}
@@ -1105,7 +1150,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     <span class="nraft-theme-card__name">淺色</span>
                     <div class={`nraft-theme-card__radio ${appTheme.value === 'light' ? 'is-active' : ''}`}>
                       {appTheme.value === 'light' && (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       )}
@@ -1130,7 +1175,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     <span class="nraft-theme-card__name">深色</span>
                     <div class={`nraft-theme-card__radio ${appTheme.value === 'dark' ? 'is-active' : ''}`}>
                       {appTheme.value === 'dark' && (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       )}
@@ -1161,8 +1206,8 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   })}
                 </div>
                 {/* 經典擴展調色盤與自訂選色器 */}
-                <div class="nraft-accent-ext-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid rgba(113,113,122,0.12)' }}>
-                  <span style={{ fontSize: '11.5px', color: '#71717a', marginRight: '4px' }}>經典擴展：</span>
+                <div class="nraft-accent-ext-row">
+                  <span class="nraft-accent-ext-label">經典擴展：</span>
                   {EXTENDED_ACCENT_COLORS.map((col) => {
                     const isSelected = appAccentColor.value.toLowerCase() === col.value.toLowerCase();
                     return (
@@ -1172,39 +1217,22 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                         class={`nraft-accent-ext-dot ${isSelected ? 'is-selected' : ''}`}
                         data-accent-ext-hex={col.value}
                         style={{
-                          width: '20px',
-                          height: '20px',
-                          borderRadius: '50%',
-                          border: isSelected ? '2px solid #ffffff' : '1px solid rgba(113,113,122,0.22)',
-                          boxShadow: isSelected ? `0 0 0 2px ${col.value}` : 'none',
                           backgroundColor: col.value,
-                          cursor: 'pointer',
-                          padding: 0,
+                          boxShadow: isSelected ? `0 0 0 2px ${col.value}` : undefined,
                         }}
                         onClick={() => handleAccentChange(col.value, col.name)}
                         title={`${col.name} (${col.value})`}
                       />
                     );
                   })}
-                  <label
-                    title="自訂任意強調色"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      marginLeft: '4px',
-                      fontSize: '11.5px',
-                      color: '#71717a',
-                      cursor: 'pointer',
-                    }}
-                  >
+                  <label title="自訂任意強調色" class="nraft-accent-custom-label">
                     <span>自訂</span>
                     <input
                       type="color"
                       aria-label="自訂強調色"
+                      class="nraft-accent-custom-input"
                       value={appAccentColor.value.startsWith('#') && appAccentColor.value.length === 7 ? appAccentColor.value : '#2080f0'}
                       onInput={(e) => handleAccentChange((e.target as HTMLInputElement).value, '自訂色彩')}
-                      style={{ width: '24px', height: '24px', padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
                     />
                   </label>
                 </div>
@@ -1250,7 +1278,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
               </div>
 
               {/* 應用程式圖示 (圖 3 底部) */}
-              <h3 class="nraft-settings-group-header" style={{ marginTop: '32px' }}>應用程式圖示</h3>
+              <h3 class="nraft-settings-group-header nraft-settings-group-header--spaced">應用程式圖示</h3>
               <div class="nraft-settings-app-icons">
                 {APP_ICONS_LIST.map((ico) => {
                   const isSelected = appIcon.value === ico.id;
@@ -1275,7 +1303,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                       <span class="nraft-app-icon-card__label">{ico.name}</span>
                       <div class={`nraft-theme-card__radio ${isSelected ? 'is-active' : ''}`}>
                         {isSelected && (
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                             <polyline points="20 6 9 17 4 12" />
                           </svg>
                         )}
@@ -1336,24 +1364,25 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
               </div>
 
               {/* 群組 2：自訂側邊欄 (圖 4) */}
-              <div class="nraft-settings-list-card" style={{ marginTop: '16px' }}>
+              <div class="nraft-settings-list-card nraft-settings-list-card--spaced">
                 <div
-                  class="nraft-settings-list-row"
-                  style={{ cursor: 'pointer' }}
+                  class="nraft-settings-list-row nraft-settings-list-row--clickable"
                   onClick={() => toastMessage.value = { text: '側邊欄區段皆已自訂最佳化' }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div class="nraft-settings-list-row__stack">
                     <span class="nraft-settings-list-row__title">自訂側邊欄</span>
-                    <span style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '2px' }}>
+                    <span class="nraft-settings-list-row__desc">
                       選取要顯示在側邊欄中的區段。
                     </span>
                   </div>
-                  <span style={{ color: '#64748b', fontSize: '1.1rem' }}>›</span>
+                  <span class="nraft-settings-list-row__chevron" aria-hidden="true">
+                    <ChevronRightIcon size={16} />
+                  </span>
                 </div>
               </div>
 
               {/* 群組 3：月曆 (圖 4) */}
-              <h3 class="nraft-settings-group-header" style={{ marginTop: '24px' }}>月曆</h3>
+              <h3 class="nraft-settings-group-header nraft-settings-group-header--spaced">月曆</h3>
               <div class="nraft-settings-list-card">
                 <div class="nraft-settings-list-row">
                   <span class="nraft-settings-list-row__title">每週開始於</span>
@@ -1398,7 +1427,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
               </div>
 
               {/* 群組 4：QUICK ENTRY (圖 4) */}
-              <h3 class="nraft-settings-group-header" style={{ marginTop: '24px' }}>QUICK ENTRY</h3>
+              <h3 class="nraft-settings-group-header nraft-settings-group-header--spaced">QUICK ENTRY</h3>
               <div class="nraft-settings-list-card">
                 <div class="nraft-settings-list-row">
                   <span class="nraft-settings-list-row__title">全域快速輸入捷徑</span>
@@ -1435,13 +1464,12 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
           {/* ========================================================== */}
           {activeMenu === 'tags' && (
             <div class="nraft-settings-section-view">
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <div class="nraft-settings-tag-input-row">
                 <input
                   type="text"
                   placeholder="新增工作區標籤（如：工作、待辦、重要）..."
                   value={newTagInput}
-                  class="nraft-settings-inline-input"
-                  style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', background: '#27272a' }}
+                  class="nraft-settings-inline-input nraft-settings-tag-input"
                   onInput={(e) => setNewTagInput((e.target as HTMLInputElement).value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && newTagInput.trim()) {
@@ -1452,8 +1480,8 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   }}
                 />
                 <button
-                  class="nraft-settings-save-btn"
-                  style={{ padding: '8px 16px', borderRadius: '8px' }}
+                  type="button"
+                  class="nraft-settings-save-btn nraft-settings-tag-add-btn"
                   onClick={() => {
                     if (newTagInput.trim()) {
                       addWorkspaceTag(newTagInput.trim());
@@ -1468,7 +1496,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
 
               <div class="nraft-settings-list-card">
                 {customWorkspaceTags.value.length === 0 ? (
-                  <div style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
+                  <div class="nraft-settings-empty-note">
                     目前尚無自訂標籤，在文章中輸入 <strong>#標籤名</strong> 即可自動建立。
                   </div>
                 ) : (
@@ -1476,12 +1504,13 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     <div key={t}>
                       {idx > 0 && <div class="nraft-settings-list-divider" />}
                       <div class="nraft-settings-list-row">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ color: '#2eb88a', fontWeight: 700 }}>#</span>
-                          <span style={{ color: '#ffffff', fontWeight: 600 }}>{t}</span>
+                        <div class="nraft-settings-tag-item">
+                          <span class="nraft-settings-tag-hash">#</span>
+                          <span class="nraft-settings-tag-name">{t}</span>
                         </div>
                         <button
-                          style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '0.85rem' }}
+                          type="button"
+                          class="nraft-settings-danger-text-btn"
                           onClick={() => {
                             const next = customWorkspaceTags.value.filter((tag) => tag !== t);
                             customWorkspaceTags.value = next;
@@ -1506,12 +1535,16 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             <div class="nraft-settings-section-view">
               <div class="nraft-settings-card">
                 <div class="nraft-settings-card__label">Cloudflare R2 邊緣靜態網站發布</div>
-                <p style={{ fontSize: '0.88rem', color: '#94a3b8', lineHeight: 1.6, marginTop: '8px' }}>
+                <p class="nraft-settings-subtext">
                   Nraft.do 已直接接通 Cloudflare R2 高速全球邊緣網路。發布的單篇筆記或整個資料夾站點都會直接生成永久公開存取 HTML，免除任何維護費用！
                 </p>
-                <div style={{ marginTop: '16px', background: '#27272a', padding: '12px 16px', borderRadius: '8px', fontSize: '0.85rem' }}>
-                  <div style={{ color: '#ffffff' }}><strong>發布節點:</strong> 由伺服器環境變數（CF_R2_PUBLIC_URL / 本地靜態路由）動態配置</div>
-                  <div style={{ marginTop: '4px', color: '#2eb88a' }}><strong>狀態:</strong> 依伺服器端設定自動連接</div>
+                <div class="nraft-settings-info-box">
+                  <div class="nraft-settings-info-box__row">
+                    <strong>發布節點:</strong> 由伺服器環境變數（CF_R2_PUBLIC_URL / 本地靜態路由）動態配置
+                  </div>
+                  <div class="nraft-settings-info-box__status">
+                    <strong>狀態:</strong> 依伺服器端設定自動連接
+                  </div>
                 </div>
               </div>
             </div>
@@ -1522,32 +1555,34 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
           {/* ========================================================== */}
           {activeMenu === 'analytics' && (
             <div class="nraft-settings-section-view">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '14px', marginBottom: '20px' }}>
-                <div class="nraft-settings-card" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 800, color: '#ffffff' }}>{totalDocs}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '4px' }}>總文檔數量</div>
+              <div class="nraft-settings-stat-grid">
+                <div class="nraft-settings-card nraft-settings-stat-card">
+                  <div class="nraft-settings-stat-value">{totalDocs}</div>
+                  <div class="nraft-settings-stat-label">總文檔數量</div>
                 </div>
-                <div class="nraft-settings-card" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 800, color: '#2eb88a' }}>{completedTasks}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '4px' }}>已完成任務</div>
+                <div class="nraft-settings-card nraft-settings-stat-card">
+                  <div class="nraft-settings-stat-value nraft-settings-stat-value--success">{completedTasks}</div>
+                  <div class="nraft-settings-stat-label">已完成任務</div>
                 </div>
-                <div class="nraft-settings-card" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 800, color: '#38bdf8' }}>{totalTasks}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '4px' }}>待辦任務總量</div>
+                <div class="nraft-settings-card nraft-settings-stat-card">
+                  <div class="nraft-settings-stat-value nraft-settings-stat-value--primary">{totalTasks}</div>
+                  <div class="nraft-settings-stat-label">待辦任務總量</div>
                 </div>
-                <div class="nraft-settings-card" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 800, color: '#eab308' }}>100%</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '4px' }}>雲端同步率</div>
+                <div class="nraft-settings-card nraft-settings-stat-card">
+                  <div class="nraft-settings-stat-value nraft-settings-stat-value--warning">100%</div>
+                  <div class="nraft-settings-stat-label">雲端同步率</div>
                 </div>
               </div>
 
               <div class="nraft-settings-card">
                 <div class="nraft-settings-card__label">最近寫作活躍度</div>
-                <div style={{ height: '60px', display: 'flex', alignItems: 'flex-end', gap: '8px', paddingTop: '16px' }}>
+                <div class="nraft-settings-activity-bars">
                   {[40, 65, 30, 85, 95, 70, 100].map((hVal, idx) => (
-                    <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                      <div style={{ width: '100%', height: `${hVal}%`, background: '#2eb88a', borderRadius: '4px', opacity: 0.8 + (idx * 0.03) }} />
-                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{['一', '二', '三', '四', '五', '六', '日'][idx]}</span>
+                    <div key={idx} class="nraft-settings-activity-bar-col">
+                      <div class="nraft-settings-activity-bar-track">
+                        <div class="nraft-settings-activity-bar-fill" style={{ height: `${hVal}%` }} />
+                      </div>
+                      <span class="nraft-settings-activity-bar-day">{['一', '二', '三', '四', '五', '六', '日'][idx]}</span>
                     </div>
                   ))}
                 </div>
@@ -1562,13 +1597,13 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             <div class="nraft-settings-section-view">
               <div class="nraft-settings-card">
                 <div class="nraft-settings-card__label">本機離線儲存庫 (IndexedDB)</div>
-                <p style={{ fontSize: '0.88rem', color: '#94a3b8', lineHeight: 1.6, margin: '8px 0 16px' }}>
+                <p class="nraft-settings-subtext nraft-settings-subtext--spaced">
                   所有筆記皆即時快取於瀏覽器 IndexedDB 中，即使無網路連線也能順暢查看、搜尋與編輯。
                 </p>
                 <div class="nraft-settings-list-card">
                   <div class="nraft-settings-list-row">
                     <span class="nraft-settings-list-row__title">快取容量使用量</span>
-                    <span style={{ color: '#ffffff', fontWeight: 600 }} data-testid="local-cache-usage-value">
+                    <span class="nraft-settings-metric-value" data-testid="local-cache-usage-value">
                       {cacheUsageText}
                     </span>
                   </div>
@@ -1579,17 +1614,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                       type="button"
                       data-testid="force-resync-cache-btn"
                       disabled={isResyncingCache}
-                      style={{
-                        background: '#ef4444',
-                        color: '#ffffff',
-                        border: 'none',
-                        padding: '6px 12px',
-                        borderRadius: '6px',
-                        cursor: isResyncingCache ? 'wait' : 'pointer',
-                        opacity: isResyncingCache ? 0.65 : 1,
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                      }}
+                      class="nraft-settings-danger-btn"
                       onClick={() => void handleForceResyncCache()}
                     >
                       {isResyncingCache ? '同步中...' : '重新同步'}
@@ -1653,7 +1678,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     <div id="nraft-ai-settings-heading" class="nraft-settings-card__label">
                       AI 供應商與 OpenRouter 串接 (BYOK)
                     </div>
-                    <p style={{ fontSize: '0.84rem', color: '#94a3b8', margin: '4px 0 14px', lineHeight: 1.5 }}>
+                    <p class="nraft-settings-subtext nraft-settings-subtext--compact">
                       支援即時串接 <strong>OpenRouter</strong>（可即時獲取當前可用模型清單與定價／規格）、OpenAI、Google Gemini 及相容端點。
                     </p>
 
@@ -1746,7 +1771,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   </div>
 
                   {/* 4. 即時模型目錄與搜尋選擇 */}
-                  <div class="nraft-settings-card" style={{ marginTop: '14px' }}>
+                  <div class="nraft-settings-card nraft-settings-card--spaced">
                     <div class="nraft-ai-models-header">
                       <div>
                         <div class="nraft-settings-card__label">即時可用模型與選擇器</div>
@@ -1848,7 +1873,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     )}
 
                     {/* 手動 / 目前使用 Model ID */}
-                    <div class="nraft-settings-field" style={{ marginTop: '12px' }}>
+                    <div class="nraft-settings-field nraft-settings-field--spaced">
                       <label for="nraft-ai-model-id">當前選擇 / 自訂 Model ID</label>
                       <input
                         id="nraft-ai-model-id"
@@ -1888,9 +1913,9 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   </div>
 
                   {/* 5. 模型參數配置欄位 */}
-                  <div class="nraft-settings-card" style={{ marginTop: '14px' }}>
+                  <div class="nraft-settings-card nraft-settings-card--spaced">
                     <fieldset class="nraft-ai-params-fieldset">
-                      <legend class="nraft-settings-card__label" style={{ marginBottom: '10px' }}>
+                      <legend class="nraft-settings-card__label nraft-settings-card__label--spaced">
                         模型參數配置欄位
                       </legend>
 
@@ -1983,7 +2008,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                         </div>
                       </div>
 
-                      <div class="nraft-settings-field" style={{ marginTop: '4px' }}>
+                      <div class="nraft-settings-field nraft-settings-field--tight">
                         <label for="nraft-ai-system-prompt">自訂系統提示詞（System Prompt）</label>
                         <textarea
                           id="nraft-ai-system-prompt"
@@ -2001,8 +2026,8 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                       </div>
                     </fieldset>
 
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '10px', alignItems: 'center' }}>
-                      <button type="submit" class="nraft-settings-save-btn" style={{ marginTop: 0 }}>
+                    <div class="nraft-settings-actions-row">
+                      <button type="submit" class="nraft-settings-save-btn">
                         儲存 AI 設定
                       </button>
                       <button
@@ -2050,22 +2075,22 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             <div class="nraft-settings-section-view">
               <div class="nraft-settings-card">
                 <div class="nraft-settings-card__label">當前登入資訊</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', margin: '14px 0' }}>
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: '#2eb88a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem', fontWeight: 700, color: '#ffffff' }}>
+                <div class="nraft-settings-account-profile">
+                  <div class="nraft-settings-account-avatar">
                     {(currentUser.value?.email || 'R')[0].toUpperCase()}
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 700, color: '#ffffff', fontSize: '1rem' }}>{currentUser.value?.email || 'rebecca@nraft.do'}</div>
-                    <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '2px' }}>空間擁有者 (Owner)</div>
+                  <div class="nraft-settings-account-meta">
+                    <div class="nraft-settings-account-email">{currentUser.value?.email || 'rebecca@nraft.do'}</div>
+                    <div class="nraft-settings-account-role">空間擁有者 (Owner)</div>
                   </div>
                 </div>
 
-                <div class="nraft-settings-list-card" style={{ marginTop: '16px' }}>
+                <div class="nraft-settings-list-card nraft-settings-list-card--spaced">
                   <div class="nraft-settings-list-row">
                     <span class="nraft-settings-list-row__title">登出帳戶</span>
                     <button
                       type="button"
-                      style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600 }}
+                      class="nraft-settings-danger-outline-btn"
                       onClick={() => {
                         clearAuthSession();
                         onClose();
@@ -2075,14 +2100,13 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                     </button>
                   </div>
 
-                  <div
-                    class="nraft-settings-list-row"
-                    style={{ borderTop: '1px solid rgba(148, 163, 184, 0.16)', paddingTop: '14px', marginTop: '12px', alignItems: 'flex-start', flexDirection: 'column', gap: '10px' }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '12px' }}>
-                      <div>
+                  <div class="nraft-settings-list-divider" />
+
+                  <div class="nraft-settings-list-row nraft-settings-list-row--column">
+                    <div class="nraft-settings-revoke-header">
+                      <div class="nraft-settings-list-row__stack">
                         <div class="nraft-settings-list-row__title">撤銷所有裝置工作階段</div>
-                        <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '4px', lineHeight: 1.5 }}>
+                        <div class="nraft-settings-list-row__desc">
                           懷疑登入憑證外洩時，可立即使此帳號在所有裝置上的 JWT 失效並重新登入。<strong>您的所有筆記與工作區資料會完整保留，不會消失</strong>，亦不影響其他帳號。
                         </div>
                       </div>
@@ -2090,7 +2114,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                         <button
                           type="button"
                           data-testid="revoke-all-sessions-btn"
-                          style={{ background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.5)', color: '#f87171', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, flexShrink: 0 }}
+                          class="nraft-settings-danger-tonal-btn"
                           onClick={() => setShowRevokeConfirm(true)}
                         >
                           撤銷所有登入
@@ -2103,16 +2127,16 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                         data-testid="revoke-all-sessions-confirm"
                         role="alertdialog"
                         aria-label="確認撤銷所有裝置工作階段"
-                        style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.35)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+                        class="nraft-settings-revoke-confirm"
                       >
-                        <span style={{ fontSize: '0.8rem', color: '#fca5a5' }}>
+                        <span class="nraft-settings-revoke-confirm__text">
                           確定要撤銷此帳號所有裝置的工作階段憑證？所有筆記資料均會完整保留。
                         </span>
-                        <div style={{ display: 'flex', gap: '8px' }}>
+                        <div class="nraft-settings-revoke-confirm__actions">
                           <button
                             type="button"
                             disabled={isRevokingSessions}
-                            style={{ background: 'transparent', border: '1px solid #52525b', color: '#e4e4e7', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}
+                            class="nraft-settings-secondary-btn"
                             onClick={() => setShowRevokeConfirm(false)}
                           >
                             取消
@@ -2121,7 +2145,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                             type="button"
                             data-testid="revoke-all-sessions-confirm-btn"
                             disabled={isRevokingSessions}
-                            style={{ background: '#dc2626', border: 'none', color: '#ffffff', padding: '5px 12px', borderRadius: '6px', cursor: isRevokingSessions ? 'not-allowed' : 'pointer', fontSize: '0.78rem', fontWeight: 600, opacity: isRevokingSessions ? 0.65 : 1 }}
+                            class="nraft-settings-danger-btn"
                             onClick={() => {
                               void handleRevokeAllSessions();
                             }}
@@ -2144,20 +2168,29 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             <div class="nraft-settings-section-view">
               <div class="nraft-settings-card">
                 <div class="nraft-settings-card__label">目前訂閱方案</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
+                <div class="nraft-settings-sub-header">
                   <div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#ffffff' }}>Nraft Starter (個人版)</div>
-                    <div style={{ fontSize: '0.85rem', color: '#2eb88a', marginTop: '4px' }}>永久免費方案・已啟用</div>
+                    <div class="nraft-settings-sub-plan-name">Nraft Starter (個人版)</div>
+                    <div class="nraft-settings-sub-plan-status">永久免費方案・已啟用</div>
                   </div>
-                  <div style={{ background: '#27272a', padding: '6px 12px', borderRadius: '20px', fontSize: '0.8rem', color: '#94a3b8' }}>
+                  <div class="nraft-settings-pill-badge">
                     有效中
                   </div>
                 </div>
-                <div style={{ borderTop: '1px solid #38383a', marginTop: '16px', paddingTop: '16px', fontSize: '0.88rem', color: '#94a3b8', lineHeight: 1.8 }}>
-                  ✓ 無限筆記、卡片與檔案附件儲存<br />
-                  ✓ 支援即時協作與多人公開分享網址<br />
-                  ✓ 邊緣全域部署與 IndexedDB 零延遲離線快取
-                </div>
+                <ul class="nraft-settings-sub-features">
+                  <li>
+                    <CheckIcon size={14} class="nraft-settings-sub-features__icon" />
+                    <span>無限筆記、卡片與檔案附件儲存</span>
+                  </li>
+                  <li>
+                    <CheckIcon size={14} class="nraft-settings-sub-features__icon" />
+                    <span>支援即時協作與多人公開分享網址</span>
+                  </li>
+                  <li>
+                    <CheckIcon size={14} class="nraft-settings-sub-features__icon" />
+                    <span>邊緣全域部署與 IndexedDB 零延遲離線快取</span>
+                  </li>
+                </ul>
               </div>
             </div>
           )}
@@ -2221,7 +2254,7 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             <div class="nraft-settings-section-view">
               <div class="nraft-settings-card">
                 <div class="nraft-settings-card__label">連線診斷與系統狀態</div>
-                <div style={{ fontSize: '0.85rem', color: '#94a3b8', lineHeight: 2, marginTop: '10px' }}>
+                <div class="nraft-settings-diag-list">
                   <div>• 伺服器狀態：<strong>在線 (Fly.io nrt)</strong></div>
                   <div>• WebSocket 協作通道：<strong>正常監聽</strong></div>
                   <div>• 延遲 (Latency)：<strong>~24 ms</strong></div>

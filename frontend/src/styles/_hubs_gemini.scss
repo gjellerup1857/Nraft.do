@@ -1,0 +1,2494 @@
+// ==============================================================================
+// Nraft.do — Gemini Workspace Hubs Design System (_hubs_gemini.scss)
+// 涵蓋：FileExplorer、DocThumbnailPreview、TasksHub、NewTaskModal、TaskContextMenu、CalendarView
+// 100% 消費 --gm-* 雙主題 Token，覆蓋深淺雙態與 hover / focus / active 狀態
+// ==============================================================================
+@use './breakpoints' as *;
+
+// ==============================================================================
+// 1. FileExplorer — 反轉紙片托盤層次、快速排序、橫向篩選列與多選懸浮列
+// ==============================================================================
+
+.nui-all-docs-page {
+  position: relative;
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+
+  .nui-docs-main-container {
+    background: var(--gm-surface-canvas);
+    color: var(--gm-on-surface);
+    padding-bottom: 84px;
+  }
+
+  .nui-view-header {
+    margin-bottom: 14px;
+
+    .nui-view-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .nui-view-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--gm-on-surface);
+      letter-spacing: -0.025em;
+    }
+
+    .nui-add-doc-square-btn,
+    .nui-add-doc-circle-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--gm-radius-md);
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      border: 1px solid transparent;
+      box-shadow: none;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        transform var(--gm-duration-fast) var(--gm-motion-emphasized),
+        box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary);
+        color: var(--gm-on-primary);
+        box-shadow: var(--gm-elevation-1);
+      }
+
+      &:active {
+        transform: scale(0.95);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+    }
+
+    .nui-trash-subtitle {
+      font-size: 12.5px;
+      color: var(--gm-on-surface-muted);
+      margin-left: 4px;
+    }
+
+    .nui-tag-clear-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-container);
+      color: var(--gm-on-surface-variant);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .nui-view-header-right {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nui-empty-trash-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid transparent;
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-danger);
+        color: var(--gm-on-danger);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-danger);
+        outline-offset: 2px;
+      }
+    }
+
+    .nui-explorer-sort-pill {
+      height: 34px;
+      padding: 0 13px;
+      font-size: 12.5px;
+    }
+
+    .nui-view-segmented-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: var(--gm-radius-pill);
+      background: var(--gm-surface-container);
+      border: 1px solid var(--gm-panel-ring);
+
+      .seg-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        border-radius: var(--gm-radius-pill);
+        background: transparent;
+        color: var(--gm-on-surface-variant);
+        cursor: pointer;
+        transition:
+          background var(--gm-duration-fast) var(--gm-motion-emphasized),
+          color var(--gm-duration-fast) var(--gm-motion-emphasized),
+          box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+        &:hover:not(.active) {
+          background: color-mix(in oklab, var(--gm-on-surface) 6%, transparent);
+          color: var(--gm-on-surface);
+        }
+
+        &.active {
+          background: var(--gm-surface-elevated);
+          color: var(--gm-on-surface);
+          box-shadow: var(--gm-elevation-1);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: -2px;
+        }
+      }
+    }
+
+    .nui-explorer-more-menu {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 244px;
+      z-index: 9200;
+
+      .nui-more-menu-check {
+        color: var(--gm-primary);
+        font-weight: 700;
+      }
+
+      .nui-more-menu-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        border: 1.5px solid var(--gm-outline);
+        background: transparent;
+        color: var(--gm-on-primary);
+        flex-shrink: 0;
+        transition:
+          background var(--gm-duration-fast) var(--gm-motion-emphasized),
+          border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+        &.is-checked {
+          background: var(--gm-primary);
+          border-color: var(--gm-primary);
+        }
+      }
+    }
+  }
+
+  // 第二列橫向可滑動資料夾／收藏篩選膠囊列
+  .nui-explorer-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 20px;
+    padding: 2px 0 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    @include mobile {
+      margin-bottom: 14px;
+      gap: 6px;
+    }
+  }
+
+  // 反轉紙片托盤層次：無硬框托盤 (.nui-document-card) + 微浮紙片 (.nui-card-thumbnail)
+  .nui-document-card {
+    position: relative;
+    contain: layout style;
+    background: var(--gm-surface-container);
+    border: 1px solid var(--gm-panel-ring);
+    border-radius: var(--gm-radius-lg);
+    box-shadow: none;
+    transition:
+      transform var(--gm-duration-fast) var(--gm-motion-emphasized),
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      border-color: var(--gm-outline-variant);
+      box-shadow: var(--gm-elevation-2);
+    }
+
+    &--selected {
+      background: color-mix(in oklab, var(--gm-primary-container) 55%, var(--gm-surface-container));
+      border-color: var(--gm-primary);
+      box-shadow: 0 0 0 1px var(--gm-primary), var(--gm-elevation-1);
+
+      &:hover {
+        background: color-mix(in oklab, var(--gm-primary-container) 68%, var(--gm-surface-container));
+        border-color: var(--gm-primary);
+      }
+    }
+
+    .nui-card-body,
+    .nui-card-thumbnail {
+      --gm-thumb-paper: var(--gm-surface-elevated);
+      background: var(--gm-thumb-paper);
+      border-radius: var(--gm-radius-md);
+      border: 1px solid var(--gm-panel-ring);
+      box-shadow: var(--gm-elevation-1);
+      color: var(--gm-on-surface);
+    }
+
+    .nui-card-fade-mask {
+      background: linear-gradient(
+        to bottom,
+        transparent 0%,
+        var(--card-thumb-fade, var(--gm-surface-elevated)) 100%
+      );
+    }
+
+    .nui-card-header,
+    .nui-card-info {
+      .nui-card-title {
+        color: var(--gm-on-surface);
+      }
+
+      .nui-card-subtitle {
+        color: var(--gm-on-surface-muted);
+
+        .folder-tag {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          color: var(--gm-on-surface-variant);
+        }
+      }
+    }
+
+    // 卡片內標籤膠囊（去 inline style）
+    .nui-card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .nui-card-tag-chip {
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: var(--gm-radius-pill);
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: color-mix(in oklab, var(--gm-primary-container) 82%, var(--gm-on-primary-container) 18%);
+      }
+    }
+
+    // 垃圾桶卡片內操作按鈕（去 inline style）
+    .nui-trash-card-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .nui-trash-restore-btn,
+    .nui-trash-purge-btn {
+      flex: 1;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid transparent;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+    }
+
+    .nui-trash-restore-btn {
+      background: var(--gm-success-container);
+      color: var(--gm-on-success-container);
+
+      &:hover {
+        background: var(--gm-success);
+        color: var(--gm-on-success);
+      }
+    }
+
+    .nui-trash-purge-btn {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+
+      &:hover {
+        background: var(--gm-danger);
+        color: var(--gm-on-danger);
+      }
+    }
+
+    // 多選圓點按鈕（嚴格渲染於 children[1] 之後，絕對定位於左上角）
+    .nui-card-select-dot {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 6;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: 50%;
+      border: 1.8px solid var(--gm-outline);
+      background: color-mix(in oklab, var(--gm-surface-elevated) 95%, transparent);
+      box-shadow: var(--gm-elevation-1);
+      color: var(--gm-on-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0;
+      transform: scale(0.9);
+      transition:
+        opacity var(--gm-duration-fast) var(--gm-motion-emphasized),
+        transform var(--gm-duration-fast) var(--gm-motion-emphasized),
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        border-color: var(--gm-primary);
+        transform: scale(1.04);
+      }
+
+      &:focus-visible {
+        opacity: 1;
+        transform: scale(1);
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+
+      &.is-selected {
+        opacity: 1;
+        transform: scale(1);
+        background: var(--gm-primary);
+        border-color: var(--gm-primary);
+        color: var(--gm-on-primary);
+        box-shadow: var(--gm-elevation-1);
+      }
+    }
+
+    &:hover .nui-card-select-dot,
+    &:focus-within .nui-card-select-dot {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    @include touch-device {
+      .nui-card-select-dot {
+        opacity: 0.9;
+        transform: scale(1);
+      }
+    }
+
+    // 收藏星標按鈕
+    .nui-card-star-btn--floating {
+      background: color-mix(in oklab, var(--gm-surface-elevated) 95%, transparent);
+      box-shadow: var(--gm-elevation-1);
+      border: 1px solid var(--gm-outline-variant);
+      color: var(--gm-on-surface-muted);
+
+      &:hover {
+        background: var(--gm-surface-elevated);
+        color: var(--gm-on-surface);
+      }
+
+      &.is-starred {
+        color: var(--gm-warning);
+        border-color: transparent;
+        background: var(--gm-warning-container);
+      }
+    }
+  }
+
+  .nui-cards-grid--selecting {
+    .nui-card-select-dot {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  // 清單模式下的多選圓點定位
+  .nui-cards-grid--list {
+    .nui-document-card {
+      padding-left: 44px !important;
+
+      .nui-card-select-dot {
+        top: 50%;
+        left: 14px;
+        transform: translateY(-50%) scale(0.92);
+        opacity: 0.72;
+
+        &.is-selected {
+          opacity: 1;
+          transform: translateY(-50%) scale(1);
+        }
+      }
+
+      &:hover .nui-card-select-dot,
+      &:focus-within .nui-card-select-dot {
+        opacity: 1;
+        transform: translateY(-50%) scale(1);
+      }
+    }
+  }
+
+  // 檔案總管看板模式雙主題化
+  .nui-kanban-board {
+    .nui-kanban-column {
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-panel-ring);
+      border-radius: var(--gm-radius-xl);
+
+      &--drag-over {
+        border-color: var(--gm-primary);
+        background: color-mix(in oklab, var(--gm-primary-container) 35%, var(--gm-surface-container-low));
+      }
+
+      &__title {
+        color: var(--gm-on-surface);
+      }
+
+      &__count {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface-variant);
+      }
+
+      &__add-btn {
+        border-radius: var(--gm-radius-pill);
+        color: var(--gm-on-surface-variant);
+
+        &:hover {
+          background: var(--gm-surface-container);
+          color: var(--gm-on-surface);
+        }
+      }
+    }
+
+    .nui-kanban-card {
+      background: var(--gm-surface-elevated);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-md);
+      box-shadow: var(--gm-elevation-1);
+      color: var(--gm-on-surface);
+
+      &:hover {
+        box-shadow: var(--gm-elevation-2);
+        border-color: var(--gm-outline);
+      }
+
+      &__title {
+        color: var(--gm-on-surface);
+      }
+
+      &__preview,
+      &__meta {
+        color: var(--gm-on-surface-muted);
+      }
+
+      &__tag {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        border-radius: var(--gm-radius-pill);
+      }
+    }
+  }
+}
+
+// ==============================================================================
+// 2. DocThumbnailPreview — 空文件微縮線條與深淺紙片內高對比排版
+// ==============================================================================
+
+.nui-card-thumbnail {
+  .mini-doc-sheet {
+    color: var(--gm-on-surface);
+
+    .mini-block-row--heading {
+      color: var(--gm-on-surface);
+    }
+
+    .mini-text-line {
+      color: var(--gm-on-surface-variant);
+    }
+
+    .mini-divider-line {
+      height: 1px;
+      background: var(--gm-outline-variant);
+      margin: 4px 0;
+    }
+
+    .mini-quote-block {
+      border-left: 2px solid var(--gm-primary);
+      padding-left: 6px;
+      color: var(--gm-on-surface-variant);
+    }
+
+    // 表格微縮高對比樣式
+    .mini-doc-table-wrap {
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    .mini-doc-table {
+      th,
+      td {
+        border-color: var(--gm-outline-variant);
+      }
+
+      thead th {
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface);
+        font-weight: 600;
+      }
+
+      tbody td {
+        color: var(--gm-on-surface-variant);
+      }
+    }
+
+    // 程式碼塊高對比微縮樣式
+    .mini-code-block {
+      background: var(--gm-surface-container);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: 6px;
+      padding: 4px 6px;
+
+      &__lang {
+        color: var(--gm-primary);
+        font-weight: 600;
+      }
+
+      &__pre {
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .mini-page-card,
+    .mini-badge-block {
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      color: var(--gm-on-surface);
+    }
+
+    .mini-badge-block__label {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+    }
+
+    // 美化空文件微縮線條
+    .mini-empty-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 8px 2px 4px;
+
+      .skeleton-line {
+        height: 6px;
+        border-radius: var(--gm-radius-pill);
+        background: var(--gm-surface-container-high);
+
+        &--title {
+          height: 8px;
+          width: 54%;
+          margin-bottom: 3px;
+          background: color-mix(in oklab, var(--gm-on-surface) 14%, var(--gm-surface-container-high));
+        }
+
+        &--long {
+          width: 92%;
+        }
+
+        &--mid {
+          width: 74%;
+          opacity: 0.82;
+        }
+
+        &--short {
+          width: 48%;
+          opacity: 0.64;
+        }
+      }
+    }
+  }
+}
+
+// 覆蓋 main.scss 舊暗黑模式下帶 !important 的微縮紙片規則
+html[data-resolved-theme="dark"],
+html[data-theme="dark"],
+html.dark-theme,
+body.dark-theme {
+  .nui-all-docs-page .nui-document-card {
+    background: var(--gm-surface-container) !important;
+    border-color: var(--gm-panel-ring) !important;
+
+    &:hover {
+      background: var(--gm-surface-container-high) !important;
+      border-color: var(--gm-outline-variant) !important;
+    }
+
+    &--selected {
+      background: color-mix(in oklab, var(--gm-primary-container) 45%, var(--gm-surface-container)) !important;
+      border-color: var(--gm-primary) !important;
+    }
+
+    .nui-card-body,
+    .nui-card-thumbnail {
+      background: var(--gm-surface-elevated) !important;
+      border-color: var(--gm-outline-variant) !important;
+
+      .mini-doc-table-wrap {
+        background: var(--gm-surface-container-low) !important;
+        border-color: var(--gm-outline) !important;
+      }
+
+      .mini-doc-table {
+        th,
+        td {
+          border-color: var(--gm-outline-variant) !important;
+        }
+
+        thead th {
+          background: var(--gm-surface-container-highest) !important;
+          color: var(--gm-on-surface) !important;
+        }
+
+        tbody td {
+          color: var(--gm-on-surface-variant) !important;
+        }
+      }
+
+      .mini-code-block {
+        background: var(--gm-surface-canvas) !important;
+        border-color: var(--gm-outline) !important;
+
+        .mini-code-block__pre {
+          color: var(--gm-on-surface) !important;
+        }
+      }
+
+      .mini-empty-lines .skeleton-line {
+        background: var(--gm-surface-container-highest) !important;
+
+        &--title {
+          background: color-mix(in oklab, var(--gm-on-surface) 22%, var(--gm-surface-container-highest)) !important;
+        }
+      }
+    }
+
+    .nui-card-fade-mask {
+      background: linear-gradient(
+        to bottom,
+        transparent 0%,
+        var(--card-thumb-fade, var(--gm-surface-elevated)) 100%
+      ) !important;
+    }
+  }
+}
+
+// ==============================================================================
+// 3. TasksHub — 行內快速新增膠囊、20px 無框 Tonal 分組、正圓勾選環與零 inline 看板
+// ==============================================================================
+
+.nraft-nui-tasks-hub {
+  position: relative;
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+
+  .nraft-nui-tasks-header {
+    .nui-add-task-btn {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      border: 1px solid transparent;
+      border-radius: 50%;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized),
+        transform var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary);
+        color: var(--gm-on-primary);
+        box-shadow: var(--gm-elevation-1);
+      }
+
+      &:active {
+        transform: scale(0.95);
+      }
+    }
+
+    .nui-tasks-title {
+      color: var(--gm-on-surface);
+    }
+
+    .nui-tasks-filter-pill {
+      height: 34px;
+      min-width: 180px;
+      max-width: 260px;
+      padding: 0 12px;
+      border-radius: var(--gm-radius-pill);
+      background: var(--gm-surface-container);
+      border: 1px solid transparent;
+
+      .topbar-search-input {
+        color: var(--gm-on-surface);
+
+        &::placeholder {
+          color: var(--gm-on-surface-muted);
+        }
+      }
+    }
+
+    .nui-segmented-control {
+      background: var(--gm-surface-container);
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid var(--gm-panel-ring);
+      padding: 3px;
+
+      .segmented-tab {
+        border-radius: var(--gm-radius-pill);
+        color: var(--gm-on-surface-variant);
+        transition:
+          background var(--gm-duration-fast) var(--gm-motion-emphasized),
+          color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+        &:hover:not(.segmented-tab--active) {
+          color: var(--gm-on-surface);
+          background: color-mix(in oklab, var(--gm-on-surface) 6%, transparent);
+        }
+
+        &--active {
+          background: var(--gm-surface-elevated);
+          color: var(--gm-on-surface);
+          box-shadow: var(--gm-elevation-1);
+        }
+      }
+    }
+
+    .nui-kanban-toggle-btn {
+      height: 32px;
+      padding: 0 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .nui-more-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--gm-radius-pill);
+      color: var(--gm-on-surface-variant);
+      cursor: pointer;
+      transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .nui-more-dropdown {
+      min-width: 220px;
+
+      .dropdown-item {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 10px;
+      }
+    }
+  }
+
+  .nraft-nui-tasks-content {
+    padding-bottom: 92px;
+  }
+
+  // Gemini 風格行內快速新增任務膠囊列
+  .nui-tasks-quick-add-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 16px;
+    margin-bottom: 18px;
+    border-radius: var(--gm-radius-composer);
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container);
+    }
+
+    &:focus-within {
+      background: var(--gm-surface-canvas);
+      border-color: var(--gm-primary);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+    }
+
+    &__icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--gm-primary);
+      flex-shrink: 0;
+    }
+
+    &__input {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      border: none;
+      background: transparent;
+      color: var(--gm-on-surface);
+      font-size: 14px;
+      outline: none;
+
+      &::placeholder {
+        color: var(--gm-on-surface-muted);
+      }
+    }
+
+    &__schedule-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-canvas);
+      color: var(--gm-on-surface-variant);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary-container);
+        border-color: transparent;
+        color: var(--gm-on-primary-container);
+      }
+    }
+
+    &__submit {
+      height: 32px;
+      padding: 0 16px;
+      border: none;
+      border-radius: var(--gm-radius-pill);
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        opacity var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover:not(:disabled) {
+        background: var(--gm-primary-hover);
+      }
+
+      &:disabled {
+        opacity: 0.42;
+        cursor: not-allowed;
+      }
+    }
+
+    @include mobile {
+      padding: 6px 8px 6px 12px;
+      gap: 6px;
+      border-radius: var(--gm-radius-xl);
+
+      &__schedule-pill {
+        padding: 0 9px;
+        font-size: 11.5px;
+      }
+
+      &__submit {
+        padding: 0 12px;
+      }
+    }
+  }
+
+  // 任務分組 20px 無框 Tonal 卡片容器
+  .nui-tasks-tonal-group,
+  .task-accordion-section {
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-panel-ring);
+    border-radius: var(--gm-radius-xl);
+    padding: 14px 16px;
+    margin-bottom: 16px;
+
+    @include mobile {
+      padding: 12px;
+      border-radius: var(--gm-radius-lg);
+    }
+
+    .accordion-header {
+      padding: 4px 2px 10px;
+
+      .chevron {
+        display: inline-flex;
+        align-items: center;
+        color: var(--gm-on-surface-muted);
+
+        svg {
+          transition: transform var(--gm-duration-fast) var(--gm-motion-emphasized);
+        }
+
+        &.is-collapsed svg {
+          transform: rotate(-90deg);
+        }
+      }
+
+      .section-title {
+        color: var(--gm-on-surface);
+        font-size: 14.5px;
+        font-weight: 700;
+      }
+    }
+  }
+
+  .nui-tasks-batch-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    position: relative;
+
+    &--sticky {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--gm-surface-container-low);
+      border-radius: var(--gm-radius-md);
+    }
+
+    &__title-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    &__title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nui-section-more-btn {
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    border-radius: var(--gm-radius-sm);
+    color: var(--gm-on-surface-muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nui-inbox-section-dropdown {
+    position: absolute;
+    top: 34px;
+    left: 72px;
+    z-index: 1500;
+    min-width: 200px;
+  }
+
+  .nui-task-master-checkbox-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    margin-right: 2px;
+    user-select: none;
+  }
+
+  .nui-task-master-checkbox,
+  .nui-task-batch-checkbox {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: var(--gm-primary);
+  }
+
+  .nui-tasks-batch-toolbar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-wrap: wrap;
+
+    &__group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  }
+
+  .nui-task-batch-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gm-primary);
+    margin-right: 2px;
+  }
+
+  .nui-task-batch-btn {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--gm-radius-pill);
+    border: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-canvas);
+    color: var(--gm-on-surface-variant);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover:not(:disabled) {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &--accent {
+      background: var(--gm-primary-container);
+      border-color: transparent;
+      color: var(--gm-on-primary-container);
+
+      &:hover:not(:disabled) {
+        background: color-mix(in oklab, var(--gm-primary-container) 86%, var(--gm-on-primary-container) 14%);
+      }
+    }
+
+    &--warn,
+    &--danger-outline {
+      background: var(--gm-danger-container);
+      border-color: transparent;
+      color: var(--gm-on-danger-container);
+
+      &:hover:not(:disabled) {
+        background: var(--gm-danger);
+        color: var(--gm-on-danger);
+      }
+    }
+
+    &--danger {
+      background: var(--gm-danger);
+      border-color: transparent;
+      color: var(--gm-on-danger);
+
+      &:hover:not(:disabled) {
+        opacity: 0.92;
+      }
+    }
+  }
+
+  .nui-inbox-task-rows {
+    gap: 4px;
+
+    &--spaced {
+      margin-bottom: 12px;
+    }
+  }
+
+  // 任務列：柔和圓角 + 正圓勾選環 + 22px 低飽和語意膠囊
+  .nui-inbox-task-row {
+    border-radius: var(--gm-radius-md);
+    padding: 9px 12px;
+    background: transparent;
+    border: 1px solid transparent;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container);
+    }
+
+    &--highlighted {
+      background: var(--gm-surface-elevated);
+      box-shadow: var(--gm-elevation-1);
+    }
+
+    &--selected {
+      background: color-mix(in oklab, var(--gm-primary-container) 55%, var(--gm-surface-elevated));
+      border-color: color-mix(in oklab, var(--gm-primary) 42%, transparent);
+    }
+
+    &--canceled {
+      opacity: 0.56;
+    }
+
+    .nui-task-check {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.8px solid var(--gm-outline);
+      background: var(--gm-surface-canvas);
+      color: var(--gm-on-success);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        border-color var(--gm-duration-fast) var(--gm-motion-emphasized),
+        transform var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        border-color: var(--gm-primary);
+        transform: scale(1.06);
+      }
+
+      &.checked {
+        background: var(--gm-success);
+        border-color: var(--gm-success);
+        color: var(--gm-on-success);
+      }
+    }
+
+    .nui-task-text {
+      color: var(--gm-on-surface);
+
+      &.checked,
+      &.canceled {
+        color: var(--gm-on-surface-muted);
+      }
+    }
+
+    &__actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      position: relative;
+    }
+
+    .nui-task-schedule-trigger-btn,
+    .nui-task-more-menu-btn,
+    .nui-task-enter-circle-btn {
+      border-radius: 50%;
+      color: var(--gm-on-surface-muted);
+      background: transparent;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .nui-task-enter-circle-btn {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+    }
+  }
+
+  // 22px 統一低飽和語意膠囊標籤
+  .nui-task-badges-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .nui-task-source-pill,
+  .nui-task-schedule-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: var(--gm-radius-pill);
+    border: 1px solid transparent;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .nui-task-source-pill {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface-variant);
+    cursor: pointer;
+    transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+    }
+  }
+
+  .nui-task-schedule-badge {
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+
+    &--due {
+      background: var(--gm-warning-container);
+      color: var(--gm-on-warning-container);
+    }
+
+    &--reminder {
+      background: var(--gm-lavender-container);
+      color: var(--gm-on-lavender-container);
+    }
+
+    &--overdue,
+    &--flag {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+    }
+  }
+
+  // 行內排程彈層（毛玻璃 16px 圓角）
+  .nui-task-inline-schedule-popover {
+    background: var(--gm-surface-glass);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-lg);
+    box-shadow: var(--gm-elevation-3);
+    color: var(--gm-on-surface);
+
+    .inline-sched-save-btn {
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+      border-radius: var(--gm-radius-pill);
+    }
+
+    .inline-sched-cancel-btn {
+      background: var(--gm-surface-container);
+      color: var(--gm-on-surface-variant);
+      border-radius: var(--gm-radius-pill);
+    }
+  }
+
+  // TasksHub 看板視圖（完全拔除 inline style）
+  .nui-tasks-kanban-board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+
+    .nui-kanban-column {
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-panel-ring);
+      border-radius: var(--gm-radius-xl);
+      padding: 14px;
+      min-height: 200px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+
+      &__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      &__title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--gm-on-surface-variant);
+      }
+
+      &--todo .nui-kanban-column__title {
+        color: var(--gm-on-surface-variant);
+      }
+
+      &--in_progress .nui-kanban-column__title {
+        color: var(--gm-primary);
+      }
+
+      &--done .nui-kanban-column__title {
+        color: var(--gm-success);
+      }
+
+      &__cards {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+    }
+
+    .nui-kanban-card {
+      padding: 11px 13px;
+      border-radius: var(--gm-radius-md);
+      background: var(--gm-surface-elevated);
+      border: 1px solid var(--gm-outline-variant);
+      box-shadow: var(--gm-elevation-1);
+      color: var(--gm-on-surface);
+      cursor: grab;
+      transition:
+        transform var(--gm-duration-fast) var(--gm-motion-emphasized),
+        box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized),
+        border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        transform: translateY(-1px);
+        box-shadow: var(--gm-elevation-2);
+        border-color: var(--gm-outline);
+      }
+
+      &:active {
+        cursor: grabbing;
+      }
+
+      &__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      &__title {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--gm-on-surface);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      &--done .nui-kanban-card__title {
+        text-decoration: line-through;
+        color: var(--gm-on-surface-muted);
+      }
+
+      &__schedule {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: var(--gm-radius-pill);
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        font-size: 11px;
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+
+      &__footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .nui-kanban-status-select {
+        height: 24px;
+        padding: 0 8px;
+        border-radius: var(--gm-radius-pill);
+        border: 1px solid var(--gm-outline-variant);
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: 1px;
+        }
+      }
+    }
+  }
+
+  .nui-tasks-empty-card {
+    cursor: pointer;
+    border: 1px dashed var(--gm-outline);
+    background: var(--gm-surface-canvas);
+
+    &:hover {
+      background: var(--gm-surface-container);
+      border-color: var(--gm-primary);
+    }
+  }
+
+  .nui-doc-task-card {
+    background: var(--gm-surface-elevated);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-lg);
+    box-shadow: var(--gm-elevation-1);
+
+    &:hover {
+      box-shadow: var(--gm-elevation-2);
+      border-color: var(--gm-primary);
+    }
+
+    &--blue {
+      border-color: color-mix(in oklab, var(--gm-primary) 35%, var(--gm-outline-variant));
+    }
+
+    &__thumb {
+      background: var(--gm-surface-container);
+      border-color: var(--gm-panel-ring);
+
+      .mini-paper-lines .line {
+        background: var(--gm-outline);
+
+        &--title {
+          background: var(--gm-on-surface-muted);
+        }
+      }
+
+      .mini-progress-ring {
+        color: var(--gm-success);
+      }
+    }
+
+    &__info {
+      .card-doc-title {
+        color: var(--gm-on-surface);
+      }
+
+      .card-doc-subtitle {
+        color: var(--gm-on-surface-muted);
+      }
+    }
+  }
+}
+
+// ==============================================================================
+// 4. NewTaskModal — 雙主題自適應、24px 圓角、膠囊 Split Button
+// ==============================================================================
+
+.nui-new-task-overlay {
+  background: var(--gm-scrim) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+.nui-new-task-popover {
+  background: var(--gm-surface-elevated) !important;
+  color: var(--gm-on-surface) !important;
+  border: 1px solid var(--gm-outline-variant) !important;
+  border-radius: var(--gm-radius-panel) !important;
+  box-shadow: var(--gm-elevation-3) !important;
+  padding: 20px 24px !important;
+  gap: 16px;
+
+  .popover-top-bar {
+    .popover-inbox-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--gm-radius-pill);
+      background: var(--gm-surface-container);
+      border: 1px solid var(--gm-outline-variant);
+      color: var(--gm-on-surface);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      .icon,
+      .chevron {
+        color: var(--gm-on-surface-muted);
+        display: inline-flex;
+        align-items: center;
+      }
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+    }
+
+    .popover-inbox-dropdown {
+      background: var(--gm-surface-glass);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-lg);
+      box-shadow: var(--gm-elevation-3);
+      color: var(--gm-on-surface);
+
+      &__item {
+        color: var(--gm-on-surface);
+
+        &:hover,
+        &.active {
+          background: var(--gm-surface-container-high);
+          color: var(--gm-on-surface);
+        }
+
+        .check {
+          color: var(--gm-primary);
+          font-weight: 700;
+        }
+      }
+    }
+
+    .popover-close-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      color: var(--gm-on-surface-muted);
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface);
+      }
+    }
+  }
+
+  .popover-input-wrap {
+    .popover-text-input {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--gm-on-surface) !important;
+      font-size: 17px;
+      font-weight: 500;
+      outline: none;
+
+      &::placeholder {
+        color: var(--gm-on-surface-muted) !important;
+      }
+    }
+  }
+
+  .popover-error-banner {
+    padding: 9px 13px;
+    border-radius: var(--gm-radius-md);
+    background: var(--gm-danger-container);
+    color: var(--gm-on-danger-container);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .popover-bottom-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 4px;
+    border-top: 1px solid var(--gm-panel-ring);
+
+    .bottom-left-tags {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tag-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-container);
+      color: var(--gm-on-surface-variant);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+
+      &--active-schedule {
+        background: var(--gm-primary-container) !important;
+        border-color: transparent !important;
+        color: var(--gm-on-primary-container) !important;
+      }
+
+      &--flag.active {
+        background: var(--gm-danger-container);
+        border-color: transparent;
+        color: var(--gm-on-danger-container);
+      }
+    }
+
+    // 膠囊 Split Button
+    .split-btn-group {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      border-radius: var(--gm-radius-pill);
+      background: var(--gm-primary);
+      box-shadow: var(--gm-elevation-1);
+      overflow: visible;
+
+      .split-btn-action,
+      .split-btn-arrow {
+        height: 34px;
+        border: none;
+        background: transparent;
+        color: var(--gm-on-primary);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+        &:hover:not(:disabled) {
+          background: var(--gm-primary-hover);
+        }
+
+        &:disabled {
+          opacity: 0.55;
+          cursor: not-allowed;
+        }
+      }
+
+      .split-btn-action {
+        padding: 0 14px 0 16px;
+        border-radius: var(--gm-radius-pill) 0 0 var(--gm-radius-pill);
+      }
+
+      .split-btn-arrow {
+        width: 32px;
+        border-left: 1px solid color-mix(in oklab, var(--gm-on-primary) 24%, transparent);
+        border-radius: 0 var(--gm-radius-pill) var(--gm-radius-pill) 0;
+      }
+
+      .split-dropdown-menu {
+        position: absolute;
+        bottom: calc(100% + 8px);
+        right: 0;
+        min-width: 156px;
+        background: var(--gm-surface-glass);
+        border: 1px solid var(--gm-outline-variant);
+        border-radius: var(--gm-radius-lg);
+        box-shadow: var(--gm-elevation-3);
+        color: var(--gm-on-surface);
+
+        .split-dropdown-item {
+          color: var(--gm-on-surface);
+
+          &:hover,
+          &.active {
+            background: var(--gm-surface-container-high);
+            color: var(--gm-on-surface);
+          }
+
+          .check {
+            color: var(--gm-primary);
+            font-weight: 700;
+          }
+        }
+      }
+    }
+  }
+}
+
+// ==============================================================================
+// 5. TaskContextMenu — 毛玻璃 16px 圓角與鍵盤可及性
+// ==============================================================================
+
+.nui-task-context-menu,
+.nui-task-context-submenu {
+  background: var(--gm-surface-glass) !important;
+  backdrop-filter: blur(22px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  border: 1px solid var(--gm-outline-variant) !important;
+  border-radius: var(--gm-radius-lg) !important;
+  box-shadow: var(--gm-elevation-3) !important;
+  color: var(--gm-on-surface) !important;
+  padding: 6px;
+
+  .nui-task-context-menu__item,
+  .nui-task-context-submenu__item {
+    border-radius: var(--gm-radius-sm);
+    color: var(--gm-on-surface) !important;
+    outline: none;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    .menu-icon,
+    .menu-arrow {
+      color: var(--gm-on-surface-muted) !important;
+    }
+
+    .check-mark {
+      color: var(--gm-primary);
+    }
+
+    &:hover,
+    &.is-active,
+    &:focus-visible {
+      background: var(--gm-surface-container-high) !important;
+      color: var(--gm-on-surface) !important;
+
+      .menu-icon,
+      .menu-arrow {
+        color: var(--gm-on-surface) !important;
+      }
+    }
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1.5px var(--gm-primary);
+    }
+
+    &--danger {
+      color: var(--gm-danger) !important;
+
+      .menu-icon {
+        color: var(--gm-danger) !important;
+      }
+
+      &:hover,
+      &:focus-visible {
+        background: var(--gm-danger-container) !important;
+        color: var(--gm-on-danger-container) !important;
+
+        .menu-icon {
+          color: var(--gm-on-danger-container) !important;
+        }
+      }
+    }
+  }
+
+  .nui-task-context-menu__divider {
+    background: var(--gm-outline-variant) !important;
+  }
+
+  .nui-task-context-submenu__header {
+    color: var(--gm-on-surface-muted);
+  }
+}
+
+.nui-task-context-submenu--left {
+  left: auto;
+  right: 100%;
+  margin-left: 0;
+  margin-right: 6px;
+}
+
+// ==============================================================================
+// 6. CalendarView — M3 語意篩選膠囊、去粗黑框柔和選中格、正圓任務勾選與零 inline 雙欄時間軸
+// ==============================================================================
+
+.nraft-nui-calendar-container {
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+
+  .nui-calendar-header {
+    background: var(--gm-surface-canvas);
+    border-bottom: 1px solid var(--gm-outline-variant);
+
+    .nui-cal-sidebar-expand-btn {
+      margin-right: 6px;
+      padding: 0 8px;
+    }
+
+    .nui-calendar-add-circle-btn {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      border: 1px solid transparent;
+      border-radius: 50%;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary);
+        color: var(--gm-on-primary);
+      }
+    }
+
+    .nui-calendar-header__title {
+      color: var(--gm-on-surface);
+    }
+
+    .nui-calendar-month-nav {
+      background: var(--gm-surface-container);
+      border: 1px solid var(--gm-panel-ring);
+      border-radius: var(--gm-radius-pill);
+
+      .nui-cal-nav-btn {
+        color: var(--gm-on-surface-variant);
+        border: none;
+        background: transparent;
+        cursor: pointer;
+
+        &:hover {
+          background: var(--gm-surface-container-high);
+          color: var(--gm-on-surface);
+        }
+      }
+
+      .nui-cal-current-label {
+        color: var(--gm-on-surface);
+      }
+    }
+
+    // 明確語意 M3 Filter Chips：每日筆記藍 / 任務翠綠 / 活動薰衣草
+    .nui-cal-filter-pill {
+      height: 30px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: var(--gm-radius-pill);
+      border: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-canvas);
+      color: var(--gm-on-surface-muted);
+
+      .check-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+      }
+
+      .cal-filter-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        opacity: 0.72;
+
+        &--daily {
+          background: var(--gm-primary);
+        }
+
+        &--tasks {
+          background: var(--gm-success);
+        }
+
+        &--events {
+          background: var(--gm-lavender);
+        }
+      }
+
+      &--daily.active {
+        background: var(--gm-primary-container);
+        border-color: transparent;
+        color: var(--gm-on-primary-container);
+      }
+
+      &--tasks.active {
+        background: var(--gm-success-container);
+        border-color: transparent;
+        color: var(--gm-on-success-container);
+      }
+
+      &--events.active {
+        background: var(--gm-lavender-container);
+        border-color: transparent;
+        color: var(--gm-on-lavender-container);
+      }
+
+      &.nui-cal-timeline-toggle-btn.active {
+        background: var(--gm-primary-container);
+        border-color: transparent;
+        color: var(--gm-on-primary-container);
+      }
+    }
+
+    .nui-cal-icon-action-btn {
+      background: var(--gm-surface-container);
+      border: 1px solid var(--gm-panel-ring);
+      border-radius: var(--gm-radius-pill);
+      color: var(--gm-on-surface-variant);
+      cursor: pointer;
+
+      &:hover,
+      &.active {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        border-color: transparent;
+      }
+    }
+  }
+
+  // 日曆搜尋面板
+  .nui-cal-search-panel {
+    background: var(--gm-surface-container-low);
+    border-bottom: 1px solid var(--gm-outline-variant);
+    padding: 12px 20px;
+
+    &__bar {
+      width: 100%;
+    }
+
+    &__input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--gm-on-surface);
+      outline: none;
+
+      &::placeholder {
+        color: var(--gm-on-surface-muted);
+      }
+    }
+
+    &__item {
+      background: var(--gm-surface-elevated);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-md);
+      color: var(--gm-on-surface);
+
+      &:hover {
+        background: var(--gm-surface-container);
+        border-color: var(--gm-primary);
+      }
+    }
+  }
+
+  // 雙欄迷你月曆與每日筆記時間軸（完全去 inline style）
+  .nui-calendar-two-column-layout {
+    display: grid;
+    grid-template-columns: 268px 1fr;
+    gap: 16px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-container-low);
+
+    @include tablet-down {
+      grid-template-columns: 1fr;
+      padding: 12px 14px;
+    }
+  }
+
+  .nui-mini-calendar-picker {
+    padding: 14px;
+    border-radius: var(--gm-radius-lg);
+    background: var(--gm-surface-elevated);
+    border: 1px solid var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-1);
+
+    &__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+    }
+
+    .nui-create-today-note-btn {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: var(--gm-radius-pill);
+      border: none;
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary-hover);
+      }
+    }
+
+    &__grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      text-align: center;
+      font-size: 11.5px;
+    }
+
+    &__weekday {
+      color: var(--gm-on-surface-muted);
+      font-weight: 600;
+      padding: 3px 0;
+    }
+
+    .mini-cal-day-btn {
+      height: 26px;
+      padding: 0;
+      border: none;
+      border-radius: var(--gm-radius-pill);
+      background: transparent;
+      color: var(--gm-on-surface);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition:
+        background var(--gm-duration-fast) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+      &:hover:not(.selected) {
+        background: var(--gm-surface-container);
+      }
+
+      &--other-month {
+        color: var(--gm-on-surface-muted);
+        opacity: 0.45;
+      }
+
+      &--today:not(.selected) {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        font-weight: 700;
+      }
+
+      &.selected {
+        background: var(--gm-primary);
+        color: var(--gm-on-primary);
+        font-weight: 700;
+      }
+    }
+  }
+
+  .nui-daily-notes-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 230px;
+    overflow-y: auto;
+
+    &__header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+    }
+
+    &__empty {
+      font-size: 12.5px;
+      color: var(--gm-on-surface-muted);
+      padding: 16px 0;
+    }
+  }
+
+  .nui-timeline-note-card {
+    padding: 10px 14px;
+    border-radius: var(--gm-radius-md);
+    background: var(--gm-surface-elevated);
+    border: 1px solid var(--gm-outline-variant);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast) var(--gm-motion-emphasized),
+      transform var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container);
+      border-color: var(--gm-primary);
+      transform: translateX(2px);
+    }
+
+    &__body {
+      min-width: 0;
+      flex: 1;
+    }
+
+    &__title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--gm-on-surface);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    &__excerpt {
+      font-size: 11.5px;
+      color: var(--gm-on-surface-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    &__action {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--gm-primary);
+      flex-shrink: 0;
+    }
+  }
+
+  // 月曆主網格：日期數字頂部排列、今日實心圓、拔除 3px 粗黑選中框
+  .nui-calendar-grid-wrapper {
+    background: var(--gm-surface-canvas);
+
+    .nui-calendar-weekdays-row {
+      background: var(--gm-surface-canvas);
+      border-bottom: 1px solid var(--gm-outline-variant);
+
+      .weekday-cell {
+        color: var(--gm-on-surface-muted);
+        border-right-color: var(--gm-panel-ring);
+      }
+    }
+
+    .nui-calendar-month-banner {
+      background: var(--gm-surface-container-low);
+      color: var(--gm-on-surface);
+      border-bottom: 1px solid var(--gm-outline-variant);
+    }
+
+    .nui-calendar-week-row {
+      border-bottom: 1px solid var(--gm-outline-variant);
+    }
+
+    .calendar-day-cell {
+      border-right: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-canvas);
+      justify-content: flex-start;
+      align-items: stretch;
+      gap: 4px;
+
+      &:hover {
+        background: var(--gm-surface-container-low);
+      }
+
+      &--other-month {
+        background: color-mix(in oklab, var(--gm-surface-container-low) 60%, var(--gm-surface-canvas));
+        opacity: 0.62;
+
+        .day-number {
+          color: var(--gm-on-surface-muted);
+        }
+      }
+
+      // 頂部日期數字列
+      &__top {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-shrink: 0;
+        min-height: 24px;
+      }
+
+      .day-number {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 5px;
+        border-radius: 50%;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--gm-on-surface-variant);
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+
+      // 今日：實心主色圓形標記
+      &--today {
+        .day-number {
+          background: var(--gm-primary) !important;
+          color: var(--gm-on-primary) !important;
+          font-weight: 700;
+          box-shadow: var(--gm-elevation-1);
+        }
+      }
+
+      // 選中格：徹底拔除 3px 粗黑框，改採淡透主色底 + 1.5px 柔和內描邊
+      &--selected {
+        border-top: none !important;
+        border-bottom: none !important;
+        border-left: none !important;
+        border-right: 1px solid var(--gm-outline-variant) !important;
+        border-radius: 0 !important;
+        background: color-mix(in oklab, var(--gm-primary) 9%, var(--gm-surface-canvas)) !important;
+        box-shadow: inset 0 0 0 1.5px var(--gm-primary) !important;
+        z-index: 12;
+      }
+
+      // 事件與任務膠囊（藍 / 翠綠 / 薰衣草 + 正圓 CSS/SVG 勾選框）
+      .cal-daily-note-chip {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px;
+        border-radius: var(--gm-radius-sm);
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        font-weight: 600;
+        border: none;
+      }
+
+      .cal-task-chip {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px;
+        border-radius: var(--gm-radius-sm);
+        background: var(--gm-success-container);
+        color: var(--gm-on-success-container);
+        border: none;
+
+        &--checked {
+          opacity: 0.62;
+
+          .cal-task-title {
+            text-decoration: line-through;
+          }
+        }
+
+        .cal-task-checkbox {
+          position: relative;
+          padding: 0;
+          margin: 0;
+          border: none;
+          background: transparent;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          color: inherit;
+
+          &__circle {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 1.6px solid currentColor;
+            background: transparent;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition:
+              background var(--gm-duration-fast) var(--gm-motion-emphasized),
+              border-color var(--gm-duration-fast) var(--gm-motion-emphasized);
+          }
+
+          &__state-sr {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+            border: 0;
+          }
+
+          &.is-checked .cal-task-checkbox__circle {
+            background: var(--gm-success);
+            border-color: var(--gm-success);
+            color: var(--gm-on-success);
+          }
+        }
+
+        .cal-task-source-tag {
+          font-size: 10px;
+          padding: 0 5px;
+          border-radius: var(--gm-radius-pill);
+          background: color-mix(in oklab, var(--gm-on-success-container) 12%, transparent);
+          color: inherit;
+          flex-shrink: 0;
+        }
+      }
+
+      .cal-event-chip {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px;
+        border-radius: var(--gm-radius-sm);
+        background: var(--gm-lavender-container);
+        color: var(--gm-on-lavender-container);
+        font-size: 11px;
+        font-weight: 600;
+        border: none;
+      }
+
+      .cal-quick-action-pill {
+        border-radius: var(--gm-radius-pill);
+        background: var(--gm-surface-elevated);
+        border: 1px solid var(--gm-outline-variant);
+        color: var(--gm-on-surface-variant);
+        box-shadow: var(--gm-elevation-1);
+        cursor: pointer;
+
+        &:hover {
+          background: var(--gm-primary-container);
+          color: var(--gm-on-primary-container);
+          border-color: transparent;
+        }
+      }
+    }
+  }
+
+  // 右側逾期狀態欄與抽屜
+  .nui-calendar-side-rail {
+    background: var(--gm-surface-canvas);
+    border-left: 1px solid var(--gm-outline-variant);
+
+    .side-rail-btn {
+      border-radius: var(--gm-radius-pill);
+
+      &:hover,
+      &.active {
+        background: var(--gm-surface-container);
+      }
+
+      &--has-overdue {
+        .rail-number-red,
+        .rail-text {
+          color: var(--gm-danger);
+        }
+      }
+    }
+  }
+
+  .nui-calendar-side-drawer {
+    background: var(--gm-surface-container-low);
+    border-left: 1px solid var(--gm-outline-variant);
+
+    .drawer-header {
+      border-bottom: 1px solid var(--gm-outline-variant);
+
+      .drawer-title {
+        color: var(--gm-on-surface);
+      }
+
+      .drawer-close-btn {
+        color: var(--gm-on-surface-muted);
+
+        &:hover {
+          color: var(--gm-on-surface);
+        }
+      }
+    }
+
+    .drawer-task-item {
+      background: var(--gm-surface-elevated);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-md);
+
+      &:hover {
+        border-color: var(--gm-primary);
+      }
+
+      .task-title {
+        color: var(--gm-on-surface);
+      }
+
+      .overdue-meta-badge {
+        color: var(--gm-danger);
+      }
+
+      .overdue-source-pill {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface-variant);
+        border-radius: var(--gm-radius-pill);
+      }
+
+      .overdue-today-btn {
+        border-radius: var(--gm-radius-pill);
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        border: none;
+        font-weight: 600;
+
+        &:hover:not(:disabled) {
+          background: var(--gm-primary);
+          color: var(--gm-on-primary);
+        }
+      }
+    }
+
+    .drawer-empty-hint {
+      color: var(--gm-on-surface-muted);
+    }
+  }
+}

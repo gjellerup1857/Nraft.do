@@ -2,7 +2,15 @@ import { h } from 'preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import { Block, Document } from '../../types';
 import { getPluginConfig, updatePluginConfig } from '../../state/plugins';
-import { PresentationIcon, SunIcon, MoonIcon } from '../Common/LineIcons';
+import {
+  PresentationIcon,
+  SunIcon,
+  MoonIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  LineIcon,
+} from '../Common/LineIcons';
 import { resolveTableGrid } from '../../utils/docExport';
 
 interface SlidesPresentationModalProps {
@@ -82,8 +90,6 @@ export function splitDocumentIntoSlides(
 }
 
 export function SlidesPresentationModal({ document, onClose }: SlidesPresentationModalProps) {
-  if (!document) return null;
-
   const cfg = getPluginConfig('presentation-slides-mode');
   const [splitBy, setSplitBy] = useState<'heading' | 'divider'>(
     cfg.splitBy === 'divider' ? 'divider' : 'heading'
@@ -94,15 +100,16 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
   const [currentIdx, setCurrentIdx] = useState(0);
 
   const slides = useMemo(
-    () => splitDocumentIntoSlides(document, splitBy),
+    () => (document ? splitDocumentIntoSlides(document, splitBy) : []),
     [document, splitBy]
   );
 
   useEffect(() => {
     setCurrentIdx(0);
-  }, [document.id, splitBy]);
+  }, [document?.id, splitBy]);
 
   useEffect(() => {
+    if (!document) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -110,7 +117,7 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
         onClose();
       } else if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
         e.preventDefault();
-        setCurrentIdx((prev) => Math.min(slides.length - 1, prev + 1));
+        setCurrentIdx((prev) => Math.min(Math.max(0, slides.length - 1), prev + 1));
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         setCurrentIdx((prev) => Math.max(0, prev - 1));
@@ -118,42 +125,27 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [slides.length, onClose]);
+  }, [document, slides.length, onClose]);
+
+  if (!document) return null;
 
   const activeSlide = slides[Math.min(currentIdx, slides.length - 1)] || slides[0];
   const isDark = theme === 'dark';
+  const isCoverSlide = (activeSlide?.blocks.length ?? 0) === 0;
 
   const renderSlideBlock = (b: Block, i: number) => {
     const cleanText = (b.content || '').replace(/@\[([^\]]+)\]\([^)]+\)/g, '$1');
     if (b.type === 'heading') {
       return (
-        <h3
-          key={b.id || i}
-          style={{
-            fontSize: '1.45rem',
-            fontWeight: 700,
-            margin: '18px 0 10px',
-            color: isDark ? '#f8fafc' : '#0f172a',
-          }}
-        >
+        <h3 key={b.id || i} class="nraft-slide-heading">
           {cleanText}
         </h3>
       );
     }
     if (b.type === 'list') {
       return (
-        <div
-          key={b.id || i}
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '12px',
-            fontSize: '1.22rem',
-            lineHeight: 1.65,
-            margin: '8px 0',
-          }}
-        >
-          <span style={{ color: '#10b981', fontWeight: 700 }}>•</span>
+        <div key={b.id || i} class="nraft-slide-list">
+          <span class="nraft-slide-list__bullet" aria-hidden="true">•</span>
           <span>{cleanText}</span>
         </div>
       );
@@ -161,35 +153,9 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
     if (b.type === 'todo') {
       const checked = Boolean(b.meta?.checked);
       return (
-        <div
-          key={b.id || i}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            fontSize: '1.2rem',
-            lineHeight: 1.6,
-            margin: '8px 0',
-            opacity: checked ? 0.65 : 1,
-            textDecoration: checked ? 'line-through' : 'none',
-          }}
-        >
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '22px',
-              height: '22px',
-              borderRadius: '6px',
-              background: checked ? '#10b981' : 'transparent',
-              border: checked ? '2px solid #10b981' : '2px solid #64748b',
-              color: '#fff',
-              fontSize: '0.85rem',
-              fontWeight: 700,
-            }}
-          >
-            {checked ? '✓' : ''}
+        <div key={b.id || i} class={`nraft-slide-todo ${checked ? 'nraft-slide-todo--checked' : ''}`}>
+          <span class={`nraft-slide-todo__box ${checked ? 'is-checked' : ''}`} aria-hidden="true">
+            {checked ? <CheckIcon size={13} strokeWidth={2.4} /> : null}
           </span>
           <span>{cleanText}</span>
         </div>
@@ -197,39 +163,19 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
     }
     if (b.type === 'callout' || b.type === 'quote') {
       return (
-        <div
-          key={b.id || i}
-          style={{
-            padding: '16px 20px',
-            borderRadius: '14px',
-            margin: '14px 0',
-            background: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.1)',
-            borderLeft: '4px solid #10b981',
-            fontSize: '1.18rem',
-            lineHeight: 1.65,
-          }}
-        >
-          {b.meta?.icon ? <span style={{ marginRight: '10px' }}>{b.meta.icon}</span> : null}
+        <div key={b.id || i} class="nraft-slide-callout">
+          {b.meta?.icon ? (
+            <span class="nraft-slide-callout__icon">
+              <LineIcon value={b.meta.icon} size={18} />
+            </span>
+          ) : null}
           <span>{cleanText}</span>
         </div>
       );
     }
     if (b.type === 'code' || b.type === 'mermaid') {
       return (
-        <pre
-          key={b.id || i}
-          style={{
-            padding: '16px 18px',
-            borderRadius: '12px',
-            background: isDark ? '#090d16' : '#f1f5f9',
-            color: isDark ? '#e2e8f0' : '#1e293b',
-            fontSize: '0.95rem',
-            lineHeight: 1.55,
-            overflowX: 'auto',
-            margin: '12px 0',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          }}
-        >
+        <pre key={b.id || i} class="nraft-slide-code">
           <code>{b.content}</code>
         </pre>
       );
@@ -241,38 +187,13 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
       }
       const rows = [grid.headers, ...grid.rows];
       return (
-        <div key={b.id || i} style={{ overflowX: 'auto', margin: '14px 0' }}>
-          <table
-            style={{
-              width: '100%',
-              borderCollapse: 'collapse',
-              fontSize: '1rem',
-            }}
-          >
+        <div key={b.id || i} class="nraft-slide-table-wrap">
+          <table class="nraft-slide-table">
             <tbody>
               {rows.map((row, rIdx) => (
-                <tr
-                  key={rIdx}
-                  style={{
-                    background:
-                      rIdx === 0
-                        ? isDark
-                          ? 'rgba(255,255,255,0.08)'
-                          : 'rgba(15,23,42,0.06)'
-                        : 'transparent',
-                    fontWeight: rIdx === 0 ? 700 : 400,
-                  }}
-                >
+                <tr key={rIdx} class={rIdx === 0 ? 'nraft-slide-table__head-row' : undefined}>
                   {row.map((cell, cIdx) => (
-                    <td
-                      key={cIdx}
-                      style={{
-                        padding: '10px 14px',
-                        border: isDark
-                          ? '1px solid rgba(255,255,255,0.14)'
-                          : '1px solid rgba(15,23,42,0.14)',
-                      }}
-                    >
+                    <td key={cIdx} class="nraft-slide-table__cell">
                       {cell}
                     </td>
                   ))}
@@ -284,39 +205,18 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
       );
     }
     if (b.type === 'kanban' && Array.isArray(b.meta?.kanbanColumns)) {
+      const colCount = Math.max(1, Math.min(4, b.meta.kanbanColumns.length));
       return (
         <div
           key={b.id || i}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(${Math.min(4, b.meta.kanbanColumns.length)}, 1fr)`,
-            gap: '12px',
-            margin: '14px 0',
-          }}
+          class="nraft-slide-kanban"
+          style={{ '--slides-kanban-cols': String(colCount) } as any}
         >
           {b.meta.kanbanColumns.map((col) => (
-            <div
-              key={col.id}
-              style={{
-                padding: '12px',
-                borderRadius: '10px',
-                background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)',
-              }}
-            >
-              <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '8px' }}>
-                {col.title}
-              </div>
+            <div key={col.id} class="nraft-slide-kanban-col">
+              <div class="nraft-slide-kanban-col__title">{col.title}</div>
               {(col.cards || []).map((c) => (
-                <div
-                  key={c.id}
-                  style={{
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    marginBottom: '6px',
-                    fontSize: '0.88rem',
-                    background: isDark ? 'rgba(255,255,255,0.08)' : '#ffffff',
-                  }}
-                >
+                <div key={c.id} class="nraft-slide-kanban-card">
                   {c.title}
                 </div>
               ))}
@@ -326,15 +226,7 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
       );
     }
     return (
-      <p
-        key={b.id || i}
-        style={{
-          fontSize: '1.24rem',
-          lineHeight: 1.72,
-          margin: '10px 0',
-          color: isDark ? '#cbd5e1' : '#334155',
-        }}
-      >
+      <p key={b.id || i} class="nraft-slide-paragraph">
         {cleanText}
       </p>
     );
@@ -342,68 +234,28 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
 
   return (
     <div
-      class="nraft-slides-modal-overlay"
+      class={`nraft-slides-modal-overlay nraft-slides-modal-overlay--${theme}`}
       data-testid="slides-presentation-modal"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 10000,
-        display: 'flex',
-        flexDirection: 'column',
-        background: isDark
-          ? 'radial-gradient(circle at top, #1e293b 0%, #090d16 100%)'
-          : 'linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%)',
-        color: isDark ? '#f8fafc' : '#0f172a',
-      }}
     >
       {/* 頂部簡報控制列 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '14px 24px',
-          borderBottom: isDark
-            ? '1px solid rgba(255,255,255,0.1)'
-            : '1px solid rgba(15,23,42,0.1)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+      <div class="nraft-slides-header">
+        <div class="nraft-slides-header__left">
+          <span class="nraft-slides-header__icon">
             <PresentationIcon size={19} />
           </span>
-          <strong style={{ fontSize: '0.95rem' }}>{document.title || '未命名簡報'}</strong>
-          <span
-            style={{
-              fontSize: '0.75rem',
-              padding: '2px 8px',
-              borderRadius: '999px',
-              background: 'rgba(16, 185, 129, 0.18)',
-              color: '#10b981',
-              fontWeight: 600,
-            }}
-          >
-            網頁投影片簡報模式
-          </span>
+          <strong class="nraft-slides-header__title">{document.title || '未命名簡報'}</strong>
+          <span class="nraft-slides-header__badge">網頁投影片簡報模式</span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div class="nraft-slides-header__actions">
           <button
             type="button"
+            class="nraft-slides-ctrl-btn"
             data-testid="slides-split-toggle-btn"
             onClick={() => {
               const nextSplit = splitBy === 'heading' ? 'divider' : 'heading';
               setSplitBy(nextSplit);
               updatePluginConfig('presentation-slides-mode', { splitBy: nextSplit });
-            }}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '8px',
-              border: isDark ? '1px solid rgba(255,255,255,0.2)' : '1px solid rgba(15,23,42,0.2)',
-              background: 'transparent',
-              color: 'inherit',
-              fontSize: '0.8rem',
-              cursor: 'pointer',
             }}
           >
             切頁：{splitBy === 'heading' ? '依 H1/H2 標題' : '依分隔線'}
@@ -411,23 +263,12 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
 
           <button
             type="button"
+            class="nraft-slides-ctrl-btn"
             data-testid="slides-theme-toggle-btn"
             onClick={() => {
               const nextTheme = isDark ? 'light' : 'dark';
               setTheme(nextTheme);
               updatePluginConfig('presentation-slides-mode', { slideTheme: nextTheme });
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              border: isDark ? '1px solid rgba(255,255,255,0.2)' : '1px solid rgba(15,23,42,0.2)',
-              background: 'transparent',
-              color: 'inherit',
-              fontSize: '0.8rem',
-              cursor: 'pointer',
             }}
           >
             {isDark ? (
@@ -445,18 +286,9 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
 
           <button
             type="button"
+            class="nraft-slides-close-btn"
             data-testid="slides-close-btn"
             onClick={onClose}
-            style={{
-              padding: '6px 14px',
-              borderRadius: '8px',
-              border: 'none',
-              background: '#ef4444',
-              color: '#ffffff',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
           >
             結束簡報 (Esc)
           </button>
@@ -464,59 +296,18 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
       </div>
 
       {/* 中央投影片舞台區 */}
-      <div
-        style={{
-          flex: 1,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '28px 40px',
-          overflowY: 'auto',
-        }}
-      >
+      <div class="nraft-slides-stage-wrap">
         <div
-          class="nraft-slide-stage-card"
+          class={`nraft-slide-stage-card ${isCoverSlide ? 'nraft-slide-stage-card--cover' : ''}`}
           data-testid="slides-active-stage"
-          style={{
-            width: '100%',
-            maxWidth: '960px',
-            minHeight: '500px',
-            padding: '48px 56px',
-            borderRadius: '24px',
-            background: isDark ? 'rgba(15, 23, 42, 0.82)' : '#ffffff',
-            border: isDark
-              ? '1px solid rgba(255, 255, 255, 0.12)'
-              : '1px solid rgba(15, 23, 42, 0.1)',
-            boxShadow: isDark
-              ? '0 25px 60px rgba(0, 0, 0, 0.55)'
-              : '0 20px 50px rgba(15, 23, 42, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: activeSlide?.blocks.length === 0 ? 'center' : 'flex-start',
-          }}
         >
-          <div
-            style={{
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: '#10b981',
-              marginBottom: '12px',
-            }}
-          >
+          <div class="nraft-slide-stage-kicker">
             SLIDE {currentIdx + 1} OF {slides.length}
           </div>
 
           <h1
+            class="nraft-slide-stage-title"
             data-testid="slide-current-title"
-            style={{
-              fontSize: activeSlide?.blocks.length === 0 ? '3rem' : '2.25rem',
-              fontWeight: 800,
-              lineHeight: 1.25,
-              margin: '0 0 24px 0',
-              color: isDark ? '#ffffff' : '#0f172a',
-            }}
           >
             {activeSlide?.title}
           </h1>
@@ -528,65 +319,30 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
       </div>
 
       {/* 底部翻頁導覽與進度條 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '14px 28px',
-          borderTop: isDark
-            ? '1px solid rgba(255,255,255,0.1)'
-            : '1px solid rgba(15,23,42,0.1)',
-        }}
-      >
+      <div class="nraft-slides-footer">
         <button
           type="button"
+          class="nraft-slides-nav-btn"
           data-testid="slides-prev-btn"
           disabled={currentIdx <= 0}
           onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-          style={{
-            padding: '8px 18px',
-            borderRadius: '10px',
-            border: isDark ? '1px solid rgba(255,255,255,0.2)' : '1px solid rgba(15,23,42,0.2)',
-            background: 'transparent',
-            color: 'inherit',
-            cursor: currentIdx <= 0 ? 'not-allowed' : 'pointer',
-            opacity: currentIdx <= 0 ? 0.4 : 1,
-            fontWeight: 600,
-          }}
         >
-          ← 上一頁
+          <ChevronLeftIcon size={14} />
+          <span>上一頁</span>
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span
-            data-testid="slides-page-indicator"
-            style={{ fontSize: '0.9rem', fontWeight: 700 }}
-          >
+        <div class="nraft-slides-progress">
+          <span class="nraft-slides-page-indicator" data-testid="slides-page-indicator">
             {currentIdx + 1} / {slides.length}
           </span>
-          <div style={{ display: 'flex', gap: '6px' }}>
+          <div class="nraft-slides-dots">
             {slides.map((s, idx) => (
               <button
                 key={s.index}
                 type="button"
+                class={`nraft-slides-dot ${idx === currentIdx ? 'nraft-slides-dot--active' : ''}`}
                 aria-label={`跳至第 ${idx + 1} 頁`}
                 onClick={() => setCurrentIdx(idx)}
-                style={{
-                  width: idx === currentIdx ? '22px' : '8px',
-                  height: '8px',
-                  borderRadius: '999px',
-                  border: 'none',
-                  background:
-                    idx === currentIdx
-                      ? '#10b981'
-                      : isDark
-                      ? 'rgba(255,255,255,0.25)'
-                      : 'rgba(15,23,42,0.25)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  padding: 0,
-                }}
               />
             ))}
           </div>
@@ -594,21 +350,13 @@ export function SlidesPresentationModal({ document, onClose }: SlidesPresentatio
 
         <button
           type="button"
+          class="nraft-slides-nav-btn nraft-slides-nav-btn--next"
           data-testid="slides-next-btn"
           disabled={currentIdx >= slides.length - 1}
           onClick={() => setCurrentIdx((i) => Math.min(slides.length - 1, i + 1))}
-          style={{
-            padding: '8px 18px',
-            borderRadius: '10px',
-            border: 'none',
-            background: '#10b981',
-            color: '#ffffff',
-            cursor: currentIdx >= slides.length - 1 ? 'not-allowed' : 'pointer',
-            opacity: currentIdx >= slides.length - 1 ? 0.4 : 1,
-            fontWeight: 600,
-          }}
         >
-          下一頁 →
+          <span>下一頁</span>
+          <ChevronRightIcon size={14} />
         </button>
       </div>
     </div>

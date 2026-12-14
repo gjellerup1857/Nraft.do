@@ -1,7 +1,7 @@
 import { h, Fragment, VNode } from 'preact';
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'preact/hooks';
 import { Block } from '../../types';
-import { SettingsIcon } from '../Common/LineIcons';
+import { SettingsIcon, DownloadIcon, PlusIcon, CloseIcon, ChevronRightIcon, MoreHorizontalIcon } from '../Common/LineIcons';
 import { evaluateCell, exportToCSV, downloadFile, indexToColLetter, shiftFormula } from '../../utils/tableFormula';
 import { resolveTableGrid } from '../../utils/docExport';
 import { createKanbanFromTable } from '../../utils/kanbanHelper';
@@ -40,8 +40,8 @@ export function DeleteConfirmDialog({
       }}
     >
       <div class="nraft-table-delete-dialog">
-        <div class="nraft-table-delete-dialog__icon" style={{ display: 'flex', justifyContent: 'center' }}>
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="nraft-table-delete-dialog__icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="3 6 5 6 21 6" />
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
             <line x1="10" y1="11" x2="10" y2="17" />
@@ -107,16 +107,88 @@ export function TableMoreMenu({
   }, [onClose]);
 
   const menuItems: MenuItem[] = [
-    { icon: '⊞', label: '版面配置與可見性', hasArrow: true },
-    { icon: '≡', label: '篩選', hasArrow: true },
-    { icon: '↑↓', label: '排序', hasArrow: true },
-    { icon: '⊙', label: '群組', hasArrow: true },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <line x1="3" y1="9" x2="21" y2="9" />
+          <line x1="9" y1="21" x2="9" y2="9" />
+        </svg>
+      ),
+      label: '版面配置與可見性',
+      hasArrow: true,
+    },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+        </svg>
+      ),
+      label: '篩選',
+      hasArrow: true,
+    },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 8 4-4 4 4" />
+          <path d="M7 4v16" />
+          <path d="m21 16-4 4-4-4" />
+          <path d="M17 20V4" />
+        </svg>
+      ),
+      label: '排序',
+      hasArrow: true,
+    },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      ),
+      label: '群組',
+      hasArrow: true,
+    },
     { divider: true },
-    { icon: '⊡', label: '新增表格檢視', hasArrow: false },
-    { icon: '⊞', label: '新增圖庫檢視', hasArrow: false },
-    { icon: '⊟', label: '新增 Kanban 檢視', hasArrow: false, action: onAddKanbanView },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <line x1="3" y1="9" x2="21" y2="9" />
+          <line x1="3" y1="15" x2="21" y2="15" />
+          <line x1="9" y1="3" x2="9" y2="21" />
+        </svg>
+      ),
+      label: '新增表格檢視',
+      hasArrow: false,
+    },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <polyline points="21 15 16 10 5 21" />
+        </svg>
+      ),
+      label: '新增圖庫檢視',
+      hasArrow: false,
+    },
+    {
+      icon: (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="4" height="16" rx="1" />
+          <rect x="10" y="4" width="4" height="11" rx="1" />
+          <rect x="16" y="4" width="4" height="14" rx="1" />
+        </svg>
+      ),
+      label: '新增 Kanban 檢視',
+      hasArrow: false,
+      action: onAddKanbanView,
+    },
     { divider: true },
-    { icon: '↓', label: '下載為 CSV', hasArrow: false, action: onDownloadCSV, highlight: true },
+    { icon: <DownloadIcon size={14} />, label: '下載為 CSV', hasArrow: false, action: onDownloadCSV, highlight: true },
     { divider: true },
     { icon: <SettingsIcon size={14} />, label: '集合設定', hasArrow: true },
   ];
@@ -141,7 +213,11 @@ export function TableMoreMenu({
           >
             <span class="nraft-table-more-menu__icon">{item.icon}</span>
             <span class="nraft-table-more-menu__label">{item.label}</span>
-            {item.hasArrow && <span class="nraft-table-more-menu__arrow">›</span>}
+            {item.hasArrow && (
+              <span class="nraft-table-more-menu__arrow">
+                <ChevronRightIcon size={13} />
+              </span>
+            )}
           </button>
         );
       })}
@@ -1387,8 +1463,13 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
                 class="nui-table-action-icon-btn"
                 onClick={handleAddRow}
                 title="在下方新增一列"
+                aria-label="在下方新增一列"
               >
-                ⊕
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="12" y1="8" x2="12" y2="16" />
+                  <line x1="8" y1="12" x2="16" y2="12" />
+                </svg>
               </button>
 
               {/* 右上角更多選項按鈕 (R5 圖 4) */}
@@ -1397,12 +1478,13 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
                   type="button"
                   class="nui-table-action-icon-btn nui-table-btn--more"
                   title="表格更多選項"
+                  aria-label="表格更多選項"
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowMoreMenu((prev) => !prev);
                   }}
                 >
-                  ⊶
+                  <MoreHorizontalIcon size={14} />
                 </button>
 
                 {showMoreMenu && (
@@ -1420,9 +1502,9 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
                 class="nui-table-delete-action-btn"
                 onClick={handleRequestDelete}
                 title="刪除此表格"
-                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                aria-label="刪除此表格"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="3 6 5 6 21 6" />
                   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                 </svg>
@@ -1472,12 +1554,13 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
                           type="button"
                           class="nui-table-col-del-btn"
                           title="刪除此欄"
+                          aria-label="刪除此欄"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleDeleteColumn(colIdx);
                           }}
                         >
-                          ×
+                          <CloseIcon size={11} />
                         </button>
                       )}
                     </span>
@@ -1501,8 +1584,9 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
                         class={`nui-table-add-col-btn${hoveredHeaderRight ? ' nui-table-add-col-btn--visible' : ''}`}
                         onClick={handleAddColumn}
                         title="新增欄位"
+                        aria-label="新增欄位"
                       >
-                        +
+                        <PlusIcon size={13} />
                       </button>
                       {hoveredHeaderRight && (
                         <div class="nui-table-add-col-tooltip">新增欄位</div>
@@ -1525,24 +1609,26 @@ export function TableBlockItem({ block, index, readOnly: rawReadOnly = false, on
                           type="button"
                           class="nui-table-row-action-btn"
                           title="在下方插入一列"
+                          aria-label="在下方插入一列"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleInsertRow(rowIdx, true);
                           }}
                         >
-                          +
+                          <PlusIcon size={11} />
                         </button>
                         {rows.length > 1 && (
                           <button
                             type="button"
                             class="nui-table-row-action-btn nui-table-row-action-btn--del"
                             title="刪除此列"
+                            aria-label="刪除此列"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleDeleteRow(rowIdx);
                             }}
                           >
-                            ×
+                            <CloseIcon size={11} />
                           </button>
                         )}
                       </div>

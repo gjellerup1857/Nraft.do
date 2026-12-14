@@ -3,6 +3,14 @@ import { useState, useEffect } from 'preact/hooks';
 import { ApiService } from '../../services/api';
 import { toastMessage } from '../../state/ui';
 import { WorkspaceMember, WorkspaceItem } from '../../types';
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  TrashIcon,
+  UsersIcon,
+} from '../Common/LineIcons';
 
 interface WorkspaceMembersModalProps {
   workspace: WorkspaceItem | null;
@@ -24,10 +32,26 @@ export function WorkspaceMembersModal({
   const [isInviting, setIsInviting] = useState(false);
   const [lastMagicLink, setLastMagicLink] = useState<{ link: string; email: string; sent: boolean } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [confirmRemoveEmail, setConfirmRemoveEmail] = useState<string | null>(null);
+  const [removingEmail, setRemovingEmail] = useState<string | null>(null);
 
   useEffect(() => {
     loadMembers();
   }, [currentWorkspaceId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (confirmRemoveEmail) {
+          setConfirmRemoveEmail(null);
+        } else if (!isInviting && !removingEmail) {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, confirmRemoveEmail, isInviting, removingEmail]);
 
   const loadMembers = async () => {
     try {
@@ -70,9 +94,9 @@ export function WorkspaceMembersModal({
       }
 
       if (res.emailSent) {
-        toastMessage.value = { text: ` 邀請信件已成功寄送至 ${inviteEmail}！` };
+        toastMessage.value = { text: `邀請信件已成功寄送至 ${inviteEmail}！` };
       } else {
-        toastMessage.value = { text: `邀請已建立！Magic Link 連結已備妥。` };
+        toastMessage.value = { text: '邀請已建立！Magic Link 連結已備妥。' };
       }
     } catch (err: any) {
       toastMessage.value = { text: `邀請失敗: ${err.message || '請稍後再試'}` };
@@ -89,27 +113,49 @@ export function WorkspaceMembersModal({
     setTimeout(() => setCopiedLink(false), 3000);
   };
 
-  const handleRemove = async (targetEmail: string) => {
-    if (!confirm(`確定要移除成員「${targetEmail}」嗎？`)) return;
+  const handleConfirmRemove = async (targetEmail: string) => {
+    if (removingEmail) return;
+    setRemovingEmail(targetEmail);
     try {
       const updated = await ApiService.removeWorkspaceMember(currentWorkspaceId, targetEmail);
       setMembers(updated);
+      setConfirmRemoveEmail(null);
       if (onMembersUpdated) onMembersUpdated(updated);
       toastMessage.value = { text: `已移除成員 ${targetEmail}` };
     } catch (err: any) {
       toastMessage.value = { text: `移除失敗: ${err.message || '請稍後再試'}` };
+    } finally {
+      setRemovingEmail(null);
     }
   };
 
   return (
     <div class="nui-modal-overlay" onClick={onClose}>
-      <div class="nui-modal-card nui-members-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        class="nui-modal-card nui-members-modal"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="空間成員管理與邀請"
+      >
+        <div class="nui-modal-sheet-handle" aria-hidden="true" />
+
         <div class="nui-modal-header">
           <div class="nui-modal-header__title">
-            <span class="header-icon"></span>
+            <span class="header-icon" aria-hidden="true">
+              <UsersIcon size={18} />
+            </span>
             <span>空間成員管理與邀請</span>
           </div>
-          <button class="nui-modal-close-btn" onClick={onClose} title="關閉">✕</button>
+          <button
+            type="button"
+            class="nui-modal-close-btn"
+            onClick={onClose}
+            title="關閉"
+            aria-label="關閉"
+          >
+            <CloseIcon size={16} />
+          </button>
         </div>
 
         <div class="ws-members-content">
@@ -143,65 +189,37 @@ export function WorkspaceMembersModal({
               </button>
             </div>
             <div class="invite-desc-note">
-               系統將寄送包含專屬 <strong>Magic Link</strong> 的邀請信至對方信箱，受邀者點擊按鈕即可一鍵進入空間！
+              系統將寄送包含專屬 <strong>Magic Link</strong> 的邀請信至對方信箱，受邀者點擊按鈕即可一鍵進入空間！
             </div>
           </form>
 
-          {/* 若剛生成 Magic Link，展示快捷複製卡片 */}
+          {/* 若剛生成 Magic Link，展示雙主題快捷複製卡片 */}
           {lastMagicLink && (
-            <div style={{
-              background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, rgba(16, 185, 129, 0.03) 100%)',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-              borderRadius: '10px',
-              padding: '14px 16px',
-              marginBottom: '20px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#10b981', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>️</span>
+            <div class="ws-magic-link-card" data-testid="ws-magic-link-card">
+              <div class="ws-magic-link-card__header">
+                <span class="ws-magic-link-card__status">
+                  <CheckCircleIcon size={15} />
                   <span>{lastMagicLink.sent ? '已寄出電子郵件邀請' : '專屬 Magic Link 邀請函已就緒'}</span>
                 </span>
-                <span style={{ fontSize: '11px', color: '#8b949e' }}>
+                <span class="ws-magic-link-card__recipient">
                   受邀者：{lastMagicLink.email}
                 </span>
               </div>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '4px' }}>
+              <div class="ws-magic-link-card__row">
                 <input
                   type="text"
                   readOnly
                   value={lastMagicLink.link}
-                  style={{
-                    flex: 1,
-                    background: '#0d1117',
-                    border: '1px solid #30363d',
-                    borderRadius: '6px',
-                    padding: '8px 10px',
-                    fontSize: '12px',
-                    color: '#94a3b8',
-                    fontFamily: 'monospace'
-                  }}
+                  class="ws-magic-link-card__input"
                   onClick={(e) => (e.target as HTMLInputElement).select()}
                 />
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  style={{
-                    background: copiedLink ? '#059669' : '#10b981',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '6px',
-                    padding: '8px 14px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease'
-                  }}
+                  class={`ws-magic-link-card__copy-btn ${copiedLink ? 'is-copied' : ''}`}
                 >
-                  {copiedLink ? '✓ 已複製' : '複製 Magic Link'}
+                  {copiedLink ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                  <span>{copiedLink ? '已複製' : '複製 Magic Link'}</span>
                 </button>
               </div>
             </div>
@@ -218,10 +236,16 @@ export function WorkspaceMembersModal({
               {members.map((m) => {
                 const isOwner = m.role === 'owner';
                 const initial = (m.name || m.email)[0].toUpperCase();
+                const isConfirming = confirmRemoveEmail === m.email;
+                const isRemoving = removingEmail === m.email;
                 return (
                   <div key={m.email} class="ws-member-item-row">
                     <div class="member-left">
-                      <div class="member-avatar-circle" style={{ backgroundColor: isOwner ? '#059669' : '#9333ea' }}>
+                      <div
+                        class={`member-avatar-circle ${
+                          isOwner ? 'member-avatar-circle--owner' : 'member-avatar-circle--member'
+                        }`}
+                      >
                         {initial}
                       </div>
                       <div class="member-details">
@@ -237,15 +261,37 @@ export function WorkspaceMembersModal({
                       <span class={`role-pill ${m.role}`}>
                         {m.role === 'owner' ? '擁有者' : m.role === 'editor' ? '可編輯' : '僅檢視'}
                       </span>
-                      {!isOwner && (
+                      {!isOwner && !isConfirming && (
                         <button
                           type="button"
                           class="member-remove-btn"
-                          onClick={() => handleRemove(m.email)}
+                          onClick={() => setConfirmRemoveEmail(m.email)}
                           title="從此空間移除"
+                          aria-label={`移除成員 ${m.email}`}
                         >
-                          ✕
+                          <TrashIcon size={13} />
+                          <span>移除</span>
                         </button>
+                      )}
+                      {!isOwner && isConfirming && (
+                        <div class="member-remove-confirm" role="group" aria-label={`確認移除成員 ${m.email}`}>
+                          <button
+                            type="button"
+                            class="member-remove-confirm__yes"
+                            disabled={isRemoving}
+                            onClick={() => void handleConfirmRemove(m.email)}
+                          >
+                            {isRemoving ? '移除中...' : '確認移除'}
+                          </button>
+                          <button
+                            type="button"
+                            class="member-remove-confirm__no"
+                            disabled={isRemoving}
+                            onClick={() => setConfirmRemoveEmail(null)}
+                          >
+                            取消
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -256,7 +302,7 @@ export function WorkspaceMembersModal({
         </div>
 
         <div class="nui-modal-footer">
-          <button class="nui-close-pill-btn" onClick={onClose}>
+          <button type="button" class="nui-close-pill-btn" onClick={onClose}>
             完成
           </button>
         </div>

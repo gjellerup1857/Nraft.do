@@ -4,6 +4,7 @@ import type { BlockCommentItem } from '../../types';
 import { copyTextWithFallback } from '../../utils/inlineMarkdown';
 import { toastMessage, openRightCommentsSidebar } from '../../state/ui';
 import { openNotificationCenter } from '../../state/notifications';
+import { CloseIcon } from '../Common/LineIcons';
 
 const QUICK_BLOCK_REACTIONS = ['😄', '👍', '❤️', '🎉', '💡', '🔥', '👀', '🚀'];
 
@@ -613,7 +614,7 @@ export function BlockSocialFooter({
                         aria-label="刪除此評論"
                         onClick={() => onRemoveComment(blockIndex, cmt.id)}
                       >
-                        ×
+                        <CloseIcon size={12} />
                       </button>
                     )}
                   </div>

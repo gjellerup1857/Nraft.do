@@ -8,6 +8,7 @@ import {
   toggleInlineFormatSelection,
   ToggleableInlineFormat,
 } from '../../utils/inlineMarkdown';
+import { CloseIcon, CheckSquareIcon, ChevronRightIcon, ChevronDownIcon } from '../Common/LineIcons';
 
 interface FormatPanelProps {
   currentBlock?: Block;
@@ -122,13 +123,13 @@ export function FormatPanel({ currentBlock, onApplyFormat, onClose }: FormatPane
   };
 
   return (
-    <div class="nraft-nui-format-panel">
+    <div class="nraft-nui-format-panel nraft-right-drawer">
       {/* 頂部標題 */}
       <div class="format-panel-header">
         <span class="panel-title">格式</span>
         {onClose && (
-          <button class="panel-close-btn" onClick={onClose} title="關閉">
-            ✕
+          <button type="button" class="panel-close-btn" onClick={onClose} title="關閉" aria-label="關閉格式面板">
+            <CloseIcon size={14} />
           </button>
         )}
       </div>
@@ -195,22 +196,24 @@ export function FormatPanel({ currentBlock, onApplyFormat, onClose }: FormatPane
           <div class="format-section-title">群組</div>
           <div class="capsule-button-row">
             <button
+              type="button"
               class={`capsule-btn ${activeGroup === 'page' ? 'active' : ''}`}
               aria-pressed={activeGroup === 'page'}
               onClick={() => handleGroup('page')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style={{ marginRight: '6px' }}>
+              <svg class="capsule-btn__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                 <polyline points="14 2 14 8 20 8" />
               </svg>
               <span>頁面</span>
             </button>
             <button
+              type="button"
               class={`capsule-btn ${activeGroup === 'card' ? 'active' : ''}`}
               aria-pressed={activeGroup === 'card'}
               onClick={() => handleGroup('card')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style={{ marginRight: '6px' }}>
+              <svg class="capsule-btn__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="2" y="4" width="20" height="16" rx="3" />
                 <line x1="2" y1="10" x2="22" y2="10" />
               </svg>
@@ -232,16 +235,52 @@ export function FormatPanel({ currentBlock, onApplyFormat, onClose }: FormatPane
 
             {/* 排 2: 代辦, 折疊, 項目符號, 編號清單 */}
             <div class="tool-matrix-row">
-              <button class={`tool-btn ${isTodo ? 'active' : ''}`} onClick={() => handleHeading('todo')} title="待辦清單">☑</button>
-              <button class={`tool-btn ${isQuote ? 'active' : ''}`} onClick={() => handleHeading('quote')} title="折疊清單">▶</button>
-              <button class={`tool-btn ${isBulletList ? 'active' : ''}`} onClick={() => handleHeading('list')} title="無序清單">•=</button>
-              <button class={`tool-btn ${isOrderedList ? 'active' : ''}`} onClick={() => handleHeading('list', 1)} title="有序清單">1.=</button>
+              <button type="button" class={`tool-btn ${isTodo ? 'active' : ''}`} aria-pressed={isTodo} onClick={() => handleHeading('todo')} title="待辦清單">
+                <CheckSquareIcon size={15} />
+              </button>
+              <button type="button" class={`tool-btn ${isQuote ? 'active' : ''}`} aria-pressed={isQuote} onClick={() => handleHeading('quote')} title="折疊清單">
+                <ChevronRightIcon size={15} />
+              </button>
+              <button type="button" class={`tool-btn ${isBulletList ? 'active' : ''}`} aria-pressed={isBulletList} onClick={() => handleHeading('list')} title="無序清單">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="9" y1="6" x2="20" y2="6" />
+                  <line x1="9" y1="12" x2="20" y2="12" />
+                  <line x1="9" y1="18" x2="20" y2="18" />
+                  <circle cx="4.5" cy="6" r="1.2" fill="currentColor" />
+                  <circle cx="4.5" cy="12" r="1.2" fill="currentColor" />
+                  <circle cx="4.5" cy="18" r="1.2" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class={`tool-btn ${isOrderedList ? 'active' : ''}`} aria-pressed={isOrderedList} onClick={() => handleHeading('list', 1)} title="有序清單">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="10" y1="6" x2="21" y2="6" />
+                  <line x1="10" y1="12" x2="21" y2="12" />
+                  <line x1="10" y1="18" x2="21" y2="18" />
+                  <path d="M4 6h1v4" />
+                  <path d="M4 10h2" />
+                  <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+                </svg>
+              </button>
             </div>
 
             {/* 排 3: 凸排, 縮排, 靠左, 置中, 靠右, 兩端對齊 */}
             <div class="tool-matrix-row tool-matrix-row--six">
-              <button class="tool-btn" onClick={() => handleIndent(-1)} title="凸排">⇤</button>
-              <button class="tool-btn" onClick={() => handleIndent(1)} title="縮排">⇥</button>
+              <button type="button" class="tool-btn" onClick={() => handleIndent(-1)} title="凸排">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="7 8 3 12 7 16" />
+                  <line x1="21" y1="12" x2="11" y2="12" />
+                  <line x1="21" y1="6" x2="11" y2="6" />
+                  <line x1="21" y1="18" x2="11" y2="18" />
+                </svg>
+              </button>
+              <button type="button" class="tool-btn" onClick={() => handleIndent(1)} title="縮排">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3 8 7 12 3 16" />
+                  <line x1="21" y1="12" x2="11" y2="12" />
+                  <line x1="21" y1="6" x2="11" y2="6" />
+                  <line x1="21" y1="18" x2="11" y2="18" />
+                </svg>
+              </button>
               <button class={`tool-btn ${activeAlign === 'left' ? 'active' : ''}`} onClick={() => handleAlign('left')} title="靠左對齊">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
               </button>
@@ -263,19 +302,21 @@ export function FormatPanel({ currentBlock, onApplyFormat, onClose }: FormatPane
           <div class="format-section-title">裝飾</div>
           <div class="capsule-button-row">
             <button
+              type="button"
               class={`capsule-btn ${activeDecoration === 'focus' ? 'active' : ''}`}
               aria-pressed={activeDecoration === 'focus'}
               onClick={() => handleDecoration('focus')}
             >
-              <span style={{ fontWeight: 'bold', marginRight: '4px' }}>▎</span>
+              <span class="capsule-btn__deco-bar" aria-hidden="true" />
               <span>焦點</span>
             </button>
             <button
+              type="button"
               class={`capsule-btn ${activeDecoration === 'block' ? 'active' : ''}`}
               aria-pressed={activeDecoration === 'block'}
               onClick={() => handleDecoration('block')}
             >
-              <span style={{ marginRight: '4px' }}>⬚</span>
+              <span class="capsule-btn__deco-box" aria-hidden="true" />
               <span>區塊</span>
             </button>
           </div>
@@ -297,7 +338,7 @@ export function FormatPanel({ currentBlock, onApplyFormat, onClose }: FormatPane
                 title={c.name}
               >
                 {c.isPicker && (
-                  <span class="picker-arrow">⌵</span>
+                  <span class="picker-arrow"><ChevronDownIcon size={12} /></span>
                 )}
               </div>
             ))}

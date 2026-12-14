@@ -410,7 +410,7 @@ export function CommentsSidebar({
     <aside
       data-comments-sidebar="true"
       data-testid="comments-sidebar"
-      class="nraft-nui-inspector-panel nui-inspector-drawer nraft-inspector-panel nui-comments-sidebar"
+      class="nraft-nui-inspector-panel nui-inspector-drawer nraft-inspector-panel nui-comments-sidebar nraft-right-drawer"
       style={{
         position: 'relative',
         width: `${inspectorSidebarWidth.value}px`,

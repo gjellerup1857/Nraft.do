@@ -4,7 +4,7 @@ import { Block } from '../../types';
 import { getPluginConfig, isPluginActive } from '../../state/plugins';
 import { toastMessage } from '../../state/ui';
 import { playUISound } from '../../utils/soundHaptics';
-import { BarChartIcon, TimerIcon, CoffeeIcon, PresentationIcon } from '../Common/LineIcons';
+import { BarChartIcon, TimerIcon, CoffeeIcon, PresentationIcon, RefreshIcon } from '../Common/LineIcons';
 import { resolveTableGrid } from '../../utils/docExport';
 
 interface EditorPluginWidgetsBarProps {
@@ -140,69 +140,37 @@ export function EditorPluginWidgetsBar({
     <div
       class="nraft-editor-plugin-widgets-bar"
       data-testid="editor-plugin-widgets-bar"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '8px',
-        margin: '4px 0 14px 0',
-        fontSize: '0.78rem',
-      }}
     >
       {showWordCount && (
         <div
-          class="nraft-plugin-widget-pill"
+          class="nraft-plugin-widget-pill nraft-plugin-widget-pill--stats"
           data-testid="plugin-widget-word-count"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '4px 11px',
-            borderRadius: '999px',
-            background: 'rgba(148, 163, 184, 0.12)',
-            border: '1px solid rgba(148, 163, 184, 0.22)',
-            color: 'var(--color-text-secondary, #64748b)',
-            fontWeight: 500,
-          }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><BarChartIcon size={14} /><span>{stats.wordCount} 字</span></span>
-          <span style={{ opacity: 0.4 }}>·</span>
+          <span class="nraft-plugin-widget-pill__group">
+            <BarChartIcon size={14} />
+            <span>{stats.wordCount} 字</span>
+          </span>
+          <span class="nraft-plugin-widget-pill__sep" aria-hidden="true">·</span>
           <span>{stats.charCount} 字元</span>
           {showBlocks && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ opacity: 0.4 }}>·</span>
+            <span class="nraft-plugin-widget-pill__group">
+              <span class="nraft-plugin-widget-pill__sep" aria-hidden="true">·</span>
               <span>{stats.blockCount} 區塊</span>
             </span>
           )}
-          <span style={{ opacity: 0.4 }}>·</span>
+          <span class="nraft-plugin-widget-pill__sep" aria-hidden="true">·</span>
           <span>約 {readingMinutes} 分鐘閱讀</span>
         </div>
       )}
 
       {showPomodoro && (
         <div
-          class="nraft-plugin-widget-pill nraft-plugin-widget-pill--pomodoro"
+          class={`nraft-plugin-widget-pill nraft-plugin-widget-pill--pomodoro ${pomoMode === 'focus' ? 'nraft-plugin-widget-pill--focus' : 'nraft-plugin-widget-pill--break'}`}
           data-testid="plugin-widget-pomodoro"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '3px 10px',
-            borderRadius: '999px',
-            background:
-              pomoMode === 'focus'
-                ? 'rgba(244, 63, 94, 0.11)'
-                : 'rgba(16, 185, 129, 0.12)',
-            border:
-              pomoMode === 'focus'
-                ? '1px solid rgba(244, 63, 94, 0.28)'
-                : '1px solid rgba(16, 185, 129, 0.28)',
-            color: pomoMode === 'focus' ? '#e11d48' : '#10b981',
-            fontWeight: 600,
-          }}
         >
           <button
             type="button"
+            class="nraft-pomo-mode-btn"
             onClick={() => {
               const nextMode = pomoMode === 'focus' ? 'break' : 'focus';
               setPomoRunning(false);
@@ -210,63 +178,50 @@ export function EditorPluginWidgetsBar({
               setSecondsLeft((nextMode === 'focus' ? focusMinutes : breakMinutes) * 60);
             }}
             title="點擊切換專注 / 休息模式"
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'inherit',
-              cursor: 'pointer',
-              padding: 0,
-              fontSize: '0.78rem',
-              fontWeight: 600,
-            }}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>{pomoMode === 'focus' ? <><TimerIcon size={13} /><span>專注</span></> : <><CoffeeIcon size={13} /><span>休息</span></>}</span>
+            <span class="nraft-plugin-widget-pill__group">
+              {pomoMode === 'focus' ? (
+                <>
+                  <TimerIcon size={13} />
+                  <span>專注</span>
+                </>
+              ) : (
+                <>
+                  <CoffeeIcon size={13} />
+                  <span>休息</span>
+                </>
+              )}
+            </span>
           </button>
           <span
+            class="nraft-pomo-timer"
             data-testid="pomodoro-timer-display"
-            style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}
           >
             {mm}:{ss}
           </span>
           <button
             type="button"
+            class="nraft-pomo-toggle-btn"
             data-testid="pomodoro-toggle-btn"
             onClick={() => {
               playUISound('click');
               setPomoRunning((r) => !r);
-            }}
-            style={{
-              background: pomoMode === 'focus' ? '#e11d48' : '#10b981',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '999px',
-              padding: '1px 8px',
-              fontSize: '0.72rem',
-              fontWeight: 600,
-              cursor: 'pointer',
             }}
           >
             {pomoRunning ? '暫停' : '開始'}
           </button>
           <button
             type="button"
+            class="nraft-pomo-reset-btn"
             data-testid="pomodoro-reset-btn"
             onClick={() => {
               setPomoRunning(false);
               setSecondsLeft((pomoMode === 'focus' ? focusMinutes : breakMinutes) * 60);
             }}
             title="重置計時器"
-            style={{
-              background: 'transparent',
-              color: 'inherit',
-              border: 'none',
-              padding: '0 3px',
-              fontSize: '0.74rem',
-              cursor: 'pointer',
-              opacity: 0.8,
-            }}
+            aria-label="重置計時器"
           >
-            ↺
+            <RefreshIcon size={12} />
           </button>
         </div>
       )}
@@ -280,21 +235,11 @@ export function EditorPluginWidgetsBar({
             playUISound('click');
             onOpenSlides();
           }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '5px',
-            padding: '4px 11px',
-            borderRadius: '999px',
-            background: 'rgba(59, 130, 246, 0.12)',
-            border: '1px solid rgba(59, 130, 246, 0.28)',
-            color: '#2563eb',
-            fontSize: '0.78rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><PresentationIcon size={14} /><span>簡報預覽</span></span>
+          <span class="nraft-plugin-widget-pill__group">
+            <PresentationIcon size={14} />
+            <span>簡報預覽</span>
+          </span>
         </button>
       )}
     </div>

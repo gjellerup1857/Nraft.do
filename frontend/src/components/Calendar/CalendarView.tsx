@@ -1112,12 +1112,12 @@ export function CalendarView({
           {sidebarCollapsed.value && (
             <button
               type="button"
-              class="nui-cal-icon-action-btn"
+              class="nui-cal-icon-action-btn nui-cal-sidebar-expand-btn"
               onClick={() => (sidebarCollapsed.value = false)}
               title="展開側邊欄"
-              style={{ marginRight: '6px', padding: '0 8px' }}
+              aria-label="展開側邊欄"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
                 <line x1="9" y1="3" x2="9" y2="21" />
               </svg>
@@ -1135,7 +1135,10 @@ export function CalendarView({
             title="快速新增任務"
             aria-label="快速新增任務"
           >
-            +
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
           </button>
 
           <h1 class="nui-calendar-header__title">月曆</h1>
@@ -1186,37 +1189,61 @@ export function CalendarView({
         </div>
 
         <div class="nui-calendar-header__right" role="toolbar" aria-label="月曆項目篩選">
-          {/* 篩選標籤群組 */}
+          {/* 篩選標籤群組：M3 語意 Filter Chips（每日筆記藍 / 任務翠綠 / 活動薰衣草） */}
           <button
             type="button"
-            class={`nui-cal-filter-pill ${filterDailyNotes ? 'active' : ''}`}
+            class={`nui-cal-filter-pill nui-cal-filter-pill--daily ws-filter-pill ${filterDailyNotes ? 'active is-active' : ''}`}
             onClick={() => setFilterDailyNotes(!filterDailyNotes)}
             aria-pressed={filterDailyNotes}
             title="切換每日筆記顯示"
           >
-            <span class="check-icon">{filterDailyNotes ? '✓' : ''}</span>
+            <span class="check-icon" aria-hidden="true">
+              {filterDailyNotes ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                <span class="cal-filter-dot cal-filter-dot--daily" />
+              )}
+            </span>
             <span>每日筆記</span>
           </button>
 
           <button
             type="button"
-            class={`nui-cal-filter-pill ${filterTasks ? 'active' : ''}`}
+            class={`nui-cal-filter-pill nui-cal-filter-pill--tasks ws-filter-pill ws-filter-pill--success ${filterTasks ? 'active is-active' : ''}`}
             onClick={() => setFilterTasks(!filterTasks)}
             aria-pressed={filterTasks}
             title="切換任務顯示"
           >
-            <span class="check-icon">{filterTasks ? '✓' : ''}</span>
+            <span class="check-icon" aria-hidden="true">
+              {filterTasks ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                <span class="cal-filter-dot cal-filter-dot--tasks" />
+              )}
+            </span>
             <span>任務</span>
           </button>
 
           <button
             type="button"
-            class={`nui-cal-filter-pill ${filterEvents ? 'active' : ''}`}
+            class={`nui-cal-filter-pill nui-cal-filter-pill--events ws-filter-pill ws-filter-pill--lavender ${filterEvents ? 'active is-active' : ''}`}
             onClick={() => setFilterEvents(!filterEvents)}
             aria-pressed={filterEvents}
             title="切換活動顯示"
           >
-            <span class="check-icon">{filterEvents ? '✓' : ''}</span>
+            <span class="check-icon" aria-hidden="true">
+              {filterEvents ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                <span class="cal-filter-dot cal-filter-dot--events" />
+              )}
+            </span>
             <span>活動</span>
           </button>
 
@@ -1259,10 +1286,11 @@ export function CalendarView({
 
           <button
             type="button"
-            class={`nui-cal-filter-pill nui-cal-timeline-toggle-btn ${showTimelineSplit ? 'active' : ''}`}
+            class={`nui-cal-filter-pill nui-cal-timeline-toggle-btn ws-filter-pill ${showTimelineSplit ? 'active is-active' : ''}`}
             onClick={() => setShowTimelineSplit(!showTimelineSplit)}
             title="切換雙欄迷你月曆與每日筆記時間軸視圖"
             aria-label="切換雙欄每日筆記時間軸"
+            aria-pressed={showTimelineSplit}
           >
             <span>時間軸</span>
           </button>
@@ -1272,11 +1300,13 @@ export function CalendarView({
       {/* 日曆搜尋浮動列 (過濾每日筆記與排程任務並點擊直達) */}
       {showCalendarSearch && (
         <div class="nui-cal-search-panel" data-testid="calendar-search-panel">
-          <div class="nui-cal-search-panel__bar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style={{ color: '#71717a', flexShrink: 0 }}>
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
+          <div class="nui-cal-search-panel__bar ws-search-capsule">
+            <span class="nui-cal-search-panel__icon ws-search-capsule__icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </span>
             <input
               type="text"
               class="nui-cal-search-panel__input"
@@ -1382,27 +1412,11 @@ export function CalendarView({
         <div
           class="nui-calendar-two-column-layout"
           data-testid="nui-calendar-two-column-layout"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '260px 1fr',
-            gap: '16px',
-            padding: '14px 20px',
-            borderBottom: '1px solid rgba(113,113,122,0.14)',
-            background: 'rgba(113,113,122,0.03)',
-          }}
         >
           {/* 左欄：迷你月曆選取器 (Mini Calendar Picker) */}
-          <div
-            class="nui-mini-calendar-picker"
-            style={{
-              padding: '12px',
-              borderRadius: '12px',
-              background: 'var(--bg-elevated, #ffffff)',
-              border: '1px solid rgba(113,113,122,0.14)',
-            }}
-          >
-            <div style={{ fontSize: '12.5px', fontWeight: 700, marginBottom: '8px', display: 'flex', justifyContent: 'space-between' }}>
-              <span>{viewYear}年 {viewMonth + 1}月</span>
+          <div class="nui-mini-calendar-picker">
+            <div class="nui-mini-calendar-picker__header">
+              <span class="nui-mini-calendar-picker__month">{viewYear}年 {viewMonth + 1}月</span>
               <button
                 type="button"
                 class="nui-create-today-note-btn"
@@ -1418,28 +1432,19 @@ export function CalendarView({
                     weekdayFullZh: WEEKDAY_FULL_ZH[today.getDay()],
                   })
                 }
-                style={{
-                  fontSize: '11px',
-                  padding: '2px 8px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: 'var(--accent-color, #2080f0)',
-                  color: '#fff',
-                  cursor: 'pointer',
-                }}
               >
                 + 今日筆記
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px', textAlign: 'center', fontSize: '11px' }}>
+            <div class="nui-mini-calendar-picker__grid">
               {weekDays.map((w) => (
-                <div key={`mini-w-${w}`} style={{ opacity: 0.6, padding: '2px 0' }}>{w.replace('週', '')}</div>
+                <div key={`mini-w-${w}`} class="nui-mini-calendar-picker__weekday">{w.replace('週', '')}</div>
               ))}
               {(loadedMonths[0]?.weeks || []).flatMap((wk) => wk.days).map((cell) => (
                 <button
                   key={`mini-d-${cell.dateStr}`}
                   type="button"
-                  class={`mini-cal-day-btn ${selectedDateStr === cell.dateStr ? 'selected' : ''}`}
+                  class={`mini-cal-day-btn ${selectedDateStr === cell.dateStr ? 'selected' : ''} ${cell.isToday ? 'mini-cal-day-btn--today' : ''} ${!cell.isCurrentMonth ? 'mini-cal-day-btn--other-month' : ''}`}
                   onClick={() => {
                     setSelectedDateStr(cell.dateStr);
                     setSelectedMonthKey(`${cell.year}-${cell.month + 1}`);
@@ -1453,16 +1458,6 @@ export function CalendarView({
                       weekdayFullZh: cell.weekdayFullZh,
                     });
                   }}
-                  style={{
-                    padding: '4px 0',
-                    borderRadius: '6px',
-                    border: 'none',
-                    background: selectedDateStr === cell.dateStr ? 'var(--accent-color, #2080f0)' : 'transparent',
-                    color: selectedDateStr === cell.dateStr ? '#ffffff' : 'inherit',
-                    opacity: cell.isCurrentMonth ? 1 : 0.35,
-                    cursor: 'pointer',
-                    fontSize: '11px',
-                  }}
                 >
                   {cell.day}
                 </button>
@@ -1471,54 +1466,30 @@ export function CalendarView({
           </div>
 
           {/* 右欄：每日筆記時間軸 (Chronological Daily Notes Timeline) */}
-          <div
-            class="nui-daily-notes-timeline"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              maxHeight: '220px',
-              overflowY: 'auto',
-            }}
-          >
-            <div style={{ fontSize: '12.5px', fontWeight: 700 }}>每日筆記時間軸 ({dailyNotesList.length})</div>
+          <div class="nui-daily-notes-timeline">
+            <div class="nui-daily-notes-timeline__header">
+              <span>每日筆記時間軸</span>
+              <span class="ws-count-pill">{dailyNotesList.length}</span>
+            </div>
             {dailyNotesList.length > 0 ? (
               dailyNotesList.map((note) => (
                 <div
                   key={`tl-${note.id}`}
                   class="nui-timeline-note-card"
                   onClick={() => onSelectDoc(note.id)}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    background: 'var(--bg-elevated, #ffffff)',
-                    border: '1px solid rgba(113,113,122,0.14)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
                 >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                    >
+                  <div class="nui-timeline-note-card__body">
+                    <div class="nui-timeline-note-card__title">
                       <CalendarIcon size={14} />
                       <span>{note.title}</span>
                     </div>
-                    {note.excerpt && <div style={{ fontSize: '11.5px', opacity: 0.7 }}>{note.excerpt}</div>}
+                    {note.excerpt && <div class="nui-timeline-note-card__excerpt">{note.excerpt}</div>}
                   </div>
-                  <span style={{ fontSize: '11px', opacity: 0.6 }}>開啟 →</span>
+                  <span class="nui-timeline-note-card__action">開啟 →</span>
                 </div>
               ))
             ) : (
-              <div style={{ fontSize: '12px', opacity: 0.65, padding: '12px 0' }}>
+              <div class="nui-daily-notes-timeline__empty">
                 尚無每日筆記，點擊左側「+ 今日筆記」或下方日期格即可建立。
               </div>
             )}
@@ -1611,7 +1582,12 @@ export function CalendarView({
                                 </div>
                               </div>
                             )}
-                            {/* 格子內頂部：顯示每日筆記、統一任務（獨立 + 筆記內嵌待辦）與提醒事件 */}
+                            {/* 日期數字頂部排列（今日以實心主色圓形標記呈現） */}
+                            <div class="calendar-day-cell__top">
+                              <span class="day-number">{cell.day}</span>
+                            </div>
+
+                            {/* 格子內清單：顯示每日筆記、統一任務（獨立 + 筆記內嵌待辦）與提醒事件 */}
                             <div class="calendar-day-cell__items">
                               {filterDailyNotes && dailyNote && (
                                 <div
@@ -1650,15 +1626,26 @@ export function CalendarView({
                                     >
                                       <button
                                         type="button"
-                                        class="cal-task-checkbox"
+                                        class={`cal-task-checkbox ${tItem.checked ? 'is-checked' : ''}`}
                                         data-testid={`cal-task-toggle-${suffix}`}
+                                        data-checked={tItem.checked ? 'true' : 'false'}
+                                        aria-pressed={tItem.checked}
                                         aria-label={tItem.checked ? `取消完成：${tItem.title}` : `完成任務：${tItem.title}`}
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           void mutateCalendarTask(tItem, 'toggle_done');
                                         }}
                                       >
-                                        {tItem.checked ? '☑' : '☐'}
+                                        <span class="cal-task-checkbox__circle" aria-hidden="true">
+                                          {tItem.checked && (
+                                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                                              <polyline points="20 6 9 17 4 12" />
+                                            </svg>
+                                          )}
+                                        </span>
+                                        <span class="cal-task-checkbox__state-sr" aria-hidden="true">
+                                          {tItem.checked ? '☑' : '☐'}
+                                        </span>
                                       </button>
                                       <span class="cal-task-title">{tItem.title || '新任務'}</span>
                                       {!tItem.isStandalone && (
@@ -1730,8 +1717,6 @@ export function CalendarView({
                                 </button>
                               </div>
                             )}
-
-                            <span class="day-number">{cell.day}</span>
                           </div>
                         );
                       })}

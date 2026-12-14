@@ -23,7 +23,7 @@ import {
   toastMessage,
   AppTab,
 } from '../../state/ui';
-import { isTabletDown } from '../../state/responsive';
+import { isDesktop, isTabletDown } from '../../state/responsive';
 import { clearAuthSession, currentUser } from '../../state/auth';
 import {
   workspaceMeta,
@@ -37,6 +37,27 @@ import {
 import { getActiveTopLevelDocs, isVisibleTrashDoc } from '../../utils/docFilter';
 import { collectDescendantFolderIds, getAncestorFolderIds } from '../../utils/folderUtils';
 import { FolderIcon } from '../Common/FolderIcon';
+import {
+  PlusIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MoreHorizontalIcon,
+  CloseIcon,
+  HomeIcon,
+  FileTextIcon,
+  CheckSquareIcon,
+  CalendarIcon,
+  UsersIcon,
+  TrashIcon,
+  GraphIcon,
+  MindmapIcon,
+  SettingsIcon,
+  DownloadIcon,
+  SearchIcon,
+  StarIcon,
+  LockIcon,
+  CheckIcon,
+} from '../Common/LineIcons';
 import { ApiService } from '../../services/api';
 import { LocalDocStore } from '../../services/idb';
 import { WorkspaceMembersModal } from '../Workspace/WorkspaceMembersModal';
@@ -556,14 +577,6 @@ export function Sidebar({
     }
   };
 
-  const renderFolderIcon = (_name: string) => {
-    return (
-      <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-      </svg>
-    );
-  };
-
   const toggleFolder = (folderId: string) => {
     setExpandedFolders((prev) => ({
       ...prev,
@@ -811,6 +824,213 @@ export function Sidebar({
     };
   };
 
+  // 核心主視圖切換共用處理器（供展開態側欄與桌面 68px Mini Rail 共用）
+  const handleOpenAllDocs = () => {
+    activeTag.value = null;
+    activeFolderId.value = 'all';
+    activeView.value = 'explorer';
+    activeTabId.value = 'tab-all';
+    if (typeof window !== 'undefined') {
+      window.location.hash = '';
+      localStorage.setItem('nraft_last_view', 'explorer');
+      localStorage.setItem('nraft_active_folder_id', 'all');
+      localStorage.removeItem('nraft_active_doc_id');
+    }
+    closeSidebarIfMobile();
+  };
+
+  const handleOpenTasks = () => {
+    activeView.value = 'tasks';
+    closeSidebarIfMobile();
+  };
+
+  const handleOpenCalendar = () => {
+    activeView.value = 'calendar';
+    closeSidebarIfMobile();
+  };
+
+  const handleOpenTrash = () => {
+    activeTag.value = null;
+    activeFolderId.value = 'trash';
+    activeView.value = 'explorer';
+    if (onSelectFolder) onSelectFolder('trash');
+    closeSidebarIfMobile();
+  };
+
+  // 桌面端側欄收合態為 68px Gemini Icon Mini Rail（D3）
+  const isRailMode = isDesktop.value && sidebarCollapsed.value;
+
+  const renderModals = () => (
+    <Fragment>
+      {/* 空間成員管理與 Email 邀請彈窗 */}
+      {(showMembersModal || showWorkspaceMembersModal.value) && (
+        <WorkspaceMembersModal
+          workspace={currentWsObj || null}
+          currentWorkspaceId={currentWorkspaceId}
+          onClose={() => {
+            setShowMembersModal(false);
+            showWorkspaceMembersModal.value = false;
+          }}
+          onMembersUpdated={() => loadWorkspaces()}
+        />
+      )}
+
+      {/* 電腦桌面版安裝引導彈窗 (PWA / 獨立視窗快捷方式) */}
+      {showDesktopAppModal && (
+        <div
+          class="nui-modal-overlay nui-modal-overlay--topmost nraft-desktop-app-overlay"
+          onClick={() => setShowDesktopAppModal(false)}
+        >
+          <div
+            class="nraft-desktop-app-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="nraft-desktop-app-modal__header">
+              <h3 class="nraft-desktop-app-modal__title">安裝 Nraft.do 電腦桌面版</h3>
+              <button
+                type="button"
+                class="nraft-desktop-app-modal__close"
+                onClick={() => setShowDesktopAppModal(false)}
+                aria-label="關閉"
+              >
+                <CloseIcon size={16} />
+              </button>
+            </div>
+            <p class="nraft-desktop-app-modal__desc">
+              將 Nraft.do 安裝為獨立桌面視窗應用程式，獲得無網址列專注寫作與離線快取體驗：
+            </p>
+            <ul class="nraft-desktop-app-modal__list">
+              <li><strong>Chrome / Edge (macOS・Windows)：</strong>點擊網址列右側「安裝」圖示，或選單「儲存並分享 → 安裝 Nraft.do」。</li>
+              <li><strong>Safari (macOS)：</strong>選單「檔案 → 加入 Dock」。</li>
+            </ul>
+            <div class="nraft-desktop-app-modal__actions">
+              <button
+                type="button"
+                class="nraft-desktop-app-modal__btn nraft-desktop-app-modal__btn--secondary"
+                onClick={() => {
+                  const url = window.location.origin;
+                  navigator.clipboard?.writeText(url).then(() => {
+                    toastMessage.value = { text: '已複製 Nraft.do 桌面安裝網址', url };
+                  }).catch(() => {});
+                }}
+              >
+                複製網址
+              </button>
+              <button
+                type="button"
+                class="nraft-desktop-app-modal__btn nraft-desktop-app-modal__btn--primary"
+                onClick={() => setShowDesktopAppModal(false)}
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Fragment>
+  );
+
+  if (isRailMode) {
+    return (
+      <aside
+        class="nraft-sidebar nraft-sidebar--rail"
+        data-sidebar-mode="rail"
+        aria-label="快捷導航列"
+      >
+        <button
+          type="button"
+          class="nraft-sidebar__rail-fab nraft-sidebar__new-doc-row"
+          onClick={() => onNewDoc()}
+          title="新增文件"
+          aria-label="新增文件"
+        >
+          <PlusIcon size={20} />
+        </button>
+
+        <nav class="nraft-sidebar__rail-nav" aria-label="主要視圖">
+          <button
+            type="button"
+            class={`nraft-sidebar__rail-btn nraft-sidebar__nav-item ${activeView.value === 'explorer' && activeFolderId.value === 'all' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenAllDocs}
+            title="所有文件"
+            aria-label="所有文件"
+          >
+            <FileTextIcon size={18} class="nui-nav-svg" />
+          </button>
+
+          <button
+            type="button"
+            class={`nraft-sidebar__rail-btn nraft-sidebar__nav-item ${activeView.value === 'tasks' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenTasks}
+            title="任務"
+            aria-label="任務"
+          >
+            <CheckSquareIcon size={18} class="nui-nav-svg" />
+          </button>
+
+          <button
+            type="button"
+            class={`nraft-sidebar__rail-btn nraft-sidebar__nav-item ${activeView.value === 'calendar' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenCalendar}
+            title="日曆"
+            aria-label="日曆"
+          >
+            <CalendarIcon size={18} class="nui-nav-svg" />
+          </button>
+
+          <button
+            type="button"
+            class={`nraft-sidebar__rail-btn nraft-sidebar__nav-item ${activeView.value === 'shared' ? 'nraft-sidebar__nav-item--active active' : ''}`}
+            onClick={handleOpenSharedWithMe}
+            title="與我共享"
+            aria-label="與我共享"
+          >
+            <UsersIcon size={18} class="nui-nav-svg" />
+          </button>
+
+          <button
+            type="button"
+            class={`nraft-sidebar__rail-btn nraft-sidebar__nav-item ${activeView.value === 'graph' ? 'nraft-sidebar__nav-item--active active' : ''}`}
+            data-testid="sidebar-viz-graph"
+            onClick={() => handleOpenVisualizationView('graph')}
+            title="知識圖譜"
+            aria-label="知識圖譜"
+          >
+            <GraphIcon size={18} class="nui-nav-svg" />
+          </button>
+        </nav>
+
+        <div class="nraft-sidebar__rail-footer">
+          <button
+            type="button"
+            class="nraft-sidebar__rail-btn nraft-sidebar__rail-settings-btn"
+            onClick={handleOpenSettings}
+            title="工作區設定"
+            aria-label="工作區設定"
+          >
+            <SettingsIcon size={18} class="nui-nav-svg" />
+          </button>
+        </div>
+
+        {renderModals()}
+      </aside>
+    );
+  }
+
+  // 計算自訂資料夾與全工作區標籤清單（供空態提示與列表渲染共用）
+  const cleanFolders = folders
+    .filter((f) => f.id !== 'folder-root' && f.name !== '根目錄' && (!f.deletedAt || f.deletedAt === 0))
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+  const hasCustomFolders = cleanFolders.length > 0;
+
+  const workspaceTagSet = new Set<string>(customWorkspaceTags.value);
+  activeDocsList.forEach((d) => {
+    (d.tags || []).forEach((t) => {
+      if (t) workspaceTagSet.add(t);
+    });
+  });
+  const allWorkspaceTags = Array.from(workspaceTagSet);
+
   return (
     <Fragment>
       {renderBackdrop && !sidebarCollapsed.value && isTabletDown.value && (
@@ -838,812 +1058,413 @@ export function Sidebar({
             title="關閉側邊欄"
             aria-label="關閉側邊欄"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            <CloseIcon size={18} />
           </button>
         </div>
 
-        {/* 頂部工作區頭像卡片：青綠圖示 + 工作區名稱 ⌵ */}
+        {/* 頂部工作區切換器：單行圓角膠囊（禁止放置 .nui-sidebar-toggle-btn） */}
         <div class="nui-ws-header-container">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div
-            class="nraft-sidebar__workspace-header"
-            style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleOpenSettings();
-            }}
-            title="點擊進入工作區設定 (對齊圖2)"
-          >
-            <div class="nui-ws-icon">
-              <AppBrandIcon size={22} borderRadius={6} />
-            </div>
-            <div class="nui-ws-title">
-              <span class="nui-ws-name">
-                {meta?.name || currentWsObj?.name || '個人空間'}
-              </span>
-              <span
-                class="nui-ws-chevron"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowWsMenu(!showWsMenu);
-                  loadWorkspaces();
-                }}
-                title="切換空間"
-              >
-                ⌵
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Nraft 官方風格的高質感毛玻璃空間切換選單 */}
-        {showWsMenu && (
-          <div class="nui-ws-switcher-dropdown">
-            <div class="ws-dropdown-header">
-              <div class="ws-dropdown-title-row">
-                <span class="ws-current-badge">{currentWsObj?.type === 'team' ? '團隊工作區' : '個人空間'}</span>
-                <button
-                  type="button"
-                  class="ws-settings-btn"
-                  onClick={() => {
-                    handleOpenSettings();
-                    setShowWsMenu(false);
-                  }}
-                  title="空間設定"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                  </svg>
-                </button>
-              </div>
-              <div class="ws-current-name">{currentWsObj?.name || '個人空間'}</div>
-            </div>
-
-            {/* 1. 個人空間列表 */}
-            {personalSpaces.length > 0 && (
-              <div class="ws-dropdown-section">
-                <div class="ws-section-label">個人空間 (Personal)</div>
-                {personalSpaces.map((ws) => (
-                  <div
-                    key={ws.id}
-                    class={`ws-dropdown-item ${ws.id === currentWorkspaceId ? 'active' : ''}`}
-                    onClick={() => {
-                      if (onSwitchWorkspace && ws.id !== currentWorkspaceId) {
-                        onSwitchWorkspace(ws.id);
-                      }
-                      setShowWsMenu(false);
-                    }}
-                  >
-                    <span class="ws-item-icon">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                      </svg>
-                    </span>
-                    <span class="ws-item-name">{ws.name}</span>
-                    {ws.id === currentWorkspaceId && <span class="ws-check">✓</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* 2. 團隊工作區空間列表 */}
-            {teamSpaces.length > 0 && (
-              <div class="ws-dropdown-section">
-                <div class="ws-section-label">團隊工作區 (Team Workspaces)</div>
-                {teamSpaces.map((ws) => (
-                  <div
-                    key={ws.id}
-                    class={`ws-dropdown-item ${ws.id === currentWorkspaceId ? 'active' : ''}`}
-                    onClick={() => {
-                      if (onSwitchWorkspace && ws.id !== currentWorkspaceId) {
-                        onSwitchWorkspace(ws.id);
-                      }
-                      setShowWsMenu(false);
-                    }}
-                  >
-                    <span class="ws-item-icon">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                        <circle cx="9" cy="7" r="4" />
-                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                      </svg>
-                    </span>
-                    <div class="ws-item-info">
-                      <span class="ws-item-name">{ws.name}</span>
-                      <span class="ws-item-members-hint">{ws.memberCount || 1} 位成員</span>
-                    </div>
-                    {ws.id === currentWorkspaceId && <span class="ws-check">✓</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div class="ws-dropdown-divider" />
-
-            {/* 3. 快捷操作按鈕 */}
-            <div class="ws-dropdown-actions">
-              <button
-                type="button"
-                class="ws-action-btn"
-                onClick={() => {
-                  showCreateWorkspaceModal.value = true;
-                  setShowWsMenu(false);
-                }}
-              >
-                <span class="btn-icon">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </svg>
-                </span>
-                <span>建立新工作區空間...</span>
-              </button>
-
-              {currentWsObj?.type === 'team' ? (
-                <button
-                  type="button"
-                  class="ws-action-btn"
-                  onClick={() => {
-                    setShowMembersModal(true);
-                    showWorkspaceMembersModal.value = true;
-                    setShowWsMenu(false);
-                  }}
-                  title="邀請成員加入此團隊工作區（整個工作區所有文件均可檢視與編輯）"
-                >
-                  <span class="btn-icon">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                      <polyline points="22,6 12,13 2,6" />
-                    </svg>
-                  </span>
-                  <span>空間成員與 Email 邀請...</span>
-                </button>
-              ) : (
-                <div
-                  class="ws-action-btn"
-                  style={{ opacity: 0.7, cursor: 'default', fontSize: '11px', padding: '6px 10px', color: '#6b7280' }}
-                  title="個人空間不能邀請別人加入空間，只能在單篇文檔內使用「分享」共享檢視與編輯。如需整個工作區共享，請建立團隊工作區。"
-                >
-                  <span class="btn-icon">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                  </span>
-                  <span>個人空間不可邀請空間成員 (僅限單篇文件分享)</span>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 快捷「➕ 新增文件」膠囊按鈕 (100% 對齊原廠截圖) */}
-      <button
-        class="nraft-sidebar__new-doc-row"
-        onClick={() => onNewDoc()}
-        title="建立新文件"
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-        <span>新增文件</span>
-      </button>
-
-      {/* 核心導航清單：完全對齊 Nraft 官方極簡單色線條風格 */}
-      <nav class="nraft-sidebar__nav-group">
-        {/* 1. 所有文件 */}
-        <div
-          class={`nraft-sidebar__nav-item ${activeView.value === 'explorer' && activeFolderId.value === 'all' ? 'nraft-sidebar__nav-item--active' : ''}`}
-          onClick={() => {
-            activeTag.value = null;
-            activeFolderId.value = 'all';
-            activeView.value = 'explorer';
-            activeTabId.value = 'tab-all';
-            if (typeof window !== 'undefined') {
-              window.location.hash = '';
-              localStorage.setItem('nraft_last_view', 'explorer');
-              localStorage.setItem('nraft_active_folder_id', 'all');
-              localStorage.removeItem('nraft_active_doc_id');
-            }
-            closeSidebarIfMobile();
-          }}
-          title="所有文件"
-        >
-          <span class="nav-icon">
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="16" y1="13" x2="8" y2="13" />
-              <line x1="16" y1="17" x2="8" y2="17" />
-              <polyline points="10 9 9 9 8 9" />
-            </svg>
-          </span>
-          <span class="nav-label">所有文件</span>
-        </div>
-
-        {/* 2. 任務 */}
-        <div
-          class={`nraft-sidebar__nav-item ${activeView.value === 'tasks' ? 'nraft-sidebar__nav-item--active' : ''}`}
-          onClick={() => {
-            activeView.value = 'tasks';
-            closeSidebarIfMobile();
-          }}
-          title="任務"
-        >
-          <span class="nav-icon">
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="9 12 11 14 15 10" />
-            </svg>
-          </span>
-          <span class="nav-label">任務</span>
-        </div>
-
-        {/* 3. 日曆 */}
-        <div
-          class={`nraft-sidebar__nav-item ${activeView.value === 'calendar' ? 'nraft-sidebar__nav-item--active' : ''}`}
-          onClick={() => {
-            activeView.value = 'calendar';
-            closeSidebarIfMobile();
-          }}
-          title="日曆"
-        >
-          <span class="nav-icon">
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
-          </span>
-          <span class="nav-label">日曆</span>
-        </div>
-
-        {/* 4. 與我共享 (放置於日曆正下方，點擊展示所有被他人分享可編輯/閱讀的文件) */}
-        <div
-          class={`nraft-sidebar__nav-item ${activeView.value === 'shared' ? 'nraft-sidebar__nav-item--active active' : ''}`}
-          onClick={handleOpenSharedWithMe}
-          title="與我共享 (查看被他人分享可編輯/閱讀的文件)"
-        >
-          <span class="nav-icon">
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </span>
-          <span class="nav-label">與我共享</span>
-        </div>
-
-        {/* 5. 垃圾桶 (Trash) */}
-        <div
-          class={`nraft-sidebar__nav-item ${activeView.value === 'explorer' && activeFolderId.value === 'trash' ? 'nraft-sidebar__nav-item--active' : ''}`}
-          onClick={() => {
-            activeTag.value = null;
-            activeFolderId.value = 'trash';
-            activeView.value = 'explorer';
-            if (onSelectFolder) onSelectFolder('trash');
-            closeSidebarIfMobile();
-          }}
-          title="垃圾桶 (保留 30 天內已軟刪除的文件)"
-          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <span class="nav-icon">
-              <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="3 6 5 6 21 6" />
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-              </svg>
-            </span>
-            <span class="nav-label">垃圾桶</span>
-          </div>
-          {trashDocsCount > 0 && (
-            <span
-              class="trash-count-badge"
-              style={{
-                fontSize: '11px',
-                color: '#71717a',
-                background: 'rgba(113, 113, 122, 0.12)',
-                borderRadius: '10px',
-                padding: '1px 6px',
-                fontWeight: 500,
-              }}
-            >
-              {trashDocsCount}
-            </span>
-          )}
-        </div>
-      </nav>
-
-      {/* 中間滾動區域：收藏 + 資料夾 + 標籤 (100% 吻合截圖) */}
-      <div class="nraft-sidebar__scroll-area">
-        {/* 收藏清單 (Starred Docs) */}
-        <div class="nraft-sidebar__section">
-          <div class="nraft-sidebar__section-header">
-            <span class="section-title">收藏</span>
-          </div>
-          {starredDocs.length === 0 && <div class="section-hint">收藏文件以便快速存取</div>}
-          {starredDocs.map((doc) => (
+          <div class="nraft-sidebar__ws-pill-row">
             <div
-              key={doc.id}
-              class={`nraft-sidebar__doc-item nraft-sidebar__starred-item ${doc.id === currentDocId && activeView.value === 'editor' ? 'nraft-sidebar__doc-item--active' : ''}`}
-              onClick={() => {
-                onSelectDoc(doc.id);
-                activeView.value = 'editor';
-                closeSidebarIfMobile();
+              class="nraft-sidebar__workspace-header"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenSettings();
               }}
-              onContextMenu={(e) => handleDocContextMenu(e, doc)}
-              title={doc.title}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}
+              title="點擊進入工作區設定"
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
-                <span class="doc-icon">
-                  <svg class="nui-nav-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                  </svg>
-                </span>
-                <span class="doc-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.title || '無標題文件'}</span>
+              <div class="nui-ws-icon">
+                <AppBrandIcon size={22} borderRadius={6} />
               </div>
-              <button
-                type="button"
-                class="nraft-sidebar__unstar-btn"
-                title="取消收藏"
-                aria-label={`取消收藏 ${doc.title || '無標題文件'}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleStarredDoc(doc.id);
-                  toastMessage.value = { text: `已從收藏中移除「${doc.title || '無標題文件'}」` };
-                }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" stroke-width="1.8">
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                </svg>
-              </button>
+              <div class="nui-ws-title">
+                <span class="nui-ws-name">
+                  {meta?.name || currentWsObj?.name || '個人空間'}
+                </span>
+              </div>
             </div>
-          ))}
-        </div>
-
-        {/* 資料夾區塊 (對齊截圖：標題 + 提示 + 未分類 / How to use Nraft) */}
-        <div class="nraft-sidebar__section">
-          <div class="nraft-sidebar__section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span class="section-title">資料夾</span>
             <button
               type="button"
-              class="nraft-sidebar__section-action-btn"
-              onClick={() => setShowNewFolderInput(!showNewFolderInput)}
-              style={{
-                background: 'none',
-                border: 'none',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                padding: '2px 4px',
+              class={`nui-ws-chevron nraft-sidebar__ws-trigger ${showWsMenu ? 'is-open' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowWsMenu(!showWsMenu);
+                loadWorkspaces();
               }}
-              title="新增資料夾"
+              title="切換空間"
+              aria-label="切換工作區空間"
+              aria-expanded={showWsMenu}
             >
-              + 新增資料夾
+              <ChevronDownIcon size={14} />
             </button>
           </div>
-          <div class="section-hint">依資料夾整理您的文件以便快速存取</div>
 
-          {showNewFolderInput && (
-            <form
-              onSubmit={handleCreateFolderSubmit}
-              class="nraft-sidebar-new-folder-form"
-              style={{ marginBottom: '8px', display: 'flex', gap: '4px' }}
-            >
-              <input
-                type="text"
-                class="nraft-sidebar-new-folder-input"
-                placeholder="輸入資料夾名稱..."
-                value={newFolderName}
-                onInput={(e) => setNewFolderName((e.target as HTMLInputElement).value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleCreateFolderSubmit(e);
-                  } else if (e.key === 'Escape') {
-                    setShowNewFolderInput(false);
-                    setNewFolderName('');
-                  }
-                }}
-                autoFocus
-                style={{
-                  flex: 1,
-                  padding: '5px 8px',
-                  fontSize: '12px',
-                  border: '1px solid #d4d4d8',
-                  borderRadius: '6px',
-                }}
-              />
-              <button
-                type="button"
-                class="nraft-sidebar-new-folder-btn"
-                onClick={handleCreateFolderSubmit}
-                style={{
-                  padding: '5px 10px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  background: '#18181b',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                建立
-              </button>
-            </form>
-          )}
-
-          {/* 未分類資料夾項 */}
-          {(() => {
-            const rootCount = countFolderDocs('folder-root');
-            const isRootExpanded = !!expandedFolders['folder-root'];
-            const rootDocs = isRootExpanded ? getFolderDocs('folder-root') : [];
-            return (
-              <div class="nraft-sidebar__folder-tree-node">
-                <div
-                  class={`nraft-sidebar__folder-row ${activeView.value === 'explorer' && activeFolderId.value === 'folder-root' ? 'active' : ''} ${dragOverTargetId === 'folder-root' ? 'drag-over' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOverTargetId('folder-root');
-                  }}
-                  onDragLeave={() => setDragOverTargetId(null)}
-                  onDrop={(e) => handleDropOnFolder(e as any, 'folder-root')}
-                  onClick={() => {
-                    activeTag.value = null;
-                    activeFolderId.value = 'folder-root';
-                    activeView.value = 'explorer';
-                    activeTabId.value = 'tab-all';
-                    if (onSelectFolder) onSelectFolder('folder-root');
-                    closeSidebarIfMobile();
-                  }}
-                  onContextMenu={(e) => handleFolderContextMenu(e, { id: 'folder-root', name: '未分類' }, true)}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
-                    <span
-                      class={`folder-expand-chevron ${isRootExpanded ? 'expanded' : ''}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleFolder('folder-root');
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: '14px',
-                        height: '14px',
-                        fontSize: '10px',
-                        opacity: 0.65,
-                        cursor: 'pointer',
-                        transform: isRootExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
-                        transition: 'transform 0.15s ease',
-                      }}
-                      title={isRootExpanded ? '收合資料夾' : '展開資料夾'}
-                    >
-                      ▸
-                    </span>
-                    <span class="folder-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                      <FolderIcon size={16} />
-                    </span>
-                    <span class="folder-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>未分類</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      class="nraft-sidebar__folder-more-btn"
-                      data-testid="folder-more-btn-folder-root"
-                      title="更多操作"
-                      aria-label="未分類資料夾更多操作"
-                      onClick={(e) => handleFolderContextMenu(e as any, { id: 'folder-root', name: '未分類' }, true)}
-                    >
-                      ···
-                    </button>
-                    <span
-                      class="folder-doc-count"
-                      style={{
-                        fontSize: '11px',
-                        color: '#71717a',
-                        background: 'rgba(113, 113, 122, 0.1)',
-                        borderRadius: '10px',
-                        padding: '1px 6px',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {rootCount}
-                    </span>
-                  </div>
+          {/* Gemini 質感浮層工作區切換選單 */}
+          {showWsMenu && (
+            <div class="nui-ws-switcher-dropdown">
+              <div class="ws-dropdown-header">
+                <div class="ws-dropdown-title-row">
+                  <span class="ws-current-badge">{currentWsObj?.type === 'team' ? '團隊工作區' : '個人空間'}</span>
+                  <button
+                    type="button"
+                    class="ws-settings-btn"
+                    onClick={() => {
+                      handleOpenSettings();
+                      setShowWsMenu(false);
+                    }}
+                    title="空間設定"
+                    aria-label="空間設定"
+                  >
+                    <SettingsIcon size={14} />
+                  </button>
                 </div>
-                {isRootExpanded && rootDocs.length > 0 && (
-                  <div class="nraft-sidebar__folder-children" style={{ paddingLeft: '20px' }}>
-                    {rootDocs.map((doc) => (
-                      <div
-                        key={doc.id}
-                        draggable={true}
-                        onDragStart={(e) => {
-                          updateDragItem({ type: 'doc', id: doc.id, folderId: 'folder-root' });
-                          e.dataTransfer?.setData('text/plain', `doc:${doc.id}`);
-                        }}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={(e) => handleDropOnDoc(e as any, doc)}
-                        class={`nraft-sidebar__doc-item ${doc.id === currentDocId && activeView.value === 'editor' ? 'nraft-sidebar__doc-item--active' : ''}`}
-                        onClick={() => {
-                          onSelectDoc(doc.id);
-                          activeView.value = 'editor';
-                          closeSidebarIfMobile();
-                        }}
-                        onContextMenu={(e) => handleDocContextMenu(e, doc)}
-                        title={doc.title || '無標題文件'}
-                      >
-                        <span class="doc-icon">
-                          <svg class="nui-nav-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                            <polyline points="14 2 14 8 20 8" />
-                          </svg>
+                <div class="ws-current-name">{currentWsObj?.name || '個人空間'}</div>
+              </div>
+
+              {/* 1. 個人空間列表 */}
+              {personalSpaces.length > 0 && (
+                <div class="ws-dropdown-section">
+                  <div class="ws-section-label">個人空間 (Personal)</div>
+                  {personalSpaces.map((ws) => (
+                    <div
+                      key={ws.id}
+                      class={`ws-dropdown-item ${ws.id === currentWorkspaceId ? 'active' : ''}`}
+                      onClick={() => {
+                        if (onSwitchWorkspace && ws.id !== currentWorkspaceId) {
+                          onSwitchWorkspace(ws.id);
+                        }
+                        setShowWsMenu(false);
+                      }}
+                    >
+                      <span class="ws-item-icon">
+                        <HomeIcon size={14} />
+                      </span>
+                      <span class="ws-item-name">{ws.name}</span>
+                      {ws.id === currentWorkspaceId && (
+                        <span class="ws-check" aria-hidden="true">
+                          <CheckIcon size={14} strokeWidth={2.1} />
                         </span>
-                        <span class="doc-title">{doc.title || '無標題文件'}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 2. 團隊工作區空間列表 */}
+              {teamSpaces.length > 0 && (
+                <div class="ws-dropdown-section">
+                  <div class="ws-section-label">團隊工作區 (Team Workspaces)</div>
+                  {teamSpaces.map((ws) => (
+                    <div
+                      key={ws.id}
+                      class={`ws-dropdown-item ${ws.id === currentWorkspaceId ? 'active' : ''}`}
+                      onClick={() => {
+                        if (onSwitchWorkspace && ws.id !== currentWorkspaceId) {
+                          onSwitchWorkspace(ws.id);
+                        }
+                        setShowWsMenu(false);
+                      }}
+                    >
+                      <span class="ws-item-icon">
+                        <UsersIcon size={14} />
+                      </span>
+                      <div class="ws-item-info">
+                        <span class="ws-item-name">{ws.name}</span>
+                        <span class="ws-item-members-hint">{ws.memberCount || 1} 位成員</span>
                       </div>
-                    ))}
+                      {ws.id === currentWorkspaceId && (
+                        <span class="ws-check" aria-hidden="true">
+                          <CheckIcon size={14} strokeWidth={2.1} />
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div class="ws-dropdown-divider" />
+
+              {/* 3. 快捷操作按鈕 */}
+              <div class="ws-dropdown-actions">
+                <button
+                  type="button"
+                  class="ws-action-btn"
+                  onClick={() => {
+                    showCreateWorkspaceModal.value = true;
+                    setShowWsMenu(false);
+                  }}
+                >
+                  <span class="btn-icon">
+                    <PlusIcon size={14} />
+                  </span>
+                  <span>建立新工作區空間...</span>
+                </button>
+
+                {currentWsObj?.type === 'team' ? (
+                  <button
+                    type="button"
+                    class="ws-action-btn"
+                    onClick={() => {
+                      setShowMembersModal(true);
+                      showWorkspaceMembersModal.value = true;
+                      setShowWsMenu(false);
+                    }}
+                    title="邀請成員加入此團隊工作區（整個工作區所有文件均可檢視與編輯）"
+                  >
+                    <span class="btn-icon">
+                      <UsersIcon size={14} />
+                    </span>
+                    <span>空間成員與 Email 邀請...</span>
+                  </button>
+                ) : (
+                  <div
+                    class="ws-action-btn ws-action-note"
+                    title="個人空間不能邀請別人加入空間，只能在單篇文檔內使用「分享」共享檢視與編輯。如需整個工作區共享，請建立團隊工作區。"
+                  >
+                    <span class="btn-icon">
+                      <LockIcon size={14} />
+                    </span>
+                    <span>個人空間不可邀請空間成員 (僅限單篇文件分享)</span>
                   </div>
                 )}
               </div>
-            );
-          })()}
+            </div>
+          )}
+        </div>
 
-          {/* 自訂資料夾列表（支援多層樹狀縮排、循環參照防禦與過濾 folder-root / 已軟刪除 /「根目錄」） */}
-          {(() => {
-            const cleanFolders = folders
-              .filter((f) => f.id !== 'folder-root' && f.name !== '根目錄' && (!f.deletedAt || f.deletedAt === 0))
-              .sort((a, b) => (a.order || 0) - (b.order || 0));
-            const folderIdSet = new Set(cleanFolders.map((f) => f.id));
+        {/* 標誌性 Gemini 膠囊主 CTA「+ 新增文件」 */}
+        <button
+          type="button"
+          class="nraft-sidebar__new-doc-row"
+          onClick={() => onNewDoc()}
+          title="建立新文件"
+        >
+          <PlusIcon size={16} />
+          <span>新增文件</span>
+        </button>
 
-            const renderFolderNode = (f: Folder, depth: number, pathVisited: Set<string>): any => {
-              if (pathVisited.has(f.id) || depth > 8) return null;
-              const nextVisited = new Set(pathVisited);
-              nextVisited.add(f.id);
+        {/* 五大主導航全圓角膠囊清單 */}
+        <nav class="nraft-sidebar__nav-group">
+          {/* 1. 所有文件 */}
+          <div
+            class={`nraft-sidebar__nav-item ${activeView.value === 'explorer' && activeFolderId.value === 'all' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenAllDocs}
+            title="所有文件"
+          >
+            <span class="nav-icon">
+              <FileTextIcon size={16} class="nui-nav-svg" />
+            </span>
+            <span class="nav-label">所有文件</span>
+          </div>
 
-              const isFolderActive = activeView.value === 'explorer' && activeFolderId.value === f.id;
-              const isRenaming = editingFolderId.value === f.id;
-              const isCreatingSubfolder = creatingSubfolderParentId.value === f.id;
-              const fCount = countFolderDocs(f.id);
-              const isExpanded = !!expandedFolders[f.id] || isCreatingSubfolder;
-              const folderDocs = isExpanded ? getFolderDocs(f.id) : [];
-              const childFolders = cleanFolders.filter(
-                (cf) => cf.parentId === f.id && cf.id !== f.id && !nextVisited.has(cf.id)
-              );
+          {/* 2. 任務 */}
+          <div
+            class={`nraft-sidebar__nav-item ${activeView.value === 'tasks' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenTasks}
+            title="任務"
+          >
+            <span class="nav-icon">
+              <CheckSquareIcon size={16} class="nui-nav-svg" />
+            </span>
+            <span class="nav-label">任務</span>
+          </div>
 
-              return (
-                <div
-                  key={f.id}
-                  class="nraft-sidebar__folder-tree-node"
-                  data-folder-id={f.id}
-                  style={depth > 0 ? { paddingLeft: `${depth * 14}px` } : undefined}
+          {/* 3. 日曆 */}
+          <div
+            class={`nraft-sidebar__nav-item ${activeView.value === 'calendar' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenCalendar}
+            title="日曆"
+          >
+            <span class="nav-icon">
+              <CalendarIcon size={16} class="nui-nav-svg" />
+            </span>
+            <span class="nav-label">日曆</span>
+          </div>
+
+          {/* 4. 與我共享 */}
+          <div
+            class={`nraft-sidebar__nav-item ${activeView.value === 'shared' ? 'nraft-sidebar__nav-item--active active' : ''}`}
+            onClick={handleOpenSharedWithMe}
+            title="與我共享 (查看被他人分享可編輯/閱讀的文件)"
+          >
+            <span class="nav-icon">
+              <UsersIcon size={16} class="nui-nav-svg" />
+            </span>
+            <span class="nav-label">與我共享</span>
+          </div>
+
+          {/* 5. 垃圾桶 (Trash) */}
+          <div
+            class={`nraft-sidebar__nav-item nraft-sidebar__nav-item--with-badge ${activeView.value === 'explorer' && activeFolderId.value === 'trash' ? 'nraft-sidebar__nav-item--active' : ''}`}
+            onClick={handleOpenTrash}
+            title="垃圾桶 (保留 30 天內已軟刪除的文件)"
+          >
+            <div class="nraft-sidebar__nav-item-main">
+              <span class="nav-icon">
+                <TrashIcon size={16} class="nui-nav-svg" />
+              </span>
+              <span class="nav-label">垃圾桶</span>
+            </div>
+            {trashDocsCount > 0 && (
+              <span class="trash-count-badge">{trashDocsCount}</span>
+            )}
+          </div>
+        </nav>
+
+        {/* 中間滾動區域：收藏 + 資料夾 + 標籤 + 知識視覺化 */}
+        <div class="nraft-sidebar__scroll-area">
+          {/* 收藏清單 (Starred Docs) */}
+          <div class="nraft-sidebar__section">
+            <div class="nraft-sidebar__section-header">
+              <span class="section-title">收藏</span>
+            </div>
+            {starredDocs.length === 0 && <div class="section-hint">收藏文件以便快速存取</div>}
+            {starredDocs.map((doc) => (
+              <div
+                key={doc.id}
+                class={`nraft-sidebar__doc-item nraft-sidebar__starred-item ${doc.id === currentDocId && activeView.value === 'editor' ? 'nraft-sidebar__doc-item--active' : ''}`}
+                onClick={() => {
+                  onSelectDoc(doc.id);
+                  activeView.value = 'editor';
+                  closeSidebarIfMobile();
+                }}
+                onContextMenu={(e) => handleDocContextMenu(e, doc)}
+                title={doc.title}
+              >
+                <div class="nraft-sidebar__doc-item-main">
+                  <span class="doc-icon">
+                    <FileTextIcon size={14} class="nui-nav-svg" />
+                  </span>
+                  <span class="doc-title">{doc.title || '無標題文件'}</span>
+                </div>
+                <button
+                  type="button"
+                  class="nraft-sidebar__unstar-btn"
+                  title="取消收藏"
+                  aria-label={`取消收藏 ${doc.title || '無標題文件'}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleStarredDoc(doc.id);
+                    toastMessage.value = { text: `已從收藏中移除「${doc.title || '無標題文件'}」` };
+                  }}
                 >
+                  <StarIcon size={13} class="nraft-sidebar__star-svg" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* 資料夾樹區塊（僅在無自訂資料夾的空態顯示 .section-hint） */}
+          <div class="nraft-sidebar__section">
+            <div class="nraft-sidebar__section-header">
+              <span class="section-title">資料夾</span>
+              <button
+                type="button"
+                class="nraft-sidebar__section-action-btn"
+                onClick={() => setShowNewFolderInput(!showNewFolderInput)}
+                title="新增資料夾"
+              >
+                + 新增資料夾
+              </button>
+            </div>
+            {!hasCustomFolders && (
+              <div class="section-hint">依資料夾整理您的文件以便快速存取</div>
+            )}
+
+            {showNewFolderInput && (
+              <form
+                onSubmit={handleCreateFolderSubmit}
+                class="nraft-sidebar-new-folder-form"
+              >
+                <input
+                  type="text"
+                  class="nraft-sidebar-new-folder-input"
+                  placeholder="輸入資料夾名稱..."
+                  value={newFolderName}
+                  onInput={(e) => setNewFolderName((e.target as HTMLInputElement).value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleCreateFolderSubmit(e);
+                    } else if (e.key === 'Escape') {
+                      setShowNewFolderInput(false);
+                      setNewFolderName('');
+                    }
+                  }}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  class="nraft-sidebar-new-folder-btn"
+                  onClick={handleCreateFolderSubmit}
+                >
+                  建立
+                </button>
+              </form>
+            )}
+
+            {/* 未分類資料夾項 */}
+            {(() => {
+              const rootCount = countFolderDocs('folder-root');
+              const isRootExpanded = !!expandedFolders['folder-root'];
+              const rootDocs = isRootExpanded ? getFolderDocs('folder-root') : [];
+              return (
+                <div class="nraft-sidebar__folder-tree-node">
                   <div
-                    draggable={(isRenaming ? 'false' : 'true') as any}
-                    onDragStart={(e) => {
-                      if (isRenaming) {
-                        e.preventDefault();
-                        return;
-                      }
-                      updateDragItem({ type: 'folder', id: f.id });
-                      e.dataTransfer?.setData('text/plain', `folder:${f.id}`);
-                    }}
+                    class={`nraft-sidebar__folder-row ${activeView.value === 'explorer' && activeFolderId.value === 'folder-root' ? 'active' : ''} ${dragOverTargetId === 'folder-root' ? 'drag-over' : ''}`}
                     onDragOver={(e) => {
                       e.preventDefault();
-                      setDragOverTargetId(f.id);
+                      setDragOverTargetId('folder-root');
                     }}
                     onDragLeave={() => setDragOverTargetId(null)}
-                    onDrop={(e) => handleDropOnFolder(e as any, f.id)}
-                    class={`nraft-sidebar__folder-row ${isFolderActive ? 'active' : ''} ${dragOverTargetId === f.id ? 'drag-over' : ''} ${isRenaming ? 'is-renaming' : ''}`}
+                    onDrop={(e) => handleDropOnFolder(e as any, 'folder-root')}
                     onClick={() => {
-                      if (isRenaming) return;
                       activeTag.value = null;
-                      activeFolderId.value = f.id;
+                      activeFolderId.value = 'folder-root';
                       activeView.value = 'explorer';
                       activeTabId.value = 'tab-all';
-                      if (typeof window !== 'undefined') {
-                        window.location.hash = `#folder=${f.id}`;
-                        localStorage.setItem('nraft_last_view', 'explorer');
-                        localStorage.setItem('nraft_active_folder_id', f.id);
-                        localStorage.removeItem('nraft_active_doc_id');
-                      }
-                      if (onSelectFolder) onSelectFolder(f.id);
+                      if (onSelectFolder) onSelectFolder('folder-root');
                       closeSidebarIfMobile();
                     }}
-                    onContextMenu={(e) => handleFolderContextMenu(e, f)}
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                    onContextMenu={(e) => handleFolderContextMenu(e, { id: 'folder-root', name: '未分類' }, true)}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+                    <div class="nraft-sidebar__folder-row-main">
                       <span
-                        class={`folder-expand-chevron ${isExpanded ? 'expanded' : ''}`}
+                        class={`folder-expand-chevron ${isRootExpanded ? 'expanded' : ''}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleFolder(f.id);
+                          toggleFolder('folder-root');
                         }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: '14px',
-                          height: '14px',
-                          fontSize: '10px',
-                          opacity: 0.65,
-                          cursor: 'pointer',
-                          transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
-                          transition: 'transform 0.15s ease',
-                        }}
-                        title={isExpanded ? '收合資料夾' : '展開資料夾'}
+                        title={isRootExpanded ? '收合資料夾' : '展開資料夾'}
                       >
-                        ▸
+                        <ChevronRightIcon size={12} />
                       </span>
-                      <span class="folder-icon" style={{ display: 'inline-flex', alignItems: 'center', color: f.color || undefined }}>
-                        <FolderIcon icon={f.icon} color={f.color} size={16} />
+                      <span class="folder-icon">
+                        <FolderIcon size={16} />
                       </span>
-                      {isRenaming ? (
-                        <input
-                          ref={renameInputRef}
-                          type="text"
-                          class="nraft-sidebar__folder-rename-input"
-                          data-testid={`folder-rename-input-${f.id}`}
-                          value={renameDraft}
-                          onClick={(e) => e.stopPropagation()}
-                          onDblClick={(e) => e.stopPropagation()}
-                          onContextMenu={(e) => e.stopPropagation()}
-                          onCompositionStart={() => {
-                            isRenameComposingRef.current = true;
-                          }}
-                          onCompositionEnd={() => {
-                            isRenameComposingRef.current = false;
-                          }}
-                          onInput={(e) => setRenameDraft((e.target as HTMLInputElement).value)}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (e.key === 'Enter') {
-                              if (isRenameComposingRef.current || (e as any).isComposing || e.keyCode === 229) {
-                                return;
-                              }
-                              e.preventDefault();
-                              void commitFolderRename(f);
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              cancelRenameRef.current = true;
-                              editingFolderId.value = null;
-                            }
-                          }}
-                          onBlur={() => {
-                            void commitFolderRename(f);
-                          }}
-                          aria-label={`重新命名資料夾 ${f.name}`}
-                          autoFocus
-                        />
-                      ) : (
-                        <span
-                          class="folder-name"
-                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          onDblClick={(e) => {
-                            e.stopPropagation();
-                            editingFolderId.value = f.id;
-                          }}
-                          title={f.name}
-                        >
-                          {f.name}
-                        </span>
-                      )}
+                      <span class="folder-name">未分類</span>
                     </div>
-                    {!isRenaming && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          class="nraft-sidebar__folder-more-btn"
-                          data-testid={`folder-more-btn-${f.id}`}
-                          title="更多操作"
-                          aria-label={`${f.name} 更多操作`}
-                          onClick={(e) => handleFolderContextMenu(e as any, f)}
-                        >
-                          ···
-                        </button>
-                        <span
-                          class="folder-doc-count"
-                          style={{
-                            fontSize: '11px',
-                            color: '#71717a',
-                            background: 'rgba(113, 113, 122, 0.1)',
-                            borderRadius: '10px',
-                            padding: '1px 6px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {fCount}
-                        </span>
-                      </div>
-                    )}
+                    <div class="nraft-sidebar__folder-row-actions">
+                      <button
+                        type="button"
+                        class="nraft-sidebar__folder-more-btn"
+                        data-testid="folder-more-btn-folder-root"
+                        title="更多操作"
+                        aria-label="未分類資料夾更多操作"
+                        onClick={(e) => handleFolderContextMenu(e as any, { id: 'folder-root', name: '未分類' }, true)}
+                      >
+                        <MoreHorizontalIcon size={14} />
+                      </button>
+                      <span class="folder-doc-count">{rootCount}</span>
+                    </div>
                   </div>
-                  {isExpanded && (isCreatingSubfolder || childFolders.length > 0 || folderDocs.length > 0) && (
-                    <div class="nraft-sidebar__folder-children" style={{ paddingLeft: '20px' }}>
-                      {isCreatingSubfolder && (
-                        <form
-                          class="nraft-sidebar-new-folder-form nraft-sidebar-new-subfolder-form"
-                          onSubmit={(e) => handleCreateSubfolderSubmit(e, f.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          style={{ margin: '4px 0 6px', display: 'flex', gap: '4px' }}
-                        >
-                          <input
-                            ref={subfolderInputRef}
-                            type="text"
-                            class="nraft-sidebar-new-folder-input nraft-sidebar-new-subfolder-input"
-                            data-testid={`subfolder-create-input-${f.id}`}
-                            placeholder="輸入子資料夾名稱..."
-                            value={subfolderDraft}
-                            onCompositionStart={() => {
-                              isSubfolderComposingRef.current = true;
-                            }}
-                            onCompositionEnd={() => {
-                              isSubfolderComposingRef.current = false;
-                            }}
-                            onInput={(e) => setSubfolderDraft((e.target as HTMLInputElement).value)}
-                            onKeyDown={(e) => {
-                              e.stopPropagation();
-                              if (e.key === 'Enter') {
-                                if (isSubfolderComposingRef.current || (e as any).isComposing || e.keyCode === 229) {
-                                  return;
-                                }
-                                e.preventDefault();
-                                handleCreateSubfolderSubmit(e, f.id);
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                creatingSubfolderParentId.value = null;
-                                setSubfolderDraft('');
-                              }
-                            }}
-                            autoFocus
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              padding: '4px 7px',
-                              fontSize: '12px',
-                              border: '1px solid #d4d4d8',
-                              borderRadius: '6px',
-                            }}
-                          />
-                          <button
-                            type="submit"
-                            class="nraft-sidebar-new-folder-btn"
-                            style={{
-                              padding: '4px 8px',
-                              fontSize: '11.5px',
-                              fontWeight: 500,
-                              background: '#18181b',
-                              color: '#fff',
-                              border: 'none',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              flexShrink: 0,
-                            }}
-                          >
-                            建立
-                          </button>
-                        </form>
-                      )}
-                      {childFolders.map((cf) => renderFolderNode(cf, depth + 1, nextVisited))}
-                      {folderDocs.map((doc) => (
+                  {isRootExpanded && rootDocs.length > 0 && (
+                    <div class="nraft-sidebar__folder-children">
+                      {rootDocs.map((doc) => (
                         <div
                           key={doc.id}
                           draggable={true}
                           onDragStart={(e) => {
-                            updateDragItem({ type: 'doc', id: doc.id, folderId: f.id });
+                            updateDragItem({ type: 'doc', id: doc.id, folderId: 'folder-root' });
                             e.dataTransfer?.setData('text/plain', `doc:${doc.id}`);
                           }}
                           onDragOver={(e) => e.preventDefault()}
@@ -1658,10 +1479,7 @@ export function Sidebar({
                           title={doc.title || '無標題文件'}
                         >
                           <span class="doc-icon">
-                            <svg class="nui-nav-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                              <polyline points="14 2 14 8 20 8" />
-                            </svg>
+                            <FileTextIcon size={13} class="nui-nav-svg" />
                           </span>
                           <span class="doc-title">{doc.title || '無標題文件'}</span>
                         </div>
@@ -1670,173 +1488,370 @@ export function Sidebar({
                   )}
                 </div>
               );
-            };
+            })()}
 
-            const topLevelFolders = cleanFolders.filter(
-              (f) => !f.parentId || f.parentId === 'folder-root' || !folderIdSet.has(f.parentId)
-            );
-            const nodes = topLevelFolders.map((f) => renderFolderNode(f, 0, new Set()));
+            {/* 自訂資料夾列表（支援多層樹狀縮排、循環參照防禦與過濾 folder-root / 已軟刪除 /「根目錄」） */}
+            {(() => {
+              const folderIdSet = new Set(cleanFolders.map((f) => f.id));
 
-            // 標記所有從頂層可達的資料夾，區分「正常收合未渲染的子資料夾」與「真正無法連回頂層的環狀孤島」
-            const reachableFromTop = new Set<string>();
-            const markReachable = (startIds: string[]) => {
-              const queue = [...startIds];
-              while (queue.length > 0) {
-                const currId = queue.shift()!;
-                if (reachableFromTop.has(currId)) continue;
-                reachableFromTop.add(currId);
-                for (const cf of cleanFolders) {
-                  if (cf.parentId === currId && !reachableFromTop.has(cf.id)) {
-                    queue.push(cf.id);
-                  }
-                }
-              }
-            };
-            markReachable(topLevelFolders.map((f) => f.id));
+              const renderFolderNode = (f: Folder, depth: number, pathVisited: Set<string>): any => {
+                if (pathVisited.has(f.id) || depth > 8) return null;
+                const nextVisited = new Set(pathVisited);
+                nextVisited.add(f.id);
 
-            for (const f of cleanFolders) {
-              if (!reachableFromTop.has(f.id)) {
-                nodes.push(renderFolderNode(f, 0, new Set()));
-              }
-            }
-            return nodes;
-          })()}
-        </div>
+                const isFolderActive = activeView.value === 'explorer' && activeFolderId.value === f.id;
+                const isRenaming = editingFolderId.value === f.id;
+                const isCreatingSubfolder = creatingSubfolderParentId.value === f.id;
+                const fCount = countFolderDocs(f.id);
+                const isExpanded = !!expandedFolders[f.id] || isCreatingSubfolder;
+                const folderDocs = isExpanded ? getFolderDocs(f.id) : [];
+                const childFolders = cleanFolders.filter(
+                  (cf) => cf.parentId === f.id && cf.id !== f.id && !nextVisited.has(cf.id)
+                );
 
-        {/* 標籤區塊 (100% 像素級對標 media_1793708283585_9d51ae15.png：提示文字、浮動搜尋標籤選單與 TabBar 分頁連動) */}
-        <div class="nraft-sidebar__section" style={{ position: 'relative' }}>
-          <div
-            class="nraft-sidebar__section-header"
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
-            onClick={() => setShowTagSearchPopover(!showTagSearchPopover)}
-          >
-            <span class="section-title">標籤</span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowTagSearchPopover(!showTagSearchPopover);
-              }}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#52525b',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                padding: '2px 4px',
-              }}
-              title="搜尋或新增標籤"
-            >
-              +
-            </button>
-          </div>
-          <div class="section-hint" onClick={() => setShowTagSearchPopover(!showTagSearchPopover)} style={{ cursor: 'pointer' }}>
-            訂選你的重要標籤以便快速存取
-          </div>
-
-          {/* 對標 media_1793708283585_9d51ae15.png 的懸浮標籤搜尋/選擇面板 */}
-          {showTagSearchPopover && (
-            <div class="nui-tag-search-popover" onClick={(e) => e.stopPropagation()}>
-              <div class="popover-drag-handle-bar" />
-              <div class="popover-search-row">
-                <span class="search-icon">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                </span>
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="搜尋標籤"
-                  value={tagFilterQuery}
-                  onInput={(e) => setTagFilterQuery((e.target as HTMLInputElement).value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const cleaned = tagFilterQuery.trim().replace(/^#+/, '');
-                      if (cleaned) {
-                        addWorkspaceTag(cleaned);
-                        handleSelectTag(cleaned);
-                        setTagFilterQuery('');
-                      }
-                    } else if (e.key === 'Escape') {
-                      setShowTagSearchPopover(false);
-                    }
-                  }}
-                  class="popover-search-input"
-                />
-              </div>
-
-              {/* 標籤清單 (以 ☐ 勾選框樣式呈現，對齊 media_1793708283585_9d51ae15.png) */}
-              <div class="popover-tags-list">
-                {(() => {
-                  const tagSet = new Set<string>(customWorkspaceTags.value);
-                  activeDocsList.forEach((d) => {
-                    (d.tags || []).forEach((t) => {
-                      if (t) tagSet.add(t);
-                    });
-                  });
-                  let allTags = Array.from(tagSet);
-                  if (tagFilterQuery.trim()) {
-                    const q = tagFilterQuery.trim().toLowerCase().replace(/^#+/, '');
-                    allTags = allTags.filter((t) => t.toLowerCase().includes(q));
-                  }
-
-                  const queryTrimmed = tagFilterQuery.trim().replace(/^#+/, '');
-                  const exactMatch = allTags.some((t) => t.toLowerCase() === queryTrimmed.toLowerCase());
-
-                  return (
-                    <>
-                      {allTags.map((tag) => {
-                        const isCurrent = activeTag.value === tag;
-                        return (
-                          <div
-                            key={tag}
-                            class={`popover-tag-item ${isCurrent ? 'popover-tag-item--active' : ''}`}
-                            onClick={() => handleSelectTag(tag)}
-                          >
-                            <span class="popover-checkbox-icon">{isCurrent ? '☑' : '☐'}</span>
-                            <span class="popover-tag-name">{tag}</span>
-                          </div>
-                        );
-                      })}
-
-                      {queryTrimmed && !exactMatch && (
-                        <div
-                          class="popover-tag-item popover-tag-item--create"
-                          onClick={() => {
-                            addWorkspaceTag(queryTrimmed);
-                            handleSelectTag(queryTrimmed);
-                            setTagFilterQuery('');
+                return (
+                  <div
+                    key={f.id}
+                    class="nraft-sidebar__folder-tree-node"
+                    data-folder-id={f.id}
+                    style={depth > 0 ? ({ '--folder-depth': depth } as any) : undefined}
+                  >
+                    <div
+                      draggable={(isRenaming ? 'false' : 'true') as any}
+                      onDragStart={(e) => {
+                        if (isRenaming) {
+                          e.preventDefault();
+                          return;
+                        }
+                        updateDragItem({ type: 'folder', id: f.id });
+                        e.dataTransfer?.setData('text/plain', `folder:${f.id}`);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverTargetId(f.id);
+                      }}
+                      onDragLeave={() => setDragOverTargetId(null)}
+                      onDrop={(e) => handleDropOnFolder(e as any, f.id)}
+                      class={`nraft-sidebar__folder-row ${isFolderActive ? 'active' : ''} ${dragOverTargetId === f.id ? 'drag-over' : ''} ${isRenaming ? 'is-renaming' : ''}`}
+                      onClick={() => {
+                        if (isRenaming) return;
+                        activeTag.value = null;
+                        activeFolderId.value = f.id;
+                        activeView.value = 'explorer';
+                        activeTabId.value = 'tab-all';
+                        if (typeof window !== 'undefined') {
+                          window.location.hash = `#folder=${f.id}`;
+                          localStorage.setItem('nraft_last_view', 'explorer');
+                          localStorage.setItem('nraft_active_folder_id', f.id);
+                          localStorage.removeItem('nraft_active_doc_id');
+                        }
+                        if (onSelectFolder) onSelectFolder(f.id);
+                        closeSidebarIfMobile();
+                      }}
+                      onContextMenu={(e) => handleFolderContextMenu(e, f)}
+                    >
+                      <div class="nraft-sidebar__folder-row-main">
+                        <span
+                          class={`folder-expand-chevron ${isExpanded ? 'expanded' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFolder(f.id);
                           }}
+                          title={isExpanded ? '收合資料夾' : '展開資料夾'}
                         >
-                          <span class="popover-checkbox-icon">+</span>
-                          <span class="popover-tag-name">建立 #{queryTrimmed}</span>
+                          <ChevronRightIcon size={12} />
+                        </span>
+                        <span class="folder-icon">
+                          <FolderIcon icon={f.icon} color={f.color} size={16} />
+                        </span>
+                        {isRenaming ? (
+                          <input
+                            ref={renameInputRef}
+                            type="text"
+                            class="nraft-sidebar__folder-rename-input"
+                            data-testid={`folder-rename-input-${f.id}`}
+                            value={renameDraft}
+                            onClick={(e) => e.stopPropagation()}
+                            onDblClick={(e) => e.stopPropagation()}
+                            onContextMenu={(e) => e.stopPropagation()}
+                            onCompositionStart={() => {
+                              isRenameComposingRef.current = true;
+                            }}
+                            onCompositionEnd={() => {
+                              isRenameComposingRef.current = false;
+                            }}
+                            onInput={(e) => setRenameDraft((e.target as HTMLInputElement).value)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === 'Enter') {
+                                if (isRenameComposingRef.current || (e as any).isComposing || e.keyCode === 229) {
+                                  return;
+                                }
+                                e.preventDefault();
+                                void commitFolderRename(f);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                cancelRenameRef.current = true;
+                                editingFolderId.value = null;
+                              }
+                            }}
+                            onBlur={() => {
+                              void commitFolderRename(f);
+                            }}
+                            aria-label={`重新命名資料夾 ${f.name}`}
+                            autoFocus
+                          />
+                        ) : (
+                          <span
+                            class="folder-name"
+                            onDblClick={(e) => {
+                              e.stopPropagation();
+                              editingFolderId.value = f.id;
+                            }}
+                            title={f.name}
+                          >
+                            {f.name}
+                          </span>
+                        )}
+                      </div>
+                      {!isRenaming && (
+                        <div class="nraft-sidebar__folder-row-actions">
+                          <button
+                            type="button"
+                            class="nraft-sidebar__folder-more-btn"
+                            data-testid={`folder-more-btn-${f.id}`}
+                            title="更多操作"
+                            aria-label={`${f.name} 更多操作`}
+                            onClick={(e) => handleFolderContextMenu(e as any, f)}
+                          >
+                            <MoreHorizontalIcon size={14} />
+                          </button>
+                          <span class="folder-doc-count">{fCount}</span>
                         </div>
                       )}
+                    </div>
+                    {isExpanded && (isCreatingSubfolder || childFolders.length > 0 || folderDocs.length > 0) && (
+                      <div class="nraft-sidebar__folder-children">
+                        {isCreatingSubfolder && (
+                          <form
+                            class="nraft-sidebar-new-folder-form nraft-sidebar-new-subfolder-form"
+                            onSubmit={(e) => handleCreateSubfolderSubmit(e, f.id)}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              ref={subfolderInputRef}
+                              type="text"
+                              class="nraft-sidebar-new-folder-input nraft-sidebar-new-subfolder-input"
+                              data-testid={`subfolder-create-input-${f.id}`}
+                              placeholder="輸入子資料夾名稱..."
+                              value={subfolderDraft}
+                              onCompositionStart={() => {
+                                isSubfolderComposingRef.current = true;
+                              }}
+                              onCompositionEnd={() => {
+                                isSubfolderComposingRef.current = false;
+                              }}
+                              onInput={(e) => setSubfolderDraft((e.target as HTMLInputElement).value)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === 'Enter') {
+                                  if (isSubfolderComposingRef.current || (e as any).isComposing || e.keyCode === 229) {
+                                    return;
+                                  }
+                                  e.preventDefault();
+                                  handleCreateSubfolderSubmit(e, f.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  creatingSubfolderParentId.value = null;
+                                  setSubfolderDraft('');
+                                }
+                              }}
+                              autoFocus
+                            />
+                            <button
+                              type="submit"
+                              class="nraft-sidebar-new-folder-btn"
+                            >
+                              建立
+                            </button>
+                          </form>
+                        )}
+                        {childFolders.map((cf) => renderFolderNode(cf, depth + 1, nextVisited))}
+                        {folderDocs.map((doc) => (
+                          <div
+                            key={doc.id}
+                            draggable={true}
+                            onDragStart={(e) => {
+                              updateDragItem({ type: 'doc', id: doc.id, folderId: f.id });
+                              e.dataTransfer?.setData('text/plain', `doc:${doc.id}`);
+                            }}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => handleDropOnDoc(e as any, doc)}
+                            class={`nraft-sidebar__doc-item ${doc.id === currentDocId && activeView.value === 'editor' ? 'nraft-sidebar__doc-item--active' : ''}`}
+                            onClick={() => {
+                              onSelectDoc(doc.id);
+                              activeView.value = 'editor';
+                              closeSidebarIfMobile();
+                            }}
+                            onContextMenu={(e) => handleDocContextMenu(e, doc)}
+                            title={doc.title || '無標題文件'}
+                          >
+                            <span class="doc-icon">
+                              <FileTextIcon size={13} class="nui-nav-svg" />
+                            </span>
+                            <span class="doc-title">{doc.title || '無標題文件'}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              };
 
-                      {allTags.length === 0 && !queryTrimmed && (
-                        <div class="popover-empty-hint">尚無標籤，在上方輸入並按 Enter 建立</div>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
+              const topLevelFolders = cleanFolders.filter(
+                (f) => !f.parentId || f.parentId === 'folder-root' || !folderIdSet.has(f.parentId)
+              );
+              const nodes = topLevelFolders.map((f) => renderFolderNode(f, 0, new Set()));
+
+              // 標記所有從頂層可達的資料夾，區分「正常收合未渲染的子資料夾」與「真正無法連回頂層的環狀孤島」
+              const reachableFromTop = new Set<string>();
+              const markReachable = (startIds: string[]) => {
+                const queue = [...startIds];
+                while (queue.length > 0) {
+                  const currId = queue.shift()!;
+                  if (reachableFromTop.has(currId)) continue;
+                  reachableFromTop.add(currId);
+                  for (const cf of cleanFolders) {
+                    if (cf.parentId === currId && !reachableFromTop.has(cf.id)) {
+                      queue.push(cf.id);
+                    }
+                  }
+                }
+              };
+              markReachable(topLevelFolders.map((f) => f.id));
+
+              for (const f of cleanFolders) {
+                if (!reachableFromTop.has(f.id)) {
+                  nodes.push(renderFolderNode(f, 0, new Set()));
+                }
+              }
+              return nodes;
+            })()}
+          </div>
+
+          {/* 標籤區塊 */}
+          <div class="nraft-sidebar__section nraft-sidebar__section--tags">
+            <div
+              class="nraft-sidebar__section-header nraft-sidebar__section-header--clickable"
+              onClick={() => setShowTagSearchPopover(!showTagSearchPopover)}
+            >
+              <span class="section-title">標籤</span>
+              <button
+                type="button"
+                class="nraft-sidebar__section-action-btn nraft-sidebar__section-plus-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowTagSearchPopover(!showTagSearchPopover);
+                }}
+                title="搜尋或新增標籤"
+                aria-label="搜尋或新增標籤"
+              >
+                <PlusIcon size={13} />
+              </button>
             </div>
-          )}
+            {allWorkspaceTags.length === 0 && (
+              <div
+                class="section-hint section-hint--clickable"
+                onClick={() => setShowTagSearchPopover(!showTagSearchPopover)}
+              >
+                訂選你的重要標籤以便快速存取
+              </div>
+            )}
 
-          {/* 既有標籤常駐列表 */}
-          {(() => {
-            const tagSet = new Set<string>(customWorkspaceTags.value);
-            activeDocsList.forEach((d) => {
-              (d.tags || []).forEach((t) => {
-                if (t) tagSet.add(t);
-              });
-            });
-            const allTags = Array.from(tagSet);
-            return allTags.map((tag) => {
+            {/* 懸浮標籤搜尋/選擇面板 */}
+            {showTagSearchPopover && (
+              <div class="nui-tag-search-popover" onClick={(e) => e.stopPropagation()}>
+                <div class="popover-drag-handle-bar" />
+                <div class="popover-search-row">
+                  <span class="search-icon">
+                    <SearchIcon size={14} />
+                  </span>
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="搜尋標籤"
+                    value={tagFilterQuery}
+                    onInput={(e) => setTagFilterQuery((e.target as HTMLInputElement).value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const cleaned = tagFilterQuery.trim().replace(/^#+/, '');
+                        if (cleaned) {
+                          addWorkspaceTag(cleaned);
+                          handleSelectTag(cleaned);
+                          setTagFilterQuery('');
+                        }
+                      } else if (e.key === 'Escape') {
+                        setShowTagSearchPopover(false);
+                      }
+                    }}
+                    class="popover-search-input"
+                  />
+                </div>
+
+                <div class="popover-tags-list">
+                  {(() => {
+                    let filteredTags = allWorkspaceTags;
+                    if (tagFilterQuery.trim()) {
+                      const q = tagFilterQuery.trim().toLowerCase().replace(/^#+/, '');
+                      filteredTags = filteredTags.filter((t) => t.toLowerCase().includes(q));
+                    }
+
+                    const queryTrimmed = tagFilterQuery.trim().replace(/^#+/, '');
+                    const exactMatch = filteredTags.some((t) => t.toLowerCase() === queryTrimmed.toLowerCase());
+
+                    return (
+                      <Fragment>
+                        {filteredTags.map((tag) => {
+                          const isCurrent = activeTag.value === tag;
+                          return (
+                            <div
+                              key={tag}
+                              class={`popover-tag-item ${isCurrent ? 'popover-tag-item--active' : ''}`}
+                              onClick={() => handleSelectTag(tag)}
+                            >
+                              <span class="popover-checkbox-icon">{isCurrent ? '☑' : '☐'}</span>
+                              <span class="popover-tag-name">{tag}</span>
+                            </div>
+                          );
+                        })}
+
+                        {queryTrimmed && !exactMatch && (
+                          <div
+                            class="popover-tag-item popover-tag-item--create"
+                            onClick={() => {
+                              addWorkspaceTag(queryTrimmed);
+                              handleSelectTag(queryTrimmed);
+                              setTagFilterQuery('');
+                            }}
+                          >
+                            <span class="popover-checkbox-icon">+</span>
+                            <span class="popover-tag-name">建立 #{queryTrimmed}</span>
+                          </div>
+                        )}
+
+                        {filteredTags.length === 0 && !queryTrimmed && (
+                          <div class="popover-empty-hint">尚無標籤，在上方輸入並按 Enter 建立</div>
+                        )}
+                      </Fragment>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {/* 既有標籤常駐列表 */}
+            {allWorkspaceTags.map((tag) => {
               const isTagActive =
                 activeView.value === 'explorer' &&
                 (activeFolderId.value === `tag:${tag}` || activeTag.value === tag);
@@ -1846,231 +1861,113 @@ export function Sidebar({
                   key={tag}
                   class={`nraft-sidebar__folder-row nraft-sidebar__tag-row ${isTagActive ? 'active' : ''}`}
                   onClick={() => handleSelectTag(tag)}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                   title={`檢視所有套用 #${tag} 標籤的文件`}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                    <span class="tag-hash-icon" style={{ color: '#059669', fontWeight: 700, fontSize: '13px' }}>#</span>
-                    <span class="folder-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {tag}
-                    </span>
+                  <div class="nraft-sidebar__folder-row-main">
+                    <span class="tag-hash-icon">#</span>
+                    <span class="folder-name">{tag}</span>
                   </div>
                   {count > 0 && (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        color: '#71717a',
-                        background: 'rgba(0,0,0,0.05)',
-                        borderRadius: '10px',
-                        padding: '1px 6px',
-                      }}
-                    >
-                      {count}
-                    </span>
+                    <span class="folder-doc-count">{count}</span>
                   )}
                 </div>
               );
-            });
-          })()}
-        </div>
-
-        {/* 知識視覺化入口 (知識圖譜 / 心智圖，使用獨立 class 以維護主導航列規範) */}
-        <div class="nraft-sidebar__section nraft-sidebar__viz-tools">
-          <div class="nraft-sidebar__section-header">
-            <span class="section-title">知識視覺化</span>
+            })}
           </div>
-          <div class="nraft-sidebar__viz-grid">
-            <button
-              type="button"
-              class={`nraft-sidebar__viz-btn ${activeView.value === 'graph' ? 'active' : ''}`}
-              data-testid="sidebar-viz-graph"
-              onClick={() => handleOpenVisualizationView('graph')}
-              title="開啟工作區雙向連結知識圖譜"
-            >
-              <svg class="nui-nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="6" cy="6" r="3" />
-                <circle cx="18" cy="6" r="3" />
-                <circle cx="12" cy="18" r="3" />
-                <line x1="8.5" y1="7.5" x2="15.5" y2="6.5" />
-                <line x1="7.2" y1="8.7" x2="10.8" y2="15.3" />
-                <line x1="16.8" y1="8.7" x2="13.2" y2="15.3" />
-              </svg>
-              <span>知識圖譜</span>
-            </button>
-            <button
-              type="button"
-              class={`nraft-sidebar__viz-btn ${activeView.value === 'mindmap' ? 'active' : ''}`}
-              data-testid="sidebar-viz-mindmap"
-              onClick={() => handleOpenVisualizationView('mindmap')}
-              title="開啟工作區層級心智圖"
-            >
-              <svg class="nui-nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="2" y="9" width="6" height="6" rx="1.5" />
-                <rect x="16" y="3" width="6" height="5" rx="1.2" />
-                <rect x="16" y="10" width="6" height="4" rx="1.2" />
-                <rect x="16" y="16" width="6" height="5" rx="1.2" />
-                <path d="M8 12h4m0-6.5v13m0-13h4m-4 6.5h4m-4 6.5h4" />
-              </svg>
-              <span>心智圖</span>
-            </button>
-          </div>
-        </div>
-      </div>
 
-      {/* 側邊欄最底端：三個小工具圖示與登出按鈕 */}
-      <div class="nraft-sidebar__nui-bottom-bar">
-        <div class="nui-bottom-icons">
-          <span
-            class="tool-icon"
-            title="電腦桌面版 (PWA 獨立視窗安裝)"
-            data-testid="sidebar-desktop-app-btn"
-            onClick={handleOpenDesktopApp}
-            style={{ cursor: 'pointer' }}
-          >
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-              <line x1="8" y1="21" x2="16" y2="21" />
-              <line x1="12" y1="17" x2="12" y2="21" />
-            </svg>
-          </span>
-          <span
-            class="tool-icon"
-            title={isBackingUp ? '正在產生工作區備份...' : '下載工作區完整 JSON 備份'}
-            data-testid="sidebar-download-backup-btn"
-            onClick={handleDownloadBackup}
-            style={{ cursor: isBackingUp ? 'wait' : 'pointer', opacity: isBackingUp ? 0.55 : 1 }}
-          >
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-          </span>
-          <span
-            class="tool-icon"
-            title="團隊協作與邀請成員"
-            onClick={() => {
-              setShowMembersModal(true);
-              showWorkspaceMembersModal.value = true;
-            }}
-            style={{ cursor: 'pointer' }}
-          >
-            <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-            </svg>
-          </span>
-        </div>
-        <button
-          class="nui-logout-btn"
-          title="登出"
-          onClick={(e) => {
-            e.preventDefault();
-            clearAuthSession();
-          }}
-        >
-          登出
-        </button>
-      </div>
-
-      {/* 空間成員管理與 Email 邀請彈窗 */}
-      {(showMembersModal || showWorkspaceMembersModal.value) && (
-        <WorkspaceMembersModal
-          workspace={currentWsObj || null}
-          currentWorkspaceId={currentWorkspaceId}
-          onClose={() => {
-            setShowMembersModal(false);
-            showWorkspaceMembersModal.value = false;
-          }}
-          onMembersUpdated={() => loadWorkspaces()}
-        />
-      )}
-
-      {/* 電腦桌面版安裝引導彈窗 (PWA / 獨立視窗快捷方式) */}
-      {showDesktopAppModal && (
-        <div
-          class="nui-modal-overlay nui-modal-overlay--topmost"
-          onClick={() => setShowDesktopAppModal(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 12000,
-          }}
-        >
-          <div
-            class="nraft-desktop-app-modal"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: 'min(420px, 92vw)',
-              borderRadius: '14px',
-              padding: '20px 22px',
-              background: 'var(--bg-elevated, #ffffff)',
-              border: '1px solid var(--border-subtle, rgba(0,0,0,0.08))',
-              boxShadow: '0 24px 64px rgba(0,0,0,0.24)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700 }}>安裝 Nraft.do 電腦桌面版</h3>
-              <button
-                type="button"
-                onClick={() => setShowDesktopAppModal(false)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: '15px', color: '#71717a' }}
-                aria-label="關閉"
-              >
-                ✕
-              </button>
+          {/* 知識視覺化入口 (知識圖譜 / 心智圖) */}
+          <div class="nraft-sidebar__section nraft-sidebar__viz-tools">
+            <div class="nraft-sidebar__section-header">
+              <span class="section-title">知識視覺化</span>
             </div>
-            <p style={{ fontSize: '13px', lineHeight: 1.6, color: '#64748b', margin: '0 0 12px' }}>
-              將 Nraft.do 安裝為獨立桌面視窗應用程式，獲得無網址列專注寫作與離線快取體驗：
-            </p>
-            <ul style={{ margin: '0 0 16px', paddingLeft: '18px', fontSize: '12.5px', lineHeight: 1.7, color: 'inherit' }}>
-              <li><strong>Chrome / Edge (macOS・Windows)：</strong>點擊網址列右側「安裝」圖示，或選單「儲存並分享 → 安裝 Nraft.do」。</li>
-              <li><strong>Safari (macOS)：</strong>選單「檔案 → 加入 Dock」。</li>
-            </ul>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            <div class="nraft-sidebar__viz-grid">
               <button
                 type="button"
-                onClick={() => {
-                  const url = window.location.origin;
-                  navigator.clipboard?.writeText(url).then(() => {
-                    toastMessage.value = { text: '已複製 Nraft.do 桌面安裝網址', url };
-                  }).catch(() => {});
-                }}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(113,113,122,0.28)',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  fontSize: '12.5px',
-                }}
+                class={`nraft-sidebar__viz-btn ${activeView.value === 'graph' ? 'active' : ''}`}
+                data-testid="sidebar-viz-graph"
+                onClick={() => handleOpenVisualizationView('graph')}
+                title="開啟工作區雙向連結知識圖譜"
               >
-                複製網址
+                <GraphIcon size={15} class="nui-nav-svg" />
+                <span>知識圖譜</span>
               </button>
               <button
                 type="button"
-                onClick={() => setShowDesktopAppModal(false)}
-                style={{
-                  padding: '7px 14px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'var(--accent-color, #2080f0)',
-                  color: '#ffffff',
-                  cursor: 'pointer',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                }}
+                class={`nraft-sidebar__viz-btn ${activeView.value === 'mindmap' ? 'active' : ''}`}
+                data-testid="sidebar-viz-mindmap"
+                onClick={() => handleOpenVisualizationView('mindmap')}
+                title="開啟工作區層級心智圖"
               >
-                完成
+                <MindmapIcon size={15} class="nui-nav-svg" />
+                <span>心智圖</span>
               </button>
             </div>
           </div>
         </div>
-      )}
+
+        {/* 側邊欄最底端：精緻工具列（保留工作區設定／桌面版／備份／邀請／登出） */}
+        <div class="nraft-sidebar__nui-bottom-bar">
+          <div class="nui-bottom-icons">
+            <button
+              type="button"
+              class="tool-icon"
+              title="工作區設定"
+              aria-label="工作區設定"
+              onClick={handleOpenSettings}
+            >
+              <SettingsIcon size={16} class="nui-nav-svg" />
+            </button>
+            <button
+              type="button"
+              class="tool-icon"
+              title="電腦桌面版 (PWA 獨立視窗安裝)"
+              aria-label="電腦桌面版"
+              data-testid="sidebar-desktop-app-btn"
+              onClick={handleOpenDesktopApp}
+            >
+              <svg class="nui-nav-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+                <line x1="8" y1="21" x2="16" y2="21" />
+                <line x1="12" y1="17" x2="12" y2="21" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class={`tool-icon ${isBackingUp ? 'is-loading' : ''}`}
+              title={isBackingUp ? '正在產生工作區備份...' : '下載工作區完整 JSON 備份'}
+              aria-label="下載工作區完整備份"
+              data-testid="sidebar-download-backup-btn"
+              onClick={handleDownloadBackup}
+            >
+              <DownloadIcon size={16} class="nui-nav-svg" />
+            </button>
+            <button
+              type="button"
+              class="tool-icon"
+              title="團隊協作與邀請成員"
+              aria-label="團隊協作與邀請成員"
+              onClick={() => {
+                setShowMembersModal(true);
+                showWorkspaceMembersModal.value = true;
+              }}
+            >
+              <UsersIcon size={16} class="nui-nav-svg" />
+            </button>
+          </div>
+          <button
+            type="button"
+            class="nui-logout-btn"
+            title="登出"
+            onClick={(e) => {
+              e.preventDefault();
+              clearAuthSession();
+            }}
+          >
+            登出
+          </button>
+        </div>
+
+        {renderModals()}
       </aside>
     </Fragment>
   );

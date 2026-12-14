@@ -1,8 +1,10 @@
 import { h } from 'preact';
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { ApiService } from '../../services/api';
 import { toastMessage } from '../../state/ui';
 import { WorkspaceItem } from '../../types';
+import { CloseIcon, HomeIcon, UsersIcon } from '../Common/LineIcons';
+import { FolderIcon } from '../Common/FolderIcon';
 
 interface CreateWorkspaceModalProps {
   onClose: () => void;
@@ -13,6 +15,16 @@ export function CreateWorkspaceModal({ onClose, onWorkspaceCreated }: CreateWork
   const [name, setName] = useState('');
   const [type, setType] = useState<'personal' | 'team'>('team');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, isSubmitting]);
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
@@ -37,65 +49,82 @@ export function CreateWorkspaceModal({ onClose, onWorkspaceCreated }: CreateWork
   };
 
   return (
-    <div class="nui-modal-overlay nui-modal-overlay--topmost nui-create-ws-overlay" onClick={onClose}>
-      <div class="nui-modal-card nui-create-ws-modal" onClick={(e) => e.stopPropagation()}>
+    <div
+      class="nui-modal-overlay nui-modal-overlay--topmost nui-create-ws-overlay"
+      onClick={() => !isSubmitting && onClose()}
+    >
+      <div
+        class="nui-modal-card nui-create-ws-modal"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="建立新工作區空間"
+      >
+        <div class="nui-modal-sheet-handle" aria-hidden="true" />
+
         <div class="nui-modal-header">
-          <div class="nui-modal-header__title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span class="header-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-              </svg>
+          <div class="nui-modal-header__title">
+            <span class="header-icon" aria-hidden="true">
+              <FolderIcon size={19} />
             </span>
             <span>建立新工作區空間</span>
           </div>
-          <button class="nui-modal-close-btn" onClick={onClose} title="關閉">✕</button>
+          <button
+            type="button"
+            class="nui-modal-close-btn"
+            onClick={() => !isSubmitting && onClose()}
+            title="關閉"
+            aria-label="關閉"
+            disabled={isSubmitting}
+          >
+            <CloseIcon size={16} />
+          </button>
         </div>
 
         <form onSubmit={handleSubmit} class="nui-create-ws-form">
           {/* 空間類型選擇 (個人空間 vs 團隊工作區) */}
           <div class="ws-form-group">
             <label class="ws-form-label">空間類型：</label>
-            <div class="ws-type-selector">
-              <div
+            <div class="ws-type-selector" role="radiogroup" aria-label="空間類型">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={type === 'team'}
                 class={`ws-type-card ${type === 'team' ? 'active' : ''}`}
                 onClick={() => setType('team')}
               >
-                <span class="type-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                  </svg>
+                <span class="type-icon" aria-hidden="true">
+                  <UsersIcon size={19} />
                 </span>
                 <div class="type-info">
                   <span class="type-title">團隊工作區 (推薦)</span>
                   <span class="type-desc">可透過 Email 邀請成員協同編輯與管理</span>
                 </div>
-              </div>
+              </button>
 
-              <div
+              <button
+                type="button"
+                role="radio"
+                aria-checked={type === 'personal'}
                 class={`ws-type-card ${type === 'personal' ? 'active' : ''}`}
                 onClick={() => setType('personal')}
               >
-                <span class="type-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                    <polyline points="9 22 9 12 15 12 15 22" />
-                  </svg>
+                <span class="type-icon" aria-hidden="true">
+                  <HomeIcon size={19} />
                 </span>
                 <div class="type-info">
                   <span class="type-title">個人獨立空間</span>
                   <span class="type-desc">僅供您個人記錄與獨立整理</span>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
 
           {/* 輸入名稱 */}
           <div class="ws-form-group">
-            <label class="ws-form-label">空間名稱：</label>
+            <label class="ws-form-label" for="create-ws-name-input">空間名稱：</label>
             <input
+              id="create-ws-name-input"
               type="text"
               class="ws-name-input"
               placeholder="例如：AI 產品研發小組、行銷專案庫..."
@@ -106,7 +135,7 @@ export function CreateWorkspaceModal({ onClose, onWorkspaceCreated }: CreateWork
           </div>
 
           <div class="ws-modal-actions">
-            <button type="button" class="nui-cancel-btn" onClick={onClose}>
+            <button type="button" class="nui-cancel-btn" onClick={onClose} disabled={isSubmitting}>
               取消
             </button>
             <button type="submit" class="nui-submit-btn" disabled={isSubmitting || !name.trim()}>

@@ -6,6 +6,7 @@ import { currentDoc, currentDocRole, workspaceMeta, sharedDocsCache, ensureSubDo
 import { isSharedDocView } from '../../state/ui';
 import { cleanCardTitle, getCardRealExcerpt, resolveCardBackground } from '../../utils/cardDocHelper';
 import { renderInlineMarkdown } from '../../utils/inlineMarkdown';
+import { CloseIcon } from '../Common/LineIcons';
 
 interface CardBlockItemProps {
   block: Block;
@@ -89,26 +90,37 @@ export function CardBlockItem({
     return (
       <div
         class="nraft-subpage-card__actions"
-        style={{ position: 'absolute', top: '8px', right: '8px', display: 'flex', gap: '4px', zIndex: 5 }}
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           class="nraft-subpage-card__action-btn"
           title={isExpanded ? '收合折疊內容' : '展開折疊內容'}
+          aria-label={isExpanded ? '收合折疊內容' : '展開折疊內容'}
           onClick={handleToggleExpand}
-          style={{ background: 'rgba(0,0,0,0.06)', border: 'none', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontSize: '11px' }}
         >
-          {isExpanded ? '▲' : '▼'}
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            {isExpanded ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+          </svg>
         </button>
         <button
           type="button"
           class="nraft-subpage-card__action-btn"
           title="取消卡片化，還原為段落文字"
+          aria-label="取消卡片化，還原為段落文字"
           onClick={handleUnwrap}
-          style={{ background: 'rgba(0,0,0,0.06)', border: 'none', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontSize: '11px' }}
         >
-          ✕
+          <CloseIcon size={13} />
         </button>
       </div>
     );
@@ -160,7 +172,7 @@ export function CardBlockItem({
         }}
         title="點擊進入此卡片"
       >
-        <div class="nui-rich-card__icon-circle" style={{ background: backgroundGradient, color: '#fff' }}>
+        <div class="nui-rich-card__icon-circle" style={{ background: backgroundGradient }}>
           {defaultIconSvg}
         </div>
         <div class="nui-rich-card__title" title={displayTitle}>
@@ -294,7 +306,7 @@ export function CardBlockItem({
         }}
         title="點擊進入此卡片"
       >
-        <div class="nui-rich-card__title" style={{ fontSize: '15px' }} title={displayTitle}>
+        <div class="nui-rich-card__title nui-rich-card__title--plain" title={displayTitle}>
           {displayTitle}
         </div>
         {isExpanded && displayExcerpt && displayExcerpt !== '目前沒有內容' && (

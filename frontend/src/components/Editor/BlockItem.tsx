@@ -16,6 +16,7 @@ import { currentDocRole } from '../../state/docs';
 import { ApiService } from '../../services/api';
 import { isSafeMediaUrl, renderInlineMarkdown, serializeDomToMarkdown } from '../../utils/inlineMarkdown';
 import { processEditorImageFile } from '../../utils/aiImageHelper';
+import { DownloadIcon } from '../Common/LineIcons';
 
 interface BlockItemProps {
   block: Block;
@@ -978,7 +979,7 @@ function BlockItemImpl({
             </button>
           </div>
         )}
-        <div class="nraft-block-item__content" style={{ width: '100%' }}>
+        <div class="nraft-block-item__content nraft-block-item__content--full">
           {readOnly && allowSocial && (
             <BlockSocialHoverActions
               blockId={block.id}
@@ -1062,7 +1063,7 @@ function BlockItemImpl({
       }}
     >
       {!readOnly && block.type !== 'page_break' && (
-        <div class="nraft-block-item__handle-wrap" style={{ position: 'relative' }}>
+        <div class="nraft-block-item__handle-wrap">
           <div
             class="nraft-block-item__handle"
             title="點擊選取區塊或按住拖曳移動"
@@ -1307,7 +1308,7 @@ function BlockItemImpl({
                   ref={imageFileInputRef}
                   type="file"
                   accept="image/*"
-                  style={{ display: 'none' }}
+                  class="nraft-sr-hidden-input"
                   onChange={handleLocalImageFileChange}
                 />
               )}
@@ -1628,10 +1629,14 @@ function BlockItemImpl({
                         a.click();
                         setTimeout(() => URL.revokeObjectURL(url), 100);
                       })
-                      .catch(() => alert('下載失敗，請稍後再試'));
+                      .catch(() => {
+                        toastMessage.value = { text: '下載失敗，請稍後再試' };
+                      });
                   }
                 }}
-              >↓</button>
+              >
+                <DownloadIcon size={14} />
+              </button>
             </div>
           );
         })()}
@@ -1892,7 +1897,7 @@ function CalloutPickerPopover({
           </button>
         ))}
       </div>
-      <div class="picker-section-title" style={{ marginTop: '8px' }}>背景色彩</div>
+      <div class="picker-section-title picker-section-title--spaced">背景色彩</div>
       <div class="picker-colors-grid">
         {CALLOUT_COLORS.map((c) => (
           <button

@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useMemo } from 'preact/hooks';
 import { Block } from '../../types';
 import { escapeHtml } from '../../utils/inlineMarkdown';
 import { playUISound } from '../../utils/soundHaptics';
+import { CheckIcon, CopyIcon, ChevronDownIcon } from '../Common/LineIcons';
 
 interface CodeBlockItemProps {
   block: Block;
@@ -321,30 +322,36 @@ export function CodeBlockItem({
         }, 10);
       }}
     >
-      {/* 1. 頂部語言標籤與控制列 */}
+      {/* 1. 頂部語言控制膠囊與複製按鈕 */}
       <div class="nui-code-block-header" onClick={(e) => e.stopPropagation()}>
         <div class="nui-code-block-header__left">
-          <span class="nui-code-block-badge">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="16 18 22 12 16 6" />
-              <polyline points="8 6 2 12 8 18" />
-            </svg>
-            <span class="badge-lang-name">{effectiveLang.toUpperCase()}</span>
-          </span>
+          <div class="nui-code-lang-pill">
+            <span class="nui-code-block-badge" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 18 22 12 16 6" />
+                <polyline points="8 6 2 12 8 18" />
+              </svg>
+              <span class="badge-lang-name">{effectiveLang.toUpperCase()}</span>
+            </span>
 
-          <select
-            class="nui-code-lang-select"
-            value={selectedLang}
-            onChange={handleLangChange}
-            disabled={readOnly}
-            title="選擇程式語言"
-          >
-            {SUPPORTED_LANGUAGES.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.label}
-              </option>
-            ))}
-          </select>
+            <select
+              class="nui-code-lang-select"
+              value={selectedLang}
+              onChange={handleLangChange}
+              disabled={readOnly}
+              title="選擇程式語言"
+              aria-label="選擇程式語言"
+            >
+              {SUPPORTED_LANGUAGES.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.id === 'auto' ? `自動 (${effectiveLang.toUpperCase()})` : l.label}
+                </option>
+              ))}
+            </select>
+            <span class="nui-code-lang-pill__caret" aria-hidden="true">
+              <ChevronDownIcon size={12} />
+            </span>
+          </div>
         </div>
 
         <div class="nui-code-block-header__right">
@@ -353,20 +360,16 @@ export function CodeBlockItem({
             class={`nui-code-copy-btn ${copied ? 'is-copied' : ''}`}
             onClick={handleCopyCode}
             title="複製程式碼至剪貼簿"
+            aria-label={copied ? '已複製程式碼' : '複製程式碼'}
           >
             {copied ? (
               <>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
+                <CheckIcon size={13} />
                 <span>已複製</span>
               </>
             ) : (
               <>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
+                <CopyIcon size={13} />
                 <span>複製代碼</span>
               </>
             )}

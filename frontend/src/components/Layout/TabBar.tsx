@@ -14,6 +14,7 @@ import {
   applyThemeAndAccent,
   sidebarCollapsed,
   leftSidebarWidth,
+  DESKTOP_SIDEBAR_RAIL_WIDTH,
   inspectorSidebarWidth,
   showAISidebar,
   aiSidebarWidth,
@@ -39,6 +40,21 @@ import {
 import { AppTab } from '../../state/ui';
 import { ApiService } from '../../services/api';
 import { FolderIcon } from '../Common/FolderIcon';
+import {
+  ChevronRightIcon,
+  ChevronLeftIcon,
+  ChevronDownIcon,
+  FileTextIcon,
+  SidebarToggleIcon,
+  SearchIcon,
+  CloseIcon,
+  OutlineListIcon,
+  SunIcon,
+  MoonIcon,
+  MessageSquareIcon,
+  CheckIcon,
+  ShareIcon,
+} from '../Common/LineIcons';
 import { NotificationBell } from './NotificationPopover';
 
 interface TabBarProps {
@@ -55,23 +71,12 @@ interface TabBarProps {
 export function BreadcrumbChevron() {
   return (
     <span class="nraft-breadcrumb-separator" aria-hidden="true">
-      <svg
-        width="13"
-        height="13"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <polyline points="9 18 15 12 9 6" />
-      </svg>
+      <ChevronRightIcon size={13} strokeWidth={2} />
     </span>
   );
 }
 
-export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBarProps) {
+export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewTab, onSelectDoc }: TabBarProps) {
   const tabs = openTabs.value;
   const currentId = activeTabId.value;
   const activeTab = tabs.find((t) => t.id === currentId);
@@ -186,45 +191,10 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
     return workspaceMeta.value?.folders?.find((f) => f.id === folderId) || null;
   })();
 
-  const getTabIcon = (tab: AppTab) => {
-    switch (tab.type) {
-      case 'all':
-        return (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-          </svg>
-        );
-      case 'folders':
-        return (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-          </svg>
-        );
-      case 'shared':
-        return (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-        );
-      case 'doc':
-      default:
-        return (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-          </svg>
-        );
-    }
-  };
-
   // 計算桌面／平板編輯模式下，下方文件內容區塊 (.nraft-editor-workspace) 相對於全寬頂欄的左右佔位偏移
-  // 讓頂部麵包屑精準水平置中對齊於下方文件內容區塊中軸，並隨左右側邊欄展開／收起／拖曳即時同步
+  // 讓頂部麵包屑精準水平置中對齊於下方文件內容區塊中軸，並隨左右側邊欄展開／收起（D3: 68px Mini Rail + 6px = 74px）／拖曳即時同步
   const leftDocCanvasOffset = isDesktop.value
-    ? (sidebarCollapsed.value ? 12 : leftSidebarWidth.value + 6)
+    ? (sidebarCollapsed.value ? DESKTOP_SIDEBAR_RAIL_WIDTH + 6 : leftSidebarWidth.value + 6)
     : 12;
   const isRightDocPanelOpen = showFormatPanel.value && !isSharedDocView.value && !isMobile.value;
   const isAiDocPanelOpen = showAISidebar.value && !isSharedDocView.value && !isMobile.value;
@@ -266,10 +236,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
         title="所有文件"
       >
         <span class="nraft-breadcrumb-item__icon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-          </svg>
+          <FileTextIcon size={15} />
         </span>
         <span class="nraft-breadcrumb-item__text">所有文件</span>
       </div>
@@ -329,10 +296,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
             }}
           >
             <span class="nraft-breadcrumb-item__icon">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
+              <FileTextIcon size={15} />
             </span>
             <span class="nraft-breadcrumb-item__text">{crumb.title}</span>
           </div>
@@ -354,13 +318,9 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
               const editorEl = document.querySelector('.nraft-editor');
               if (editorEl) editorEl.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            style={{ cursor: 'pointer' }}
           >
             <span class="nraft-breadcrumb-item__icon">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
+              <FileTextIcon size={15} />
             </span>
             <span class="nraft-breadcrumb-item__text">
               {cleanTitle}
@@ -377,7 +337,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
         {/* 手機端專屬左側導航：編輯器顯示 ‹ 返回 + 大綱目錄開關；子資料夾顯示 ‹ 返回首頁；其餘視圖顯示側邊欄抽屜開關 */}
         {isMobile.value ? (
           isEditorMode ? (
-            <div class="nraft-tabbar__mobile-left-group" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <div class="nraft-tabbar__mobile-left-group">
               <button
                 type="button"
                 class="nui-mobile-back-btn"
@@ -388,9 +348,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                   activeView.value = 'explorer';
                 }}
               >
-                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
+                <ChevronLeftIcon size={20} strokeWidth={2.1} />
               </button>
               <button
                 type="button"
@@ -409,14 +367,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                   }
                 }}
               >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="8" y1="6" x2="21" y2="6" />
-                  <line x1="8" y1="12" x2="21" y2="12" />
-                  <line x1="8" y1="18" x2="21" y2="18" />
-                  <line x1="3" y1="6" x2="3.01" y2="6" />
-                  <line x1="3" y1="12" x2="3.01" y2="12" />
-                  <line x1="3" y1="18" x2="3.01" y2="18" />
-                </svg>
+                <OutlineListIcon size={17} />
               </button>
             </div>
           ) : isExplorerMode && mobileExplorerView.value !== 'home' ? (
@@ -430,9 +381,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                 mobileExplorerView.value = 'home';
               }}
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="15 18 9 12 15 6" />
-              </svg>
+              <ChevronLeftIcon size={20} strokeWidth={2.1} />
             </button>
           ) : (
             <button
@@ -446,16 +395,14 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                 sidebarCollapsed.value = !sidebarCollapsed.value;
               }}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
-                <line x1="9" y1="3" x2="9" y2="21" />
-              </svg>
+              <SidebarToggleIcon size={18} />
             </button>
           )
         ) : (
           /* 桌面端常規 Logo 與側邊欄展開開關 */
           <Fragment>
             <button
+              type="button"
               class="nraft-tabbar__logo-btn"
               title="返回主界面 (所有文件)"
               onClick={() => {
@@ -489,15 +436,13 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
 
             {/* 全域左上角固定側邊欄開關按鈕 */}
             <button
+              type="button"
               class="nui-header-icon-circle-btn nui-sidebar-toggle-btn nui-sidebar-toggle-btn--tabbar nraft-tabbar__hamburger-btn"
               onClick={() => (sidebarCollapsed.value = !sidebarCollapsed.value)}
-              title={sidebarCollapsed.value ? "展開側邊欄" : "收起側邊欄"}
-              aria-label={sidebarCollapsed.value ? "展開側邊欄" : "收起側邊欄"}
+              title={sidebarCollapsed.value ? '展開側邊欄' : '收起側邊欄'}
+              aria-label={sidebarCollapsed.value ? '展開側邊欄' : '收起側邊欄'}
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
-                <line x1="9" y1="3" x2="9" y2="21" />
-              </svg>
+              <SidebarToggleIcon size={17} />
             </button>
           </Fragment>
         )}
@@ -511,14 +456,9 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
               title="快速搜尋文件 (Cmd+K)"
             >
               {isMobile.value && mobileExplorerView.value === 'folder' && currentFolder ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="search-lens">
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                </svg>
+                <FolderIcon icon={currentFolder.icon} color={currentFolder.color} size={15} class="search-lens" />
               ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="search-lens">
-                  <circle cx="11" cy="11" r="8" />
-                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
+                <SearchIcon size={15} class="search-lens" />
               )}
               <input
                 ref={searchInputRef}
@@ -570,6 +510,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                 )
               ) : (
                 <button
+                  type="button"
                   class="nui-search-clear"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -577,177 +518,70 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                     searchInputRef.current?.focus();
                   }}
                   title="清除搜尋"
+                  aria-label="清除搜尋"
                 >
-                  ✕
+                  <CloseIcon size={12} />
                 </button>
               )}
             </div>
 
-            {/* 512px 懸浮快速開啟 / 全文搜尋面板 (Nraft Quick Open / Search Modal) */}
+            {/* 512px Gemini 24px 圓角懸浮快速開啟 / 全文搜尋浮層 (Quick Open Popover) */}
             {(showQuickOpenModal || (isSearchFocused && searchQuery.value.trim().length > 0)) && (
               <div
-                class="nui-quick-open-modal"
+                class="nui-quick-open-modal nui-quick-open-popover"
                 data-testid="nui-quick-open-modal"
                 onMouseDown={(e) => e.preventDefault()}
-                style={{
-                  position: 'absolute',
-                  top: '44px',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  width: '512px',
-                  maxWidth: '92vw',
-                  maxHeight: '420px',
-                  overflowY: 'auto',
-                  background: 'var(--bg-elevated, #ffffff)',
-                  border: '1px solid var(--border-subtle, rgba(0,0,0,0.08))',
-                  borderRadius: '14px',
-                  boxShadow: '0 20px 48px rgba(0, 0, 0, 0.18)',
-                  padding: '8px',
-                  zIndex: 9500,
-                }}
               >
-                <div
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted, #71717a)',
-                    padding: '4px 10px 6px',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                  }}
-                >
+                <div class="nui-quick-open-popover__header">
                   <span>{searchQuery.value.trim() ? `搜尋結果 (${quickOpenDocs.length})` : '最近存取的文件'}</span>
-                  <span>↵ 開啟 · ESC 關閉</span>
+                  <span class="nui-quick-open-popover__hint">↵ 開啟 · ESC 關閉</span>
                 </div>
                 {quickOpenDocs.length > 0 ? (
-                  quickOpenDocs.map((doc) => (
-                    <div
-                      key={doc.id}
-                      class="nui-quick-open-item"
-                      onClick={() => {
-                        setShowQuickOpenModal(false);
-                        onSelectDoc?.(doc.id);
-                        activeView.value = 'editor';
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '10px',
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                          <polyline points="14 2 14 8 20 8" />
-                        </svg>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div
-                            class="quick-open-doc-title"
-                            style={{
-                              fontSize: '13px',
-                              fontWeight: 500,
-                              color: 'var(--text-primary, #18181b)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {doc.title || '無標題文件'}
-                          </div>
-                          {doc.excerpt && (
-                            <div
-                              class="quick-open-doc-snippet"
-                              style={{
-                                fontSize: '11.5px',
-                                color: 'var(--text-muted, #71717a)',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {doc.excerpt}
+                  <div class="nui-quick-open-popover__list">
+                    {quickOpenDocs.map((doc) => (
+                      <div
+                        key={doc.id}
+                        class="nui-quick-open-item"
+                        onClick={() => {
+                          setShowQuickOpenModal(false);
+                          onSelectDoc?.(doc.id);
+                          activeView.value = 'editor';
+                        }}
+                      >
+                        <div class="nui-quick-open-item__main">
+                          <span class="nui-quick-open-item__icon" aria-hidden="true">
+                            <FileTextIcon size={15} />
+                          </span>
+                          <div class="nui-quick-open-item__content">
+                            <div class="quick-open-doc-title">
+                              {doc.title || '無標題文件'}
                             </div>
-                          )}
+                            {doc.excerpt && (
+                              <div class="quick-open-doc-snippet">
+                                {doc.excerpt}
+                              </div>
+                            )}
+                          </div>
                         </div>
+                        {doc.tags && doc.tags.length > 0 && (
+                          <span class="nui-quick-open-item__tag">
+                            #{doc.tags[0]}
+                          </span>
+                        )}
                       </div>
-                      {(doc.tags && doc.tags.length > 0) && (
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            color: '#10b981',
-                            background: 'rgba(16, 185, 129, 0.1)',
-                            padding: '1px 6px',
-                            borderRadius: '6px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          #{doc.tags[0]}
-                        </span>
-                      )}
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 ) : (
-                  <div
-                    class="nui-quick-open-empty"
-                    style={{ padding: '18px 12px', textAlign: 'center', fontSize: '12.5px', color: '#71717a' }}
-                  >
+                  <div class="nui-quick-open-empty">
                     找不到符合「{searchQuery.value}」的文件
                   </div>
                 )}
               </div>
             )}
           </div>
-        ) : isEditorMode ? (
+        ) : (
           /* ──────── 2. 文件模式：手機端保留於左側流式區域，桌面／平板改於頂欄主層置中對齊下方文件內容區塊 ──────── */
           isMobile.value ? renderBreadcrumbNav(false) : null
-        ) : (
-          /* ──────── 一般 Tab 模式：關閉按鈕移至右側且僅在 hover 時顯示，左側絕無 X ──────── */
-          <div class="nraft-tabbar__list">
-            {tabs.filter((tab) => tab.type !== 'settings').map((tab) => {
-              const isActive = tab.id === currentId;
-              return (
-                <div
-                  key={tab.id}
-                  class={`nraft-tab ${isActive ? 'nraft-tab--active' : ''}`}
-                  onClick={() => onSelectTab(tab)}
-                  title={tab.title}
-                >
-                  <span class="nraft-tab__icon">{getTabIcon(tab)}</span>
-                  <span class="nraft-tab__title">{tab.title}</span>
-                  {tab.closable && (
-                    <span
-                      class="nraft-tab__close-btn"
-                      title="關閉分頁"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onCloseTab(tab.id);
-                      }}
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                      </svg>
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-
-            <button
-              class="nraft-tabbar__add-btn"
-              title="開啟新分頁 / 建立新筆記"
-              onClick={onNewTab}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
-          </div>
         )}
       </div>
 
@@ -780,23 +614,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
             toastMessage.value = { text: `已切換為${next === 'dark' ? '深色' : '淺色'}主題` };
           };
           const renderThemeIcon = () =>
-            resolvedIsDark ? (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="5" />
-                <line x1="12" y1="1" x2="12" y2="3" />
-                <line x1="12" y1="21" x2="12" y2="23" />
-                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                <line x1="1" y1="12" x2="3" y2="12" />
-                <line x1="21" y1="12" x2="23" y2="12" />
-                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-              </svg>
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-              </svg>
-            );
+            resolvedIsDark ? <SunIcon size={16} /> : <MoonIcon size={16} />;
 
           return isMobile.value ? (
           <Fragment>
@@ -816,11 +634,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                     }
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                    <polyline points="16 6 12 2 8 6" />
-                    <line x1="12" y1="2" x2="12" y2="15" />
-                  </svg>
+                  <ShareIcon size={16} />
                 </button>
                 <button
                   type="button"
@@ -834,9 +648,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                     showFormatPanel.value = opening;
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
+                  <MessageSquareIcon size={16} />
                 </button>
                 <button
                   type="button"
@@ -856,7 +668,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                     }
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
                     <line x1="15" y1="3" x2="15" y2="21" />
                   </svg>
@@ -903,17 +715,12 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
           </Fragment>
         ) : (
           <Fragment>
-            {/* 編輯器模式保留頭像快捷與分享按鈕；一般瀏覽模式精簡為主題／通知／說明 */}
+            {/* 編輯器模式保留頭像快捷與 Gemini Primary Pill 分享按鈕；一般瀏覽模式精簡為主題／通知／說明 */}
             {isEditorMode && (
               <Fragment>
                 <div
                   class="nui-user-avatar-badge"
                   title={`${currentUser.value?.email || '我的帳號'} (在線)`}
-                  style={{
-                    backgroundColor: '#10b981',
-                    color: '#ffffff',
-                    fontWeight: 600,
-                  }}
                   onClick={() => {
                     showWorkspaceSettingsModal.value = true;
                   }}
@@ -928,6 +735,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                 </div>
 
                 <button
+                  type="button"
                   class="nui-header-share-pill-btn"
                   onClick={() => {
                     if (currentDoc.value) {
@@ -938,11 +746,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                   }}
                   title="分享、發佈與協作"
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                    <polyline points="16 6 12 2 8 6" />
-                    <line x1="12" y1="2" x2="12" y2="15" />
-                  </svg>
+                  <ShareIcon size={16} />
                   <span class="nui-header-share-text">分享</span>
                 </button>
               </Fragment>
@@ -962,16 +766,17 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
             {/* 站內通知鈴鐺與到期提醒中心 */}
             <NotificationBell onSelectDoc={onSelectDoc} />
 
-            {/* 說明與支援按鈕（對齊目標介面右上角順序：通知旁提供說明圖示） */}
+            {/* 說明與支援按鈕（對齊目標介面右上角順序：通知旁提供說明圖示，嚴格 16x16 SVG） */}
             {!isEditorMode && (
               <button
+                type="button"
                 class="nui-header-icon-circle-btn nraft-tabbar__icon-btn nui-header-help-btn"
                 title="說明與支援"
                 onClick={() => {
                   toastMessage.value = { text: '歡迎使用 Nraft.do 知識庫！' };
                 }}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="10" />
                   <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
                   <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -979,7 +784,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
               </button>
             )}
 
-            {/* 只有具備右側邊欄的編輯頁面才在右邊出現側邊欄切換按鈕 + 顯示下拉選單（1:1 對齊附圖 1：樣式與檢閱器 / 評論） */}
+            {/* 只有具備右側邊欄的編輯頁面才在右邊出現側邊欄切換按鈕 + 顯示下拉選單（樣式與檢閱器 / 評論） */}
             {isEditorMode && !isSharedDocView.value && (() => {
               const isViewerOnly = currentDocRole.value === 'viewer';
               const isInspectorActive =
@@ -1024,7 +829,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                           : '展開右側面板'
                     }
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
                       <line x1="15" y1="3" x2="15" y2="21" />
                     </svg>
@@ -1043,9 +848,7 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                       setShowRightPanelMenu((prev) => !prev);
                     }}
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
+                    <ChevronDownIcon size={16} />
                   </button>
 
                   {showRightPanelMenu && (
@@ -1070,16 +873,14 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                           }}
                         >
                           <span class="nui-right-sidebar-mode-menu__icon" aria-hidden="true">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                               <path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z" />
                               <path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7" />
                             </svg>
                           </span>
                           <span class="nui-right-sidebar-mode-menu__text">樣式與檢閱器</span>
                           {isInspectorActive && (
-                            <svg class="nui-right-sidebar-mode-menu__check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
+                            <CheckIcon size={14} strokeWidth={2.1} class="nui-right-sidebar-mode-menu__check" />
                           )}
                         </button>
                       )}
@@ -1097,20 +898,14 @@ export function TabBar({ onSelectTab, onCloseTab, onNewTab, onSelectDoc }: TabBa
                         }}
                       >
                         <span class="nui-right-sidebar-mode-menu__icon" aria-hidden="true">
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                            <line x1="8" y1="9" x2="16" y2="9" />
-                            <line x1="8" y1="13" x2="13" y2="13" />
-                          </svg>
+                          <MessageSquareIcon size={15} />
                         </span>
                         <span class="nui-right-sidebar-mode-menu__text">評論</span>
                         {activeDocCommentsCount > 0 && !isCommentsActive && (
                           <span class="nui-right-sidebar-mode-menu__count">{activeDocCommentsCount}</span>
                         )}
                         {isCommentsActive && (
-                          <svg class="nui-right-sidebar-mode-menu__check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
+                          <CheckIcon size={14} strokeWidth={2.1} class="nui-right-sidebar-mode-menu__check" />
                         )}
                       </button>
                     </div>

@@ -66,7 +66,7 @@ import { CardBlockItem } from '../Editor/CardBlockItem';
 import { TableBlockItem } from '../Editor/TableBlockItem';
 import { KanbanBlockItem } from '../Editor/KanbanBlockItem';
 import { createKanbanBlock } from '../../utils/kanbanHelper';
-import { formatBlocksForClipboard, copyTextWithFallback } from '../../utils/inlineMarkdown';
+import { formatBlocksForClipboard, copyTextWithFallback, isSafeMediaUrl } from '../../utils/inlineMarkdown';
 
 export interface ExtractedTask {
   docId: string;
@@ -278,6 +278,8 @@ export function TasksHub({
   const [tasks, setTasks] = useState<ExtractedTask[]>([]);
   const [currentTab, setCurrentTab] = useState<TaskTab>('all');
   const [filterQuery, setFilterQuery] = useState('');
+  const [quickAddTitle, setQuickAddTitle] = useState('');
+  const [quickAddSchedule, setQuickAddSchedule] = useState('今天');
   const [newTaskText, setNewTaskText] = useState('');
   const [newTaskCategory, setNewTaskCategory] = useState<TaskCategoryId>('inbox');
   const [newTaskSchedule, setNewTaskSchedule] = useState('今天');
@@ -1790,43 +1792,58 @@ export function TasksHub({
     setShowNewTaskModal(true);
   };
 
-  // 建立新任務
-  const handleCreateTask = async (openAfterCreate = false) => {
-    if (isCreatingTask) return;
-    const textToCreate = newTaskText.trim() || '新任務';
-    const categoryLabel = getTaskCategoryLabel(newTaskCategory);
-    setNewTaskError(null);
+  // 建立新任務（同時支援彈窗建立與行內快速新增膠囊列，100% 走同一條真實持久化路徑）
+  const handleCreateTask = async (
+    openAfterCreate = false,
+    overrides?: {
+      title?: string;
+      schedule?: string;
+      category?: TaskCategoryId;
+      flag?: boolean;
+      fromQuickBar?: boolean;
+    }
+  ): Promise<boolean> => {
+    if (isCreatingTask) return false;
+    const rawTitle = overrides?.title !== undefined ? overrides.title : newTaskText;
+    const textToCreate = rawTitle.trim() || '新任務';
+    const targetCategory = overrides?.category ?? newTaskCategory;
+    const targetSchedule = overrides?.schedule ?? newTaskSchedule;
+    const targetFlag = overrides?.flag ?? newTaskFlag;
+    const categoryLabel = getTaskCategoryLabel(targetCategory);
+    if (!overrides?.fromQuickBar) {
+      setNewTaskError(null);
+    }
     setIsCreatingTask(true);
 
     try {
       if (!onQuickCreateDoc) {
         const msg = '目前為唯讀或離線預覽模式，無法建立任務';
-        setNewTaskError(msg);
+        if (!overrides?.fromQuickBar) setNewTaskError(msg);
         toastMessage.value = { text: msg };
-        return;
+        return false;
       }
 
       const created = await onQuickCreateDoc(textToCreate);
       if (!created || !created.id) {
         const msg = '建立任務失敗：伺服器未回傳有效文件';
-        setNewTaskError(msg);
+        if (!overrides?.fromQuickBar) setNewTaskError(msg);
         toastMessage.value = { text: msg };
-        return;
+        return false;
       }
 
       const blkId = 'blk-' + Math.random().toString(36).substring(2, 9);
       const now = Date.now();
-      const resolvedScheduledIso = resolveSchedulePresetToIso(newTaskSchedule);
+      const resolvedScheduledIso = resolveSchedulePresetToIso(targetSchedule);
       const updatedDoc: Document = {
         ...created,
         title: textToCreate,
         isTask: true,
         taskStatus: 'todo',
         taskChecked: false,
-        taskCategory: newTaskCategory,
-        taskSchedule: newTaskSchedule,
+        taskCategory: targetCategory,
+        taskSchedule: targetSchedule,
         taskScheduledIso: resolvedScheduledIso,
-        taskFlag: newTaskFlag,
+        taskFlag: targetFlag,
         blocks: [
           {
             id: blkId,
@@ -1835,10 +1852,10 @@ export function TasksHub({
             meta: {
               checked: false,
               taskStatus: 'todo',
-              schedule: newTaskSchedule,
+              schedule: targetSchedule,
               scheduledIso: resolvedScheduledIso,
               category: categoryLabel,
-              flag: newTaskFlag,
+              flag: targetFlag,
             },
           },
         ],
@@ -1860,16 +1877,20 @@ export function TasksHub({
         content: textToCreate,
         status: 'todo',
         checked: false,
-        schedule: newTaskSchedule,
+        schedule: targetSchedule,
         scheduledIso: resolvedScheduledIso,
         category: categoryLabel,
-        flag: newTaskFlag,
+        flag: targetFlag,
         updatedAt: now,
         isStandaloneTask: true,
       };
 
       setTasks((prev) => [newTaskObj, ...prev.filter((t) => t.docId !== updatedDoc.id)]);
-      setShowNewTaskModal(false);
+      if (overrides?.fromQuickBar) {
+        setQuickAddTitle('');
+      } else {
+        setShowNewTaskModal(false);
+      }
       toastMessage.value = { text: `已成功新增任務：「${textToCreate}」` };
 
       if (openAfterCreate) {
@@ -1878,14 +1899,29 @@ export function TasksHub({
         setActiveDetailTask(newTaskObj);
         setTaskBlocks([]);
       }
+      return true;
     } catch (e: any) {
       console.error('建立獨立任務失敗:', e);
       const errText = `建立任務失敗: ${e?.message || '無權限或伺服器異常'}`;
-      setNewTaskError(errText);
+      if (!overrides?.fromQuickBar) setNewTaskError(errText);
       toastMessage.value = { text: errText };
+      return false;
     } finally {
       setIsCreatingTask(false);
     }
+  };
+
+  const handleQuickAddSubmit = () => {
+    const trimmed = quickAddTitle.trim();
+    if (!trimmed || isCreatingTask) return;
+    const scheduleToUse = currentTab === 'today' ? '今天' : quickAddSchedule;
+    void handleCreateTask(false, {
+      title: trimmed,
+      schedule: scheduleToUse,
+      category: 'inbox',
+      flag: false,
+      fromQuickBar: true,
+    });
   };
 
   // 同步任務結構化區塊至 Document 與持久化（即使本地尚無快取亦可組裝完整 Document 持久化，絕不靜默遺失）
@@ -2382,14 +2418,6 @@ export function TasksHub({
         onClick={(e) => {
           e.stopPropagation();
         }}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '5px',
-          cursor: 'pointer',
-          marginRight: '4px',
-          userSelect: 'none',
-        }}
         title={allSelected ? '取消全選當前列表' : `一鍵全選當前列表 (${listTasks.length})`}
       >
         <input
@@ -2404,7 +2432,6 @@ export function TasksHub({
             e.stopPropagation();
             handleSelectAllTasksInList(listTasks);
           }}
-          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }}
         />
       </label>
     );
@@ -2422,33 +2449,16 @@ export function TasksHub({
       <div
         class="nui-tasks-batch-toolbar"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          marginLeft: 'auto',
-          flexWrap: 'wrap',
-        }}
       >
         {!activeBatch ? (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <div class="nui-tasks-batch-toolbar__group">
             <button
               type="button"
-              class="nui-task-batch-btn"
+              class="nui-task-batch-btn nui-task-batch-btn--accent"
               data-testid="batch-quick-select-all-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 handleSelectAllTasksInList(listTasks);
-              }}
-              style={{
-                padding: '3px 9px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: '1px solid rgba(5, 150, 105, 0.35)',
-                background: 'rgba(5, 150, 105, 0.08)',
-                color: '#059669',
-                cursor: 'pointer',
               }}
               title="一鍵全選此列表所有任務並開啟批量管理（快速鍵 Cmd/Ctrl + A）"
             >
@@ -2461,16 +2471,6 @@ export function TasksHub({
               onClick={(e) => {
                 e.stopPropagation();
                 setIsBatchSelectMode(true);
-              }}
-              style={{
-                padding: '3px 9px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: '1px solid rgba(113, 113, 122, 0.25)',
-                background: 'transparent',
-                color: 'inherit',
-                cursor: 'pointer',
               }}
               title="開啟批量勾選模式（亦支援 Shift+點擊 多選任務）"
             >
@@ -2486,16 +2486,6 @@ export function TasksHub({
                   e.stopPropagation();
                   void handleBatchDeleteTasks(completedInList);
                 }}
-                style={{
-                  padding: '3px 9px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  borderRadius: '6px',
-                  border: '1px solid rgba(239, 68, 68, 0.28)',
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  color: '#dc2626',
-                  cursor: 'pointer',
-                }}
                 title="一鍵批量刪除所有已勾選完成的任務"
               >
                 刪除已完成 ({completedInList.length})
@@ -2510,46 +2500,23 @@ export function TasksHub({
                 e.stopPropagation();
                 void handleBatchDeleteTasks(listTasks);
               }}
-              style={{
-                padding: '3px 9px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                background: 'transparent',
-                color: '#dc2626',
-                cursor: 'pointer',
-              }}
               title="一鍵清空並批量刪除此列表全部任務"
             >
               全部刪除 ({listTasks.length})
             </button>
           </div>
         ) : (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <span
-              class="nui-task-batch-count"
-              style={{ fontSize: '12px', fontWeight: 600, color: '#059669', marginRight: '2px' }}
-            >
+          <div class="nui-tasks-batch-toolbar__group">
+            <span class="nui-task-batch-count">
               已選取 {selectedInList.length} 項
             </span>
             <button
               type="button"
-              class="nui-task-batch-btn"
+              class={`nui-task-batch-btn ${allSelected ? '' : 'nui-task-batch-btn--accent'}`}
               data-testid="batch-select-all-tasks-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 handleSelectAllTasksInList(listTasks);
-              }}
-              style={{
-                padding: '3px 9px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: allSelected ? '1px solid rgba(113, 113, 122, 0.25)' : '1px solid rgba(5, 150, 105, 0.35)',
-                background: allSelected ? 'transparent' : 'rgba(5, 150, 105, 0.08)',
-                color: allSelected ? 'inherit' : '#059669',
-                cursor: 'pointer',
               }}
               title={allSelected ? '取消全選' : '一鍵全選當前列表（快速鍵 Cmd/Ctrl + A）'}
             >
@@ -2563,16 +2530,6 @@ export function TasksHub({
                 onClick={(e) => {
                   e.stopPropagation();
                   handleInvertSelectTasksInList(listTasks);
-                }}
-                style={{
-                  padding: '3px 8px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  borderRadius: '6px',
-                  border: '1px solid rgba(113, 113, 122, 0.22)',
-                  background: 'transparent',
-                  color: 'inherit',
-                  cursor: 'pointer',
                 }}
                 title="反轉當前列表已選取與未選取的任務"
               >
@@ -2588,16 +2545,6 @@ export function TasksHub({
                 e.stopPropagation();
                 void handleBatchDeleteTasks(selectedInList);
               }}
-              style={{
-                padding: '3px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: 'none',
-                background: selectedInList.length > 0 ? '#dc2626' : 'rgba(220, 38, 38, 0.35)',
-                color: '#ffffff',
-                cursor: selectedInList.length > 0 && !isBatchDeleting ? 'pointer' : 'not-allowed',
-              }}
               title="批量刪除所有已選取的任務"
             >
               {isBatchDeleting ? '刪除中...' : `批量刪除 (${selectedInList.length})`}
@@ -2610,15 +2557,6 @@ export function TasksHub({
                 e.stopPropagation();
                 setSelectedTaskKeys(new Set());
                 setIsBatchSelectMode(false);
-              }}
-              style={{
-                padding: '3px 8px',
-                fontSize: '12px',
-                borderRadius: '6px',
-                border: '1px solid rgba(113, 113, 122, 0.2)',
-                background: 'transparent',
-                color: 'inherit',
-                cursor: 'pointer',
               }}
             >
               取消
@@ -2687,7 +2625,7 @@ export function TasksHub({
     const reminderLabel = t.reminderAt ? formatReminderAt(t.reminderAt) : t.reminder || '';
 
     return (
-      <div class="nui-task-badges-group" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+      <div class="nui-task-badges-group">
         {!isStandalone && (
           <button
             type="button"
@@ -2735,7 +2673,7 @@ export function TasksHub({
           </span>
         )}
         {t.flag && (
-          <span class="nui-task-schedule-badge nui-task-schedule-badge--flag" title="重要旗標" style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <span class="nui-task-schedule-badge nui-task-schedule-badge--flag" title="重要旗標">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
               <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
               <line x1="4" y1="22" x2="4" y2="15" stroke="currentColor" stroke-width="2" />
@@ -3197,7 +3135,7 @@ export function TasksHub({
                 textAlign: taskCanvasStyle.textAlign || 'left',
               }}
             >
-              {taskCanvasStyle.docCover && (
+              {taskCanvasStyle.docCover && isSafeMediaUrl(taskCanvasStyle.docCover) && (
                 <div class="task-card-cover" style={{ marginBottom: '12px', borderRadius: '10px', overflow: 'hidden', maxHeight: '180px' }}>
                   <img src={taskCanvasStyle.docCover} alt="Cover" style={{ width: '100%', height: '180px', objectFit: 'cover', display: 'block' }} />
                 </div>
@@ -3460,19 +3398,29 @@ export function TasksHub({
                       )}
 
                       {/* 2. 圖片區塊：高質感等比預覽卡片 */}
-                      {b.type === 'image' && (
-                        <div class="nui-task-image-card">
-                          <img
-                            src={b.content || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop'}
-                            alt={b.meta?.alt || '任務圖片'}
-                            class="nui-task-image-element"
-                            loading="lazy"
-                          />
-                          <div class="nui-task-image-footer">
-                            <span class="nui-task-image-caption">{b.meta?.alt || '任務圖片'}</span>
+                      {b.type === 'image' && (() => {
+                        const rawImageUrl = (b.content || '').trim();
+                        const safeImageSrc = rawImageUrl
+                          ? (isSafeMediaUrl(rawImageUrl) ? rawImageUrl : '')
+                          : 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop';
+                        return (
+                          <div class="nui-task-image-card">
+                            {safeImageSrc ? (
+                              <img
+                                src={safeImageSrc}
+                                alt={b.meta?.alt || '任務圖片'}
+                                class="nui-task-image-element"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div class="nui-task-image-fallback">圖片網址不安全或無法載入</div>
+                            )}
+                            <div class="nui-task-image-footer">
+                              <span class="nui-task-image-caption">{b.meta?.alt || '任務圖片'}</span>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* 3. 卡片 / 子頁面區塊 */}
                       {(b.type === 'card' || b.type === 'page') && (
@@ -3783,6 +3731,11 @@ export function TasksHub({
   // ==============================================================
   // 視圖 B：任務中心主頁面（移除重複全域頂欄，將任務篩選融入面板標題列）
   // ==============================================================
+  const activeTabTasks = getCurrentTabTasks();
+  const selectedInActiveTab = activeTabTasks.filter((t) => selectedTaskKeys.has(getTaskUniqueKey(t)));
+  const allActiveTabSelected = activeTabTasks.length > 0 && selectedInActiveTab.length === activeTabTasks.length;
+  const showFloatingBatchBar = (isBatchSelectMode || selectedTaskKeys.size > 0) && !showKanbanBoard;
+
   return (
     <div class="nraft-nui-tasks-hub">
       {/* 1. 任務標題列：左側圓形 + 任務，中間精簡任務篩選，右側 Segmented Tabs */}
@@ -3800,8 +3753,8 @@ export function TasksHub({
             </svg>
           </button>
           <h1 class="nui-tasks-title">任務</h1>
-          <div class="nui-tasks-filter-pill">
-            <span class="search-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <div class="nui-tasks-filter-pill ws-search-capsule">
+            <span class="search-icon ws-search-capsule__icon">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="11" cy="11" r="8" />
                 <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -3812,11 +3765,11 @@ export function TasksHub({
               placeholder="篩選任務..."
               value={filterQuery}
               onInput={(e) => setFilterQuery((e.target as HTMLInputElement).value)}
-              class="topbar-search-input"
+              class="topbar-search-input ws-search-capsule__input"
               aria-label="搜尋任務"
             />
             {filterQuery && (
-              <button type="button" class="clear-btn" onClick={() => setFilterQuery('')} aria-label="清除搜尋">
+              <button type="button" class="clear-btn ws-search-capsule__clear" onClick={() => setFilterQuery('')} aria-label="清除搜尋">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -3864,21 +3817,11 @@ export function TasksHub({
 
           <button
             type="button"
-            class={`nui-kanban-toggle-btn ${showKanbanBoard ? 'active' : ''}`}
+            class={`nui-kanban-toggle-btn ws-filter-pill ${showKanbanBoard ? 'active is-active' : ''}`}
             onClick={() => setShowKanbanBoard(!showKanbanBoard)}
             title="切換看板視圖 (Kanban Board)"
             aria-label="切換看板視圖"
-            style={{
-              padding: '5px 10px',
-              fontSize: '12px',
-              fontWeight: 600,
-              borderRadius: '8px',
-              border: '1px solid rgba(113,113,122,0.2)',
-              background: showKanbanBoard ? 'var(--accent-color, #2080f0)' : 'transparent',
-              color: showKanbanBoard ? '#ffffff' : 'inherit',
-              cursor: 'pointer',
-              marginLeft: '6px',
-            }}
+            aria-pressed={showKanbanBoard}
           >
             看板
           </button>
@@ -3897,8 +3840,8 @@ export function TasksHub({
               </svg>
             </button>
             {showMoreMenu && (
-              <div class="nui-more-dropdown">
-                <div class="dropdown-item" onClick={loadAllTasks}>
+              <div class="nui-more-dropdown ws-popover-menu">
+                <div class="dropdown-item ws-popover-menu__item" onClick={loadAllTasks}>
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="23 4 23 10 17 10" />
                     <polyline points="1 20 1 14 7 14" />
@@ -3907,7 +3850,7 @@ export function TasksHub({
                   <span>重新整理</span>
                 </div>
                 <div
-                  class="dropdown-item"
+                  class="dropdown-item ws-popover-menu__item"
                   onClick={() => {
                     setCurrentTab('all');
                     setShowMoreMenu(false);
@@ -3924,7 +3867,7 @@ export function TasksHub({
                   <span>檢視所有待辦 ({tasks.length})</span>
                 </div>
                 <div
-                  class="dropdown-item"
+                  class="dropdown-item ws-popover-menu__item"
                   onClick={() => {
                     setIsBatchSelectMode(!isBatchSelectMode);
                     if (isBatchSelectMode) setSelectedTaskKeys(new Set());
@@ -3943,7 +3886,7 @@ export function TasksHub({
                   const allTabSelected = tabTasks.every((t) => selectedTaskKeys.has(getTaskUniqueKey(t)));
                   return (
                     <div
-                      class="dropdown-item"
+                      class="dropdown-item ws-popover-menu__item"
                       data-testid="more-menu-select-all-btn"
                       onClick={() => {
                         handleSelectAllTasksInList(tabTasks);
@@ -3961,8 +3904,7 @@ export function TasksHub({
                 })()}
                 {selectedTaskKeys.size > 0 && (
                   <div
-                    class="dropdown-item"
-                    style={{ color: '#dc2626' }}
+                    class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
                     onClick={() => {
                       const selectedList = tasks.filter((t) => selectedTaskKeys.has(getTaskUniqueKey(t)));
                       void handleBatchDeleteTasks(selectedList);
@@ -3977,8 +3919,7 @@ export function TasksHub({
                 )}
                 {tasks.length > 0 && (
                   <div
-                    class="dropdown-item"
-                    style={{ color: '#dc2626' }}
+                    class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
                     onClick={() => {
                       void handleBatchDeleteTasks(filteredTasks);
                     }}
@@ -4000,23 +3941,70 @@ export function TasksHub({
       {/* 3. 主內容區域 */}
       {/* ============================================================== */}
       <div class="nraft-nui-tasks-content">
-        {/* Kanban 看板視圖 (Todo / In Progress / Done 三欄拖放看板) */}
+        {/* Gemini 風格行內快速新增任務膠囊列（Enter 一鍵建立） */}
+        <div class="nui-tasks-quick-add-bar" data-testid="tasks-quick-add-bar">
+          <span class="nui-tasks-quick-add-bar__icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </span>
+          <input
+            type="text"
+            class="nui-tasks-quick-add-bar__input"
+            data-testid="tasks-quick-add-input"
+            aria-label="快速新增任務"
+            placeholder="快速新增任務，按 Enter 一鍵建立..."
+            value={quickAddTitle}
+            disabled={isCreatingTask}
+            onInput={(e) => setQuickAddTitle((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.isComposing) {
+                e.preventDefault();
+                handleQuickAddSubmit();
+              }
+            }}
+          />
+          <button
+            type="button"
+            class="nui-tasks-quick-add-bar__schedule-pill"
+            title="點擊切換快速排程日期"
+            onClick={() => {
+              const curIdx = SCHEDULE_OPTIONS.indexOf(quickAddSchedule);
+              const nextOpt = SCHEDULE_OPTIONS[(curIdx + 1) % SCHEDULE_OPTIONS.length];
+              setQuickAddSchedule(nextOpt);
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            <span>{currentTab === 'today' ? '今天' : quickAddSchedule}</span>
+          </button>
+          <button
+            type="button"
+            class="nui-tasks-quick-add-bar__submit"
+            data-testid="tasks-quick-add-submit"
+            disabled={!quickAddTitle.trim() || isCreatingTask}
+            onClick={handleQuickAddSubmit}
+          >
+            {isCreatingTask ? '建立中...' : '新增'}
+          </button>
+        </div>
+
+        {/* Kanban 看板視圖 (Todo / In Progress / Done 三欄拖放看板，零 inline style) */}
         {showKanbanBoard && (
           <div
             class="nui-tasks-kanban-board"
             data-testid="nui-tasks-kanban-board"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-              gap: '14px',
-              marginBottom: '20px',
-            }}
           >
             {(
               [
-                { id: 'todo', title: '待辦 (Todo)', color: '#71717a' },
-                { id: 'in_progress', title: '進行中 (In Progress)', color: '#2080f0' },
-                { id: 'done', title: '已完成 (Done)', color: '#10b981' },
+                { id: 'todo', title: '待辦 (Todo)' },
+                { id: 'in_progress', title: '進行中 (In Progress)' },
+                { id: 'done', title: '已完成 (Done)' },
               ] as const
             ).map((col) => {
               const colTasks = filteredTasks.filter((t) => getTaskKanbanColumn(t) === col.id);
@@ -4030,62 +4018,37 @@ export function TasksHub({
                     e.preventDefault();
                     handleKanbanDrop(col.id);
                   }}
-                  style={{
-                    background: 'rgba(113, 113, 122, 0.06)',
-                    border: '1px solid rgba(113, 113, 122, 0.14)',
-                    borderRadius: '12px',
-                    padding: '12px',
-                    minHeight: '180px',
-                  }}
                 >
-                  <div
-                    class="nui-kanban-column__header"
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}
-                  >
-                    <span style={{ fontSize: '12.5px', fontWeight: 700, color: col.color }}>{col.title}</span>
-                    <span
-                      class="nui-kanban-column__count"
-                      style={{
-                        fontSize: '11px',
-                        padding: '1px 7px',
-                        borderRadius: '10px',
-                        background: 'rgba(113,113,122,0.12)',
-                      }}
-                    >
+                  <div class="nui-kanban-column__header">
+                    <span class="nui-kanban-column__title">{col.title}</span>
+                    <span class="nui-kanban-column__count ws-count-pill">
                       {colTasks.length}
                     </span>
                   </div>
-                  <div class="nui-kanban-column__cards" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div class="nui-kanban-column__cards">
                     {colTasks.map((t) => {
                       const isStandalone = isStandaloneTaskItem(t);
                       const scheduleLabel = formatTaskScheduleLabel(t.scheduledIso, t.schedule, nowRef);
                       return (
                       <div
                         key={`kb-${t.docId}-${t.blockId}`}
-                        class="nui-kanban-card"
+                        class={`nui-kanban-card ${t.checked ? 'nui-kanban-card--done' : ''}`}
                         data-testid={`kanban-card-${t.docId}-${t.blockId}`}
                         draggable={true}
                         onDragStart={() => setDraggedKanbanTask(t)}
                         onClick={() => {
                           handleOpenTaskDetail(t);
                         }}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: 'var(--bg-elevated, #ffffff)',
-                          border: '1px solid rgba(113,113,122,0.15)',
-                          cursor: 'grab',
-                        }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                          <span style={{ fontSize: '13px', fontWeight: 500, textDecoration: t.checked ? 'line-through' : 'none' }}>
+                        <div class="nui-kanban-card__header">
+                          <span class="nui-kanban-card__title">
                             {t.content || '新任務'}
                           </span>
                           {scheduleLabel && (
-                            <span style={{ fontSize: '10.5px', color: '#2080f0', flexShrink: 0 }}>{scheduleLabel}</span>
+                            <span class="nui-kanban-card__schedule">{scheduleLabel}</span>
                           )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginTop: '6px' }}>
+                        <div class="nui-kanban-card__footer">
                           {!isStandalone ? (
                             <button
                               type="button"
@@ -4130,12 +4093,13 @@ export function TasksHub({
 
         {/* Tab 1: 收件匣 (Inbox) */}
         {currentTab === 'inbox' && (
-          <div class="task-inbox-view">
+          <div class="task-inbox-view nui-tasks-tonal-group">
             {inboxTasks.length > 0 && (
-              <div class="nui-tasks-batch-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <div class="nui-tasks-batch-header">
+                <div class="nui-tasks-batch-header__title-wrap">
                   {(isBatchSelectMode || selectedTaskKeys.size > 0) && renderTaskMasterCheckbox(inboxTasks)}
-                  <span style={{ fontSize: '13px', fontWeight: 600, opacity: 0.75 }}>收件匣任務 ({inboxTasks.length})</span>
+                  <span class="nui-tasks-batch-header__title">收件匣任務</span>
+                  <span class="ws-count-pill">{inboxTasks.length}</span>
                 </div>
                 {renderTaskBatchToolbar(inboxTasks)}
               </div>
@@ -4172,7 +4136,6 @@ export function TasksHub({
                             e.stopPropagation();
                             handleToggleSelectTask(t, index, inboxTasks, (e as MouseEvent).shiftKey);
                           }}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }}
                         />
                       )}
                       <span
@@ -4193,7 +4156,7 @@ export function TasksHub({
                       </span>
                       {renderTaskRowBadges(t)}
                     </div>
-                    <div class="nui-inbox-task-row__actions" style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
+                    <div class="nui-inbox-task-row__actions">
                       <button
                         type="button"
                         class="nui-task-schedule-trigger-btn"
@@ -4245,11 +4208,10 @@ export function TasksHub({
               </div>
             ) : (
               <div
-                class="nui-tasks-empty-card"
+                class="nui-tasks-empty-card ws-empty-state"
                 onClick={() => openNewTaskModal()}
-                style={{ cursor: 'pointer' }}
               >
-                <div class="empty-card-message">你的收件匣已清空！點擊新增任務。</div>
+                <div class="empty-card-message ws-empty-state__subtitle">你的收件匣已清空！點擊新增任務。</div>
               </div>
             )}
           </div>
@@ -4259,18 +4221,19 @@ export function TasksHub({
         {currentTab === 'today' && (() => {
           const todayTasks = todayTasksList;
           return (
-            <div class="task-today-view">
+            <div class="task-today-view nui-tasks-tonal-group">
               {todayTasks.length > 0 && (
-                <div class="nui-tasks-batch-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <div class="nui-tasks-batch-header">
+                  <div class="nui-tasks-batch-header__title-wrap">
                     {(isBatchSelectMode || selectedTaskKeys.size > 0) && renderTaskMasterCheckbox(todayTasks)}
-                    <span style={{ fontSize: '13px', fontWeight: 600, opacity: 0.75 }}>今日任務 ({todayTasks.length})</span>
+                    <span class="nui-tasks-batch-header__title">今日任務</span>
+                    <span class="ws-count-pill">{todayTasks.length}</span>
                   </div>
                   {renderTaskBatchToolbar(todayTasks)}
                 </div>
               )}
               {todayTasks.length > 0 && (
-                <div class="nui-inbox-task-rows" style={{ marginBottom: '12px' }}>
+                <div class="nui-inbox-task-rows nui-inbox-task-rows--spaced">
                   {todayTasks.map((t, index) => {
                     const isRowSelected = selectedTaskKeys.has(getTaskUniqueKey(t));
                     const activeBatch = isBatchSelectMode || selectedTaskKeys.size > 0;
@@ -4299,7 +4262,6 @@ export function TasksHub({
                               e.stopPropagation();
                               handleToggleSelectTask(t, index, todayTasks, (e as MouseEvent).shiftKey);
                             }}
-                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }}
                           />
                         )}
                         <span
@@ -4308,11 +4270,17 @@ export function TasksHub({
                             e.stopPropagation();
                             handleToggleTask(t);
                           }}
-                        />
+                        >
+                          {t.checked && (
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          )}
+                        </span>
                         <span class={`nui-task-text ${t.checked ? 'checked' : ''}`}>{t.content}</span>
                         {renderTaskRowBadges(t)}
                       </div>
-                      <div class="nui-inbox-task-row__actions" style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
+                      <div class="nui-inbox-task-row__actions">
                         <button
                           type="button"
                           class="nui-task-schedule-trigger-btn"
@@ -4339,11 +4307,10 @@ export function TasksHub({
                 </div>
               )}
               <div
-                class="nui-tasks-empty-card"
+                class="nui-tasks-empty-card ws-empty-state"
                 onClick={() => openNewTaskModal('今天')}
-                style={{ cursor: 'pointer' }}
               >
-                <div class="empty-card-message">
+                <div class="empty-card-message ws-empty-state__subtitle">
                   {todayTasks.length > 0 ? '點擊新增更多今日待辦任務。' : '今天沒有待辦任務。點擊即可新增任務。'}
                 </div>
               </div>
@@ -4355,18 +4322,19 @@ export function TasksHub({
         {currentTab === 'upcoming' && (() => {
           const upcomingTasks = upcomingTasksList;
           return (
-            <div class="task-upcoming-view">
+            <div class="task-upcoming-view nui-tasks-tonal-group">
               {upcomingTasks.length > 0 && (
-                <div class="nui-tasks-batch-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <div class="nui-tasks-batch-header">
+                  <div class="nui-tasks-batch-header__title-wrap">
                     {(isBatchSelectMode || selectedTaskKeys.size > 0) && renderTaskMasterCheckbox(upcomingTasks)}
-                    <span style={{ fontSize: '13px', fontWeight: 600, opacity: 0.75 }}>即將到來 ({upcomingTasks.length})</span>
+                    <span class="nui-tasks-batch-header__title">即將到來</span>
+                    <span class="ws-count-pill">{upcomingTasks.length}</span>
                   </div>
                   {renderTaskBatchToolbar(upcomingTasks)}
                 </div>
               )}
               {upcomingTasks.length > 0 && (
-                <div class="nui-inbox-task-rows" style={{ marginBottom: '12px' }}>
+                <div class="nui-inbox-task-rows nui-inbox-task-rows--spaced">
                   {upcomingTasks.map((t, index) => {
                     const isRowSelected = selectedTaskKeys.has(getTaskUniqueKey(t));
                     const activeBatch = isBatchSelectMode || selectedTaskKeys.size > 0;
@@ -4395,7 +4363,6 @@ export function TasksHub({
                               e.stopPropagation();
                               handleToggleSelectTask(t, index, upcomingTasks, (e as MouseEvent).shiftKey);
                             }}
-                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }}
                           />
                         )}
                         <span
@@ -4404,11 +4371,17 @@ export function TasksHub({
                             e.stopPropagation();
                             handleToggleTask(t);
                           }}
-                        />
+                        >
+                          {t.checked && (
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          )}
+                        </span>
                         <span class={`nui-task-text ${t.checked ? 'checked' : ''}`}>{t.content}</span>
                         {renderTaskRowBadges(t)}
                       </div>
-                      <div class="nui-inbox-task-row__actions" style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
+                      <div class="nui-inbox-task-row__actions">
                         <button
                           type="button"
                           class="nui-task-schedule-trigger-btn"
@@ -4435,11 +4408,10 @@ export function TasksHub({
                 </div>
               )}
               <div
-                class="nui-tasks-empty-card"
+                class="nui-tasks-empty-card ws-empty-state"
                 onClick={() => openNewTaskModal()}
-                style={{ cursor: 'pointer' }}
               >
-                <div class="empty-card-message">
+                <div class="empty-card-message ws-empty-state__subtitle">
                   {upcomingTasks.length > 0 ? '點擊排程更多即將到來的任務。' : '沒有即將到來的任務。'}
                 </div>
               </div>
@@ -4451,14 +4423,13 @@ export function TasksHub({
         {currentTab === 'all' && (
           <div class="task-all-sections-view">
             {/* 區塊 1：收件匣 */}
-            <div class="task-accordion-section">
+            <div class="task-accordion-section nui-tasks-tonal-group">
               <div
-                class="accordion-header nui-tasks-batch-header"
-                style={{ position: 'sticky', top: 0, zIndex: 20, display: 'flex', alignItems: 'center', gap: '6px' }}
+                class="accordion-header nui-tasks-batch-header nui-tasks-batch-header--sticky"
                 onClick={() => setCollapseSections({ ...collapseSections, inbox: !collapseSections.inbox })}
               >
                 {(isBatchSelectMode || selectedTaskKeys.size > 0) && filteredTasks.length > 0 && renderTaskMasterCheckbox(filteredTasks)}
-                <span class="chevron">
+                <span class={`chevron ${collapseSections.inbox ? 'is-collapsed' : ''}`}>
                   <svg
                     width="17"
                     height="17"
@@ -4468,29 +4439,17 @@ export function TasksHub({
                     stroke-width="2"
                     stroke-linecap="round"
                     stroke-linejoin="round"
-                    style={{
-                      transform: collapseSections.inbox ? 'rotate(-90deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.15s ease',
-                    }}
                   >
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </span>
                 <span class="section-title">收件匣</span>
+                <span class="ws-count-pill">{filteredTasks.length}</span>
                 <button
                   type="button"
-                  class="more-dot"
+                  class="more-dot nui-section-more-btn"
                   data-testid="inbox-section-more-btn"
                   title="收件匣批量管理選單"
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    padding: '2px 6px',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowInboxSectionMenu(!showInboxSectionMenu);
@@ -4505,19 +4464,12 @@ export function TasksHub({
 
                 {showInboxSectionMenu && (
                   <div
-                    class="nui-more-dropdown"
+                    class="nui-more-dropdown nui-inbox-section-dropdown ws-popover-menu"
                     data-testid="inbox-section-dropdown"
                     onClick={(e) => e.stopPropagation()}
-                    style={{
-                      position: 'absolute',
-                      top: '32px',
-                      left: '72px',
-                      zIndex: 1500,
-                      minWidth: '190px',
-                    }}
                   >
                     <div
-                      class="dropdown-item"
+                      class="dropdown-item ws-popover-menu__item"
                       onClick={() => {
                         setIsBatchSelectMode(!isBatchSelectMode);
                         if (isBatchSelectMode) setSelectedTaskKeys(new Set());
@@ -4527,7 +4479,7 @@ export function TasksHub({
                       <span>{isBatchSelectMode ? '結束批量選擇' : '開啟批量選擇'}</span>
                     </div>
                     <div
-                      class="dropdown-item"
+                      class="dropdown-item ws-popover-menu__item"
                       data-testid="inbox-section-select-all-btn"
                       onClick={() => {
                         handleSelectAllTasksInList(filteredTasks);
@@ -4542,8 +4494,7 @@ export function TasksHub({
                     </div>
                     {selectedTaskKeys.size > 0 && (
                       <div
-                        class="dropdown-item"
-                        style={{ color: '#dc2626' }}
+                        class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
                         onClick={() => {
                           const selectedList = filteredTasks.filter((t) => selectedTaskKeys.has(getTaskUniqueKey(t)));
                           void handleBatchDeleteTasks(selectedList);
@@ -4554,8 +4505,7 @@ export function TasksHub({
                     )}
                     {filteredTasks.some((t) => t.checked) && (
                       <div
-                        class="dropdown-item"
-                        style={{ color: '#dc2626' }}
+                        class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
                         onClick={() => {
                           const completedList = filteredTasks.filter((t) => t.checked);
                           void handleBatchDeleteTasks(completedList);
@@ -4566,8 +4516,7 @@ export function TasksHub({
                     )}
                     {filteredTasks.length > 0 && (
                       <div
-                        class="dropdown-item"
-                        style={{ color: '#dc2626' }}
+                        class="dropdown-item dropdown-item--danger ws-popover-menu__item ws-popover-menu__item--danger"
                         onClick={() => {
                           void handleBatchDeleteTasks(filteredTasks);
                         }}
@@ -4613,7 +4562,6 @@ export function TasksHub({
                               e.stopPropagation();
                               handleToggleSelectTask(t, index, filteredTasks, (e as MouseEvent).shiftKey);
                             }}
-                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }}
                           />
                         )}
                         <span
@@ -4634,7 +4582,7 @@ export function TasksHub({
                         </span>
                         {renderTaskRowBadges(t)}
                       </div>
-                      <div class="nui-inbox-task-row__actions" style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
+                      <div class="nui-inbox-task-row__actions">
                         <button
                           type="button"
                           class="nui-task-schedule-trigger-btn"
@@ -4688,12 +4636,12 @@ export function TasksHub({
             </div>
 
             {/* 區塊 2：已釘選文件 */}
-            <div class="task-accordion-section">
+            <div class="task-accordion-section nui-tasks-tonal-group">
               <div
                 class="accordion-header"
                 onClick={() => setCollapseSections({ ...collapseSections, pinned: !collapseSections.pinned })}
               >
-                <span class="chevron">
+                <span class={`chevron ${collapseSections.pinned ? 'is-collapsed' : ''}`}>
                   <svg
                     width="17"
                     height="17"
@@ -4703,10 +4651,6 @@ export function TasksHub({
                     stroke-width="2"
                     stroke-linecap="round"
                     stroke-linejoin="round"
-                    style={{
-                      transform: collapseSections.pinned ? 'rotate(-90deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.15s ease',
-                    }}
                   >
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
@@ -4722,14 +4666,14 @@ export function TasksHub({
               </div>
 
               {!collapseSections.pinned && (
-                <div class="nui-tasks-empty-card nui-tasks-compact-empty-card nui-tasks-pinned-card">
-                  <div class="empty-tray-icon">
-                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <div class="nui-tasks-empty-card nui-tasks-compact-empty-card nui-tasks-pinned-card ws-empty-state">
+                  <div class="empty-tray-icon ws-empty-state__icon">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                       <line x1="12" y1="17" x2="12" y2="22" />
                       <path d="M5 17h14v-2l-2-3V5a2 2 0 0 0-2-2h-6a2 2 0 0 0-2 2v7l-2 3v2z" />
                     </svg>
                   </div>
-                  <div class="empty-card-message">
+                  <div class="empty-card-message ws-empty-state__subtitle">
                     拖放文件以釘選並存取更多詳細資訊
                   </div>
                 </div>
@@ -4737,12 +4681,12 @@ export function TasksHub({
             </div>
 
             {/* 區塊 3：包含任務的文件 */}
-            <div class="task-accordion-section">
+            <div class="task-accordion-section nui-tasks-tonal-group">
               <div
                 class="accordion-header"
                 onClick={() => setCollapseSections({ ...collapseSections, docTasks: !collapseSections.docTasks })}
               >
-                <span class="chevron">
+                <span class={`chevron ${collapseSections.docTasks ? 'is-collapsed' : ''}`}>
                   <svg
                     width="17"
                     height="17"
@@ -4752,15 +4696,12 @@ export function TasksHub({
                     stroke-width="2"
                     stroke-linecap="round"
                     stroke-linejoin="round"
-                    style={{
-                      transform: collapseSections.docTasks ? 'rotate(-90deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.15s ease',
-                    }}
                   >
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </span>
                 <span class="section-title">包含任務的文件</span>
+                <span class="ws-count-pill">{docsWithTasksCards.length}</span>
                 <span class="more-dot">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="1" />
@@ -4795,8 +4736,8 @@ export function TasksHub({
                         </div>
                         <div class="mini-progress-ring">
                           <svg width="22" height="22" viewBox="0 0 24 24">
-                            <circle cx="12" cy="12" r="9" fill="none" stroke="rgba(16, 185, 129, 0.25)" stroke-width="2.5" />
-                            <path d="M12 3 A9 9 0 0 1 21 12" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
+                            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="2.5" />
+                            <path d="M12 3 A9 9 0 0 1 21 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
                           </svg>
                         </div>
                       </div>
@@ -4814,6 +4755,66 @@ export function TasksHub({
           </div>
         )}
       </div>
+
+      {/* 批次選取啟動時，底部同步升起毛玻璃懸浮操作列 */}
+      {showFloatingBatchBar && (
+        <div
+          class="ws-floating-bar nui-tasks-floating-bar"
+          data-testid="tasks-floating-bar"
+          role="region"
+          aria-label="任務批次操作列"
+        >
+          <span class="ws-floating-bar__count">
+            已選取 <span class="ws-count-pill ws-count-pill--primary">{selectedInActiveTab.length}</span> 項任務
+          </span>
+          <span class="ws-floating-bar__divider" aria-hidden="true" />
+          <div class="ws-floating-bar__actions">
+            <button
+              type="button"
+              class="ws-floating-bar__btn ws-floating-bar__btn--ghost"
+              data-testid="tasks-floating-select-all-btn"
+              onClick={() => handleSelectAllTasksInList(activeTabTasks)}
+            >
+              {allActiveTabSelected ? '取消全選' : `全選 (${activeTabTasks.length})`}
+            </button>
+            {activeTabTasks.length > 1 && (
+              <button
+                type="button"
+                class="ws-floating-bar__btn ws-floating-bar__btn--ghost"
+                data-testid="tasks-floating-invert-btn"
+                onClick={() => handleInvertSelectTasksInList(activeTabTasks)}
+              >
+                反選
+              </button>
+            )}
+            <button
+              type="button"
+              class="ws-floating-bar__btn ws-floating-bar__btn--danger"
+              data-testid="tasks-floating-delete-btn"
+              disabled={selectedInActiveTab.length === 0 || isBatchDeleting}
+              onClick={() => void handleBatchDeleteTasks(selectedInActiveTab)}
+            >
+              {isBatchDeleting ? '刪除中...' : `批量刪除 (${selectedInActiveTab.length})`}
+            </button>
+          </div>
+          <button
+            type="button"
+            class="ws-floating-bar__close"
+            data-testid="tasks-floating-close-btn"
+            aria-label="結束批次選取"
+            title="結束批次選取"
+            onClick={() => {
+              setSelectedTaskKeys(new Set());
+              setIsBatchSelectMode(false);
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {/* ============================================================== */}
       {/* 4. 精緻「新任務」懸浮彈窗 (共用元件：支援分類切換、錯誤回饋與建立並開啟) */}

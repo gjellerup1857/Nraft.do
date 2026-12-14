@@ -48,8 +48,15 @@ export const isTouchDevice = signal<boolean>(
 
 // 5. 視窗尺寸改變監聽器 (帶 requestAnimationFrame 節流與智慧側邊欄折疊)
 let isInitialized = false;
+let hasSyncedViewport = false;
 let rafId: number | null = null;
 let lastWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+
+// 首次於平板或手機端載入模組時，首繪前預設折疊側邊欄與右側格式面板，避免平板出現初始抽屜遮罩
+if (typeof window !== 'undefined' && window.innerWidth <= BREAKPOINTS.TABLET_MAX) {
+  sidebarCollapsed.value = true;
+  showFormatPanel.value = false;
+}
 
 export const updateViewportDimensions = () => {
   if (typeof window === 'undefined') return;
@@ -61,15 +68,22 @@ export const updateViewportDimensions = () => {
   viewportHeight.value = newHeight;
 
   const nextBreakpoint = getBreakpoint(newWidth);
-  const prevBreakpoint = breakpoint.value;
   breakpoint.value = nextBreakpoint;
 
-  // 智慧側邊欄策略：當螢幕從桌面縮小至手機端時，自動收合左右側邊欄，防止遮擋主工作區
-  if (newWidth < BREAKPOINTS.TABLET_MIN && lastWidth >= BREAKPOINTS.TABLET_MIN) {
+  // 智慧側邊欄策略：
+  // 1) 當視窗從桌面 (> 1023.98px) 縮進平板或手機端 (<= 1023.98px) 時自動收合，避免平板抽屜遮罩擋住畫布；
+  // 2) 當視窗從平板縮小進入手機端 (< 768px) 時亦自動收合。
+  const crossedIntoTabletDown =
+    newWidth <= BREAKPOINTS.TABLET_MAX && lastWidth > BREAKPOINTS.TABLET_MAX;
+  const crossedIntoMobile =
+    newWidth < BREAKPOINTS.TABLET_MIN && lastWidth >= BREAKPOINTS.TABLET_MIN;
+
+  if (crossedIntoTabletDown || crossedIntoMobile) {
     sidebarCollapsed.value = true;
     showFormatPanel.value = false;
   }
   lastWidth = newWidth;
+  hasSyncedViewport = true;
 
   // 更新 CSS 變數以支援動態視窗高度 (100dvh 備援)
   if (typeof document !== 'undefined') {
@@ -82,10 +96,15 @@ export const initResponsiveListener = (): (() => void) => {
 
   if (!isInitialized) {
     isInitialized = true;
+    const isFirstViewportSync = !hasSyncedViewport;
     updateViewportDimensions();
 
-    // 手機端初始載入時，預設收起左右側邊欄以利瀏覽編輯
-    if (window.innerWidth < BREAKPOINTS.TABLET_MIN) {
+    // 首次初始化於平板或手機端（<= 1023.98px）時預設折疊側邊欄；
+    // 若呼叫端先前已主動同步尺寸並顯式展開平板側邊欄（如抽屜元件測試），則不倒蓋使用者／測試意圖
+    if (
+      window.innerWidth < BREAKPOINTS.TABLET_MIN ||
+      (isFirstViewportSync && window.innerWidth <= BREAKPOINTS.TABLET_MAX)
+    ) {
       sidebarCollapsed.value = true;
       showFormatPanel.value = false;
     }

@@ -3,6 +3,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { Folder } from '../../types';
 import { computeFolderDeletionStats } from '../../utils/folderUtils';
 import { FolderIcon } from '../Common/FolderIcon';
+import { CloseIcon } from '../Common/LineIcons';
 
 export interface DeleteFolderConfirmModalProps {
   isOpen: boolean;
@@ -73,7 +74,7 @@ export function DeleteFolderConfirmModal({
         <div class="nui-modal-sheet-handle" aria-hidden="true" />
 
         <div class="nui-move-modal__header">
-          <div class="nui-move-modal__title-box" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div class="nui-move-modal__title-box">
             <FolderIcon icon={folder.icon} color={folder.color} size={17} />
             <h3 class="nui-move-modal__title">刪除資料夾「{folder.name}」</h3>
           </div>
@@ -82,9 +83,10 @@ export function DeleteFolderConfirmModal({
             class="nui-move-modal__close-btn"
             onClick={() => !submittingMode && onClose()}
             title="關閉"
+            aria-label="關閉"
             disabled={!!submittingMode}
           >
-            ✕
+            <CloseIcon size={15} />
           </button>
         </div>
 

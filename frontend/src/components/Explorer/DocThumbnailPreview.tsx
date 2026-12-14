@@ -477,7 +477,8 @@ export function DocThumbnailPreview({
           />
         </div>
       ) : (
-        <div class="mini-empty-lines">
+        <div class="mini-empty-lines" aria-hidden="true">
+          <div class="skeleton-line skeleton-line--title" />
           <div class="skeleton-line skeleton-line--long" />
           <div class="skeleton-line skeleton-line--mid" />
           <div class="skeleton-line skeleton-line--short" />

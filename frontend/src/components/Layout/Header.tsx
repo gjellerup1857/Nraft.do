@@ -8,11 +8,18 @@ import {
   isPublishing,
 } from '../../state/ui';
 
-interface HeaderProps {
+/**
+ * @deprecated 單層極簡頂欄已全面由 `TabBar.tsx` 承擔。
+ * 本元件僅保留作向後相容與既有關聯測試（含 `.nraft-header__public-link` 契約）使用，請勿於新功能中引入。
+ */
+export interface HeaderProps {
   onPublish: () => void;
   onNewDoc?: () => void;
 }
 
+/**
+ * @deprecated 請改用 `TabBar`。保留全部既有 props 與 `.nraft-header__public-link` 公開連結渲染契約。
+ */
 export function Header({ onPublish, onNewDoc }: HeaderProps) {
   const formatTime = (ts: number | null) => {
     if (!ts) return '已儲存';

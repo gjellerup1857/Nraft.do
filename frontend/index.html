@@ -2,15 +2,52 @@
 <html lang="zh-TW">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        var stored = 'light';
+        try {
+          var raw = localStorage.getItem('nraft_theme');
+          if (raw === 'light' || raw === 'dark' || raw === 'system') {
+            stored = raw;
+          }
+        } catch (e) {}
+        try {
+          var isDark =
+            stored === 'dark' ||
+            (stored === 'system' &&
+              typeof window !== 'undefined' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var resolved = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) {
+            meta.setAttribute('content', stored === 'system' ? 'light dark' : resolved);
+          }
+          var root = document.documentElement;
+          root.setAttribute('data-theme', stored);
+          root.setAttribute('data-resolved-theme', resolved);
+          root.style.colorScheme = resolved;
+          root.classList.toggle('dark-theme', isDark);
+          root.classList.toggle('light-theme', !isDark);
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/logo.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <title>Nraft.do - 知識庫</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    />
     <!-- Google 官方 Identity Services SDK -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
   </head>

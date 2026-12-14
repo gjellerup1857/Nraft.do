@@ -1,0 +1,3004 @@
+@use './breakpoints' as *;
+
+// ==============================================================================
+// Nraft.do × Gemini Design System — Auth、設定彈窗、插件市場與全站浮層樣式表
+// 單一真相來源：全部色票、圓角、陰影與動效均來自 _tokens_gemini.scss (--gm-*)
+// 涵蓋：AuthPage (D5) / SSOPopup / WorkspaceSettings / PluginMarketplace /
+//       CreateWorkspaceModal / WorkspaceMembersModal / MoveDocModal /
+//       MoveFolderModal / DeleteFolderConfirmModal / ContextMenu / Toast
+// ==============================================================================
+
+// ==============================================================================
+// 1. AuthPage（D5：雙主題柔和極光 ＋ 28px 對稱雙欄極簡登入卡）
+// ==============================================================================
+.nui-auth-page {
+  background: var(--gm-surface-shell, #f0f4f9);
+  color: var(--gm-on-surface, #1f1f1f);
+  padding: 20px;
+  overflow-y: auto;
+  transition: background-color var(--gm-duration-medium, 260ms) var(--gm-motion-emphasized);
+
+  // 深色主題底色對齊 Gemini #131314
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
+    background: var(--gm-surface-canvas, #131314);
+    color: var(--gm-on-surface, #e3e3e3);
+  }
+
+  // 降噪極光氛圍層（Light 溫潤透亮、Dark 深邃低噪）
+  .nui-auth-aurora {
+    .aurora-glow {
+      filter: blur(96px);
+      opacity: 0.72;
+
+      &--emerald {
+        width: 580px;
+        height: 460px;
+        left: 6%;
+        top: -14%;
+        background: radial-gradient(
+          circle,
+          rgba(66, 133, 244, 0.18) 0%,
+          rgba(155, 114, 203, 0.08) 55%,
+          transparent 76%
+        );
+      }
+
+      &--cyan {
+        width: 540px;
+        height: 440px;
+        right: 4%;
+        bottom: -16%;
+        background: radial-gradient(
+          circle,
+          rgba(20, 108, 46, 0.14) 0%,
+          rgba(66, 133, 244, 0.07) 55%,
+          transparent 76%
+        );
+      }
+
+      &--violet {
+        width: 500px;
+        height: 380px;
+        background: radial-gradient(
+          circle,
+          rgba(217, 101, 112, 0.11) 0%,
+          rgba(155, 114, 203, 0.06) 55%,
+          transparent 76%
+        );
+      }
+    }
+
+    .aurora-grid-overlay {
+      background-image:
+        linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+      background-size: 48px 48px;
+      opacity: 0.65;
+    }
+
+    .aurora-vignette {
+      background: radial-gradient(circle at 50% 50%, transparent 52%, rgba(226, 232, 240, 0.42) 100%);
+    }
+
+    body.dark-theme &,
+    [data-resolved-theme="dark"] & {
+      .aurora-glow {
+        opacity: 0.56;
+
+        &--emerald {
+          background: radial-gradient(
+            circle,
+            rgba(138, 180, 248, 0.22) 0%,
+            rgba(197, 138, 249, 0.09) 55%,
+            transparent 76%
+          );
+        }
+
+        &--cyan {
+          background: radial-gradient(
+            circle,
+            rgba(109, 213, 140, 0.16) 0%,
+            rgba(138, 180, 248, 0.08) 55%,
+            transparent 76%
+          );
+        }
+
+        &--violet {
+          background: radial-gradient(
+            circle,
+            rgba(242, 139, 130, 0.13) 0%,
+            rgba(197, 138, 249, 0.07) 55%,
+            transparent 76%
+          );
+        }
+      }
+
+      .aurora-grid-overlay {
+        background-image:
+          linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+        opacity: 0.72;
+      }
+
+      .aurora-vignette {
+        background: radial-gradient(circle at 50% 50%, transparent 48%, rgba(8, 9, 11, 0.62) 100%);
+      }
+    }
+  }
+
+  // 28px 圓角雙主題呼吸卡片（<880px 單欄，>=880px 對稱雙欄）
+  .nui-auth-card {
+    width: min(460px, 92vw);
+    max-width: 94vw;
+    background: var(--gm-surface-elevated, #ffffff);
+    backdrop-filter: blur(24px) saturate(140%);
+    -webkit-backdrop-filter: blur(24px) saturate(140%);
+    border: 1px solid var(--gm-outline-variant, rgba(15, 23, 42, 0.08));
+    border-radius: var(--gm-radius-dialog, 28px);
+    padding: 36px 32px 32px;
+    box-shadow: var(--gm-elevation-3);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 24px;
+    text-align: center;
+    user-select: text;
+
+    body.dark-theme &,
+    [data-resolved-theme="dark"] & {
+      background: var(--gm-surface-shell, #1e1f20);
+      border-color: var(--gm-outline-variant, rgba(227, 227, 227, 0.09));
+    }
+
+    @media screen and (min-width: 880px) {
+      width: min(860px, 92vw);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      gap: 44px;
+      padding: 46px 48px;
+      align-items: center;
+      text-align: left;
+    }
+
+    &__top-beam {
+      height: 2px;
+      left: 18%;
+      right: 18%;
+      opacity: 0.65;
+      background: var(--gm-sparkle-gradient);
+      border-radius: 9999px;
+    }
+
+    &__brand-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+
+      @media screen and (min-width: 880px) {
+        align-items: flex-start;
+        padding-right: 8px;
+      }
+    }
+
+    &__form-col {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      width: 100%;
+
+      @media screen and (min-width: 880px) {
+        padding-left: 36px;
+        border-left: 1px solid var(--gm-outline-variant);
+      }
+    }
+
+    .nui-auth-logo-badge {
+      width: 56px;
+      height: 56px;
+      background: var(--gm-surface-container-low, #f8fafd);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: 16px;
+      margin-bottom: 16px;
+      box-shadow: var(--gm-elevation-1);
+
+      body.dark-theme &,
+      [data-resolved-theme="dark"] & {
+        background: var(--gm-surface-container-high, #282a2c);
+      }
+
+      &:hover {
+        transform: translateY(-2px) scale(1.03);
+        box-shadow: var(--gm-elevation-2);
+      }
+    }
+
+    .nui-auth-logo-img {
+      object-fit: contain;
+      display: block;
+    }
+
+    .nui-auth-kicker {
+      background: var(--gm-primary-container);
+      border: 1px solid transparent;
+      color: var(--gm-on-primary-container);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      padding: 4px 12px;
+      margin-bottom: 14px;
+
+      &__dot {
+        background: var(--gm-primary);
+        box-shadow: none;
+      }
+    }
+
+    .nui-auth-title {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+      margin: 0 0 10px 0;
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+    }
+
+    .nui-auth-subtitle {
+      font-size: 0.9rem;
+      color: var(--gm-on-surface-variant);
+      margin-bottom: 0;
+      line-height: 1.6;
+
+      .nui-auth-link,
+      .nui-auth-sso-toggle {
+        color: var(--gm-primary);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        font-weight: 600;
+
+        &:hover {
+          color: var(--gm-primary-hover);
+        }
+      }
+    }
+
+    .nui-auth-highlights {
+      display: none;
+      list-style: none;
+      margin: 24px 0 0;
+      padding: 18px 0 0;
+      border-top: 1px solid var(--gm-outline-variant);
+      width: 100%;
+      flex-direction: column;
+      gap: 10px;
+
+      @media screen and (min-width: 880px) {
+        display: flex;
+      }
+
+      li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 0.84rem;
+        color: var(--gm-on-surface-variant);
+        line-height: 1.45;
+      }
+
+      &__icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 9999px;
+        background: var(--gm-surface-container);
+        color: var(--gm-primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+    }
+
+    .nui-auth-error-banner {
+      background: var(--gm-danger-container);
+      border: 1px solid color-mix(in oklab, var(--gm-danger) 28%, transparent);
+      color: var(--gm-on-danger-container);
+      border-radius: var(--gm-radius-md, 12px);
+      font-size: 0.84rem;
+      font-weight: 500;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      text-align: left;
+      line-height: 1.5;
+    }
+
+    .nui-auth-form {
+      gap: 16px;
+
+      .nui-auth-input-wrap {
+        gap: 7px;
+
+        .nui-auth-field-label {
+          font-size: 0.82rem;
+          font-weight: 600;
+          color: var(--gm-on-surface-variant);
+        }
+
+        .nui-auth-mode-switch-btn {
+          color: var(--gm-primary);
+          font-size: 0.78rem;
+          font-weight: 600;
+
+          &:hover {
+            color: var(--gm-primary-hover);
+          }
+        }
+
+        .nui-auth-input {
+          background: var(--gm-surface-container-low);
+          border: 1px solid var(--gm-outline);
+          border-radius: 14px;
+          padding: 12px 15px;
+          font-size: 0.94rem;
+          color: var(--gm-on-surface);
+          transition:
+            border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+            box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+            background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+          &--with-toggle {
+            padding-right: 64px;
+          }
+
+          &::placeholder {
+            color: var(--gm-on-surface-muted);
+          }
+
+          &:focus {
+            background: var(--gm-surface-canvas);
+            border-color: var(--gm-primary);
+            box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+          }
+        }
+
+        .nui-auth-password-toggle {
+          right: 10px;
+          background: var(--gm-surface-container);
+          border: 1px solid var(--gm-outline-variant);
+          border-radius: var(--gm-radius-pill, 9999px);
+          color: var(--gm-on-surface-variant);
+          font-size: 0.74rem;
+          font-weight: 600;
+          padding: 4px 10px;
+
+          &:hover {
+            background: var(--gm-surface-container-high);
+            color: var(--gm-on-surface);
+          }
+        }
+      }
+
+      .nui-auth-btn-primary {
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-primary);
+        border: 1px solid transparent;
+        color: var(--gm-on-primary);
+        padding: 13px 20px;
+        font-size: 0.94rem;
+        font-weight: 600;
+        box-shadow: var(--gm-elevation-1);
+        transition:
+          background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+          transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+          box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover:not(:disabled) {
+          background: var(--gm-primary-hover);
+          transform: translateY(-1px);
+          box-shadow: var(--gm-elevation-2);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: 2px;
+        }
+      }
+    }
+
+    .nui-auth-divider {
+      margin: 18px 0 16px;
+      color: var(--gm-on-surface-muted);
+
+      &::before,
+      &::after {
+        background: var(--gm-outline-variant);
+      }
+    }
+
+    .nui-auth-sso-group {
+      .nui-auth-sso-btn {
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-surface-container-low);
+        border: 1px solid var(--gm-outline);
+        padding: 12px 18px;
+        box-shadow: none;
+
+        &:hover:not(:disabled) {
+          background: var(--gm-surface-container-high);
+          border-color: var(--gm-outline);
+          transform: translateY(-1px);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: 2px;
+        }
+
+        .sso-label {
+          color: var(--gm-on-surface);
+          font-size: 0.9rem;
+          font-weight: 600;
+        }
+      }
+    }
+
+    .nui-auth-legal-footer {
+      margin-top: 20px;
+      color: var(--gm-on-surface-muted);
+      font-size: 0.74rem;
+
+      @media screen and (min-width: 880px) {
+        text-align: left;
+      }
+
+      a {
+        color: var(--gm-on-surface-variant);
+
+        &:hover {
+          color: var(--gm-primary);
+        }
+      }
+    }
+  }
+}
+
+// ==============================================================================
+// 2. SSOPopup（[H-S10] 安全引導視窗 — 雙主題 28px 卡片與全膠囊按鈕）
+// ==============================================================================
+.nui-sso-guide-window {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--gm-surface-shell, #f0f4f9);
+  color: var(--gm-on-surface, #1f1f1f);
+  box-sizing: border-box;
+
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
+    background: var(--gm-surface-canvas, #131314);
+  }
+}
+
+.nui-sso-guide-card {
+  width: min(440px, 100%);
+  padding: 28px;
+  border-radius: var(--gm-radius-dialog, 28px);
+  background: var(--gm-surface-elevated, #ffffff);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+}
+
+.nui-sso-guide-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nui-sso-guide-logo {
+  object-fit: contain;
+  display: block;
+  border-radius: 6px;
+}
+
+.nui-sso-guide-brand-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gm-on-surface);
+}
+
+.nui-sso-guide-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--gm-on-surface);
+  margin: 0;
+  line-height: 1.4;
+}
+
+.nui-sso-guide-notice,
+.nui-sso-guide-card .g-error-notice {
+  padding: 12px 14px;
+  border-radius: var(--gm-radius-md, 12px);
+  background: var(--gm-warning-container);
+  color: var(--gm-on-warning-container);
+  border: 1px solid color-mix(in oklab, var(--gm-warning) 26%, transparent);
+  font-size: 0.85rem;
+  line-height: 1.6;
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: color-mix(in oklab, var(--gm-on-warning-container) 10%, transparent);
+  }
+}
+
+.nui-sso-guide-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nui-sso-guide-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--gm-on-surface-variant);
+}
+
+.nui-sso-guide-input,
+.nui-sso-guide-card .g-material-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--gm-outline);
+  background: var(--gm-surface-container-low);
+  color: var(--gm-on-surface);
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color var(--gm-duration-fast, 150ms) ease, box-shadow var(--gm-duration-fast, 150ms) ease;
+
+  &::placeholder {
+    color: var(--gm-on-surface-muted);
+  }
+
+  &:focus {
+    background: var(--gm-surface-canvas);
+    border-color: var(--gm-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+  }
+}
+
+.nui-sso-guide-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.nui-sso-guide-btn-ghost,
+.nui-sso-guide-card .g-btn-text {
+  padding: 9px 18px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: 1px solid var(--gm-outline);
+  background: transparent;
+  color: var(--gm-on-surface-variant);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--gm-duration-fast, 150ms) ease, color var(--gm-duration-fast, 150ms) ease;
+
+  &:hover {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
+  }
+}
+
+.nui-sso-guide-btn-primary,
+.nui-sso-guide-card .g-btn-primary {
+  padding: 9px 20px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: none;
+  background: var(--gm-primary);
+  color: var(--gm-on-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--gm-elevation-1);
+  transition: background-color var(--gm-duration-fast, 150ms) ease, transform var(--gm-duration-fast, 150ms) ease;
+
+  &:hover {
+    background: var(--gm-primary-hover);
+    transform: translateY(-1px);
+  }
+}
+
+// ==============================================================================
+// 3. WorkspaceSettings（28px 雙色階彈窗 ＋ M3 Full Pill Active Nav ＋ Tonal 卡片）
+// ==============================================================================
+.nui-settings-dialog-card {
+  width: min(920px, 94vw);
+  height: min(640px, 88vh);
+  border-radius: var(--gm-radius-dialog, 28px);
+  background: var(--gm-surface-canvas);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
+
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
+    background: var(--gm-surface-canvas);
+    border-color: var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+  }
+}
+
+// 統一接管設定頁雙主題色階，徹底覆寫舊版深色硬寫與 body.light-theme 舊覆寫
+body .nraft-settings-layout,
+.nui-settings-dialog-card .nraft-settings-layout {
+  background: var(--gm-surface-canvas) !important;
+  color: var(--gm-on-surface) !important;
+
+  .nraft-settings-sidebar {
+    background: var(--gm-surface-shell) !important;
+    border-right: 1px solid var(--gm-outline-variant) !important;
+    padding: 18px 14px;
+
+    &__header {
+      position: relative;
+    }
+
+    &__badge {
+      background: var(--gm-surface-elevated) !important;
+      color: var(--gm-on-surface-variant) !important;
+      border: 1px solid var(--gm-outline-variant) !important;
+      box-shadow: var(--gm-elevation-1);
+    }
+
+    &__ws-select {
+      color: var(--gm-on-surface) !important;
+      border-radius: var(--gm-radius-pill, 9999px);
+      padding: 4px 12px;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--gm-surface-container-high) !important;
+      }
+    }
+
+    &__ws-name {
+      color: var(--gm-on-surface) !important;
+    }
+
+    &__ws-arrow {
+      color: var(--gm-on-surface-muted) !important;
+    }
+  }
+
+  .nraft-settings-group__title {
+    color: var(--gm-on-surface-muted) !important;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 6px 14px 4px;
+  }
+
+  // M3 Full Pill Active Indicator 側邊導航項
+  .nraft-settings-nav-item {
+    border-radius: var(--gm-radius-pill, 9999px);
+    padding: 8px 14px;
+    color: var(--gm-on-surface-variant) !important;
+    font-weight: 500;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    .nav-svg-icon {
+      color: var(--gm-on-surface-muted);
+      transition: color var(--gm-duration-fast, 150ms) ease;
+    }
+
+    &:hover {
+      background: var(--gm-surface-container-high) !important;
+      color: var(--gm-on-surface) !important;
+
+      .nav-svg-icon {
+        color: var(--gm-on-surface);
+      }
+    }
+
+    &--active {
+      background: var(--gm-primary-container) !important;
+      color: var(--gm-on-primary-container) !important;
+      font-weight: 600;
+      box-shadow: none !important;
+
+      .nav-svg-icon {
+        color: var(--gm-on-primary-container) !important;
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: -2px;
+    }
+  }
+
+  .nraft-settings-main {
+    background: var(--gm-surface-canvas) !important;
+    color: var(--gm-on-surface) !important;
+    padding: 24px 36px 32px;
+
+    &__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      margin-bottom: 24px;
+    }
+
+    &__header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    &__title {
+      color: var(--gm-on-surface) !important;
+      font-size: 1.32rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+  }
+
+  .nraft-settings-close-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container) !important;
+    border: 1px solid var(--gm-outline-variant) !important;
+    color: var(--gm-on-surface-variant) !important;
+
+    &:hover {
+      background: var(--gm-surface-container-high) !important;
+      color: var(--gm-on-surface) !important;
+    }
+  }
+
+  .nraft-settings-camera-btn {
+    background: var(--gm-surface-elevated);
+    border: 2px solid var(--gm-outline-variant);
+    color: var(--gm-on-surface);
+    box-shadow: var(--gm-elevation-2);
+
+    &:hover {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+    }
+  }
+
+  .nraft-settings-group-header,
+  .nraft-settings-sub-label {
+    color: var(--gm-on-surface) !important;
+  }
+
+  .nraft-settings-group-header--spaced {
+    margin-top: 26px;
+  }
+
+  // Tonal 卡片系統
+  .nraft-settings-card,
+  .nraft-settings-list-card {
+    background: var(--gm-surface-container-low) !important;
+    border: 1px solid var(--gm-outline-variant) !important;
+    border-radius: var(--gm-radius-lg, 16px);
+    color: var(--gm-on-surface) !important;
+  }
+
+  .nraft-settings-card--spaced,
+  .nraft-settings-list-card--spaced {
+    margin-top: 16px;
+  }
+
+  .nraft-settings-card__label {
+    color: var(--gm-on-surface-muted) !important;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .nraft-settings-card__label--spaced {
+    margin-bottom: 10px;
+  }
+
+  .nraft-settings-card__value,
+  .nraft-settings-list-row__title {
+    color: var(--gm-on-surface) !important;
+  }
+
+  .nraft-settings-card__edit-btn {
+    color: var(--gm-on-surface-variant);
+    border-radius: var(--gm-radius-pill, 9999px);
+    width: 30px;
+    height: 30px;
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  .nraft-settings-list-divider {
+    background: var(--gm-outline-variant) !important;
+  }
+
+  .nraft-settings-list-row--clickable {
+    cursor: pointer;
+    border-radius: var(--gm-radius-md, 12px);
+    transition: background-color var(--gm-duration-fast, 150ms) ease;
+
+    &:hover {
+      background: var(--gm-surface-container);
+    }
+  }
+
+  .nraft-settings-list-row--column {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .nraft-settings-list-row__stack {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .nraft-settings-list-row__desc {
+    font-size: 0.78rem;
+    color: var(--gm-on-surface-muted);
+    line-height: 1.5;
+  }
+
+  .nraft-settings-list-row__chevron {
+    color: var(--gm-on-surface-muted);
+    display: inline-flex;
+    align-items: center;
+  }
+
+  // 外觀卡片與選取 Radio
+  .nraft-theme-card,
+  .nraft-app-icon-card {
+    background: var(--gm-surface-container-low) !important;
+    border-color: var(--gm-outline-variant) !important;
+    border-radius: var(--gm-radius-lg, 16px);
+    color: var(--gm-on-surface) !important;
+  }
+
+  .nraft-theme-card--selected,
+  .nraft-app-icon-card--selected {
+    border-color: var(--gm-primary) !important;
+    background: var(--gm-surface-elevated) !important;
+    box-shadow: 0 0 0 1px var(--gm-primary), var(--gm-elevation-1) !important;
+  }
+
+  .nraft-theme-card__name,
+  .nraft-app-icon-card__label {
+    color: var(--gm-on-surface) !important;
+  }
+
+  .nraft-theme-card__radio.is-active {
+    background: var(--gm-primary);
+    border-color: var(--gm-primary);
+    color: var(--gm-on-primary);
+  }
+
+  // 擴展強調色列
+  .nraft-accent-ext-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--gm-outline-variant);
+  }
+
+  .nraft-accent-ext-label {
+    font-size: 11.5px;
+    color: var(--gm-on-surface-muted);
+    margin-right: 4px;
+  }
+
+  .nraft-accent-ext-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid var(--gm-outline);
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.14s ease;
+
+    &:hover {
+      transform: scale(1.12);
+    }
+
+    &.is-selected {
+      border: 2px solid var(--gm-surface-canvas);
+    }
+  }
+
+  .nraft-accent-custom-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 4px;
+    font-size: 11.5px;
+    color: var(--gm-on-surface-muted);
+    cursor: pointer;
+  }
+
+  .nraft-accent-custom-input {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  // 表單欄位統一雙主題
+  .nraft-settings-field {
+    label {
+      color: var(--gm-on-surface-variant) !important;
+    }
+
+    &--spaced {
+      margin-top: 12px;
+    }
+
+    &--tight {
+      margin-top: 6px;
+    }
+  }
+
+  .nraft-settings-field input,
+  .nraft-settings-field select,
+  .nraft-settings-field textarea,
+  .nraft-settings-inline-input,
+  .nraft-settings-select,
+  .nraft-ai-model-search-input {
+    background: var(--gm-surface-canvas) !important;
+    border: 1px solid var(--gm-outline) !important;
+    border-radius: var(--gm-radius-md, 12px);
+    color: var(--gm-on-surface) !important;
+
+    &:focus {
+      border-color: var(--gm-primary) !important;
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent) !important;
+    }
+  }
+
+  .nraft-settings-field-hint {
+    color: var(--gm-on-surface-muted);
+  }
+
+  // 工作區協作成員 Tonal 導引卡
+  .nraft-settings-members-guide-card {
+    max-width: 480px;
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    background: var(--gm-surface-container) !important;
+
+    &__info {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      flex: 1;
+      min-width: 210px;
+    }
+
+    &__icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    &__text {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    &__title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+    }
+
+    &__desc {
+      font-size: 0.78rem;
+      color: var(--gm-on-surface-variant);
+      line-height: 1.45;
+    }
+  }
+
+  .nraft-settings-tonal-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 16px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: none;
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: filter var(--gm-duration-fast, 150ms) ease, transform var(--gm-duration-fast, 150ms) ease;
+
+    &:hover {
+      filter: brightness(0.96);
+      transform: translateY(-1px);
+    }
+  }
+
+  // 全站設定按鈕語意族（全膠囊）
+  .nraft-settings-save-btn {
+    background: var(--gm-primary) !important;
+    color: var(--gm-on-primary) !important;
+    border: none !important;
+    border-radius: var(--gm-radius-pill, 9999px) !important;
+    padding: 9px 20px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--gm-primary-hover) !important;
+    }
+  }
+
+  .nraft-settings-secondary-btn {
+    background: var(--gm-surface-container) !important;
+    color: var(--gm-on-surface) !important;
+    border: 1px solid var(--gm-outline) !important;
+    border-radius: var(--gm-radius-pill, 9999px) !important;
+    padding: 8px 16px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--gm-surface-container-high) !important;
+    }
+  }
+
+  .nraft-settings-danger-btn {
+    background: var(--gm-danger);
+    color: var(--gm-on-danger);
+    border: none;
+    padding: 7px 16px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity var(--gm-duration-fast, 150ms) ease;
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+  }
+
+  .nraft-settings-danger-outline-btn {
+    background: transparent;
+    border: 1px solid var(--gm-danger);
+    color: var(--gm-danger);
+    padding: 7px 16px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+    }
+  }
+
+  .nraft-settings-danger-tonal-btn {
+    background: var(--gm-danger-container);
+    border: 1px solid color-mix(in oklab, var(--gm-danger) 30%, transparent);
+    color: var(--gm-on-danger-container);
+    padding: 7px 15px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .nraft-settings-danger-text-btn {
+    background: transparent;
+    border: none;
+    color: var(--gm-danger);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 4px 10px;
+    border-radius: var(--gm-radius-pill, 9999px);
+
+    &:hover {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+    }
+  }
+
+  // 文字與資訊盒
+  .nraft-settings-subtext {
+    font-size: 0.86rem;
+    color: var(--gm-on-surface-variant);
+    line-height: 1.6;
+    margin-top: 8px;
+
+    &--compact {
+      margin: 4px 0 14px;
+      font-size: 0.84rem;
+    }
+
+    &--spaced {
+      margin: 8px 0 16px;
+    }
+  }
+
+  .nraft-settings-info-box {
+    margin-top: 14px;
+    background: var(--gm-surface-container);
+    border: 1px solid var(--gm-outline-variant);
+    padding: 13px 16px;
+    border-radius: var(--gm-radius-md, 12px);
+    font-size: 0.84rem;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    &__row {
+      color: var(--gm-on-surface);
+    }
+
+    &__status {
+      color: var(--gm-success);
+      font-weight: 600;
+    }
+  }
+
+  .nraft-settings-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-success-container);
+    color: var(--gm-on-success-container);
+    font-size: 0.78rem;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  // 標籤管理
+  .nraft-settings-tag-input-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 16px;
+    align-items: center;
+  }
+
+  .nraft-settings-tag-input {
+    flex: 1;
+    width: auto;
+    padding: 9px 14px;
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+
+  .nraft-settings-tag-add-btn {
+    margin-top: 0;
+    flex-shrink: 0;
+  }
+
+  .nraft-settings-empty-note {
+    padding: 24px;
+    text-align: center;
+    color: var(--gm-on-surface-muted);
+    font-size: 0.86rem;
+  }
+
+  .nraft-settings-tag-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nraft-settings-tag-hash {
+    color: var(--gm-primary);
+    font-weight: 700;
+  }
+
+  .nraft-settings-tag-name {
+    color: var(--gm-on-surface);
+    font-weight: 600;
+  }
+
+  // 統計資料
+  .nraft-settings-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .nraft-settings-stat-card {
+    text-align: center;
+    padding: 18px 14px;
+  }
+
+  .nraft-settings-stat-value {
+    font-size: 1.9rem;
+    font-weight: 800;
+    color: var(--gm-on-surface);
+    line-height: 1.2;
+
+    &--success {
+      color: var(--gm-success);
+    }
+
+    &--primary {
+      color: var(--gm-primary);
+    }
+
+    &--warning {
+      color: var(--gm-warning);
+    }
+  }
+
+  .nraft-settings-stat-label {
+    font-size: 0.78rem;
+    color: var(--gm-on-surface-muted);
+    margin-top: 6px;
+  }
+
+  .nraft-settings-activity-bars {
+    height: 84px;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    padding-top: 14px;
+  }
+
+  .nraft-settings-activity-bar-col {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .nraft-settings-activity-bar-track {
+    width: 100%;
+    flex: 1;
+    display: flex;
+    align-items: flex-end;
+    background: var(--gm-surface-container);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .nraft-settings-activity-bar-fill {
+    width: 100%;
+    background: var(--gm-primary);
+    border-radius: 6px 6px 0 0;
+    opacity: 0.85;
+  }
+
+  .nraft-settings-activity-bar-day {
+    font-size: 0.72rem;
+    color: var(--gm-on-surface-muted);
+  }
+
+  .nraft-settings-metric-value {
+    color: var(--gm-on-surface);
+    font-weight: 700;
+    font-size: 0.86rem;
+  }
+
+  // AI 助理設定動作列與供應商膠囊
+  .nraft-settings-actions-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    align-items: center;
+  }
+
+  .nraft-ai-provider-pill {
+    background: var(--gm-surface-container) !important;
+    border: 1px solid var(--gm-outline-variant) !important;
+    border-radius: var(--gm-radius-pill, 9999px) !important;
+    color: var(--gm-on-surface-variant) !important;
+
+    &.is-active {
+      background: var(--gm-primary-container) !important;
+      border-color: transparent !important;
+      color: var(--gm-on-primary-container) !important;
+      font-weight: 600;
+    }
+  }
+
+  // 帳號設定
+  .nraft-settings-account-profile {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 14px 0 4px;
+  }
+
+  .nraft-settings-account-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .nraft-settings-account-email {
+    font-weight: 700;
+    color: var(--gm-on-surface);
+    font-size: 1rem;
+  }
+
+  .nraft-settings-account-role {
+    font-size: 0.8rem;
+    color: var(--gm-on-surface-muted);
+    margin-top: 2px;
+  }
+
+  .nraft-settings-revoke-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    gap: 12px;
+  }
+
+  .nraft-settings-revoke-confirm {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: var(--gm-radius-md, 12px);
+    background: var(--gm-danger-container);
+    border: 1px solid color-mix(in oklab, var(--gm-danger) 30%, transparent);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+
+    &__text {
+      font-size: 0.8rem;
+      color: var(--gm-on-danger-container);
+      font-weight: 500;
+    }
+
+    &__actions {
+      display: flex;
+      gap: 8px;
+    }
+  }
+
+  // 訂閱方案
+  .nraft-settings-sub-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+  }
+
+  .nraft-settings-sub-plan-name {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--gm-on-surface);
+  }
+
+  .nraft-settings-sub-plan-status {
+    font-size: 0.84rem;
+    color: var(--gm-success);
+    font-weight: 600;
+    margin-top: 4px;
+  }
+
+  .nraft-settings-pill-badge {
+    background: var(--gm-success-container);
+    color: var(--gm-on-success-container);
+    padding: 5px 12px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  .nraft-settings-sub-features {
+    list-style: none;
+    border-top: 1px solid var(--gm-outline-variant);
+    margin: 16px 0 0;
+    padding: 16px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 0.86rem;
+    color: var(--gm-on-surface-variant);
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    &__icon {
+      color: var(--gm-success);
+    }
+  }
+
+  // 診斷清單
+  .nraft-settings-diag-list {
+    font-size: 0.85rem;
+    color: var(--gm-on-surface-variant);
+    line-height: 2;
+    margin-top: 10px;
+
+    strong {
+      color: var(--gm-on-surface);
+    }
+  }
+
+  // 工作區下拉選單內部微元素
+  .nraft-settings-ws-dropdown {
+    .ws-dropdown-item__name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ws-dropdown-item__check {
+      color: var(--gm-primary);
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+}
+
+// ==============================================================================
+// 4. PluginMarketplace（Gemini Extensions 雙欄卡片牆 ＋ 展開跨全欄）
+// ==============================================================================
+.nraft-plugins-view {
+  max-width: 100%;
+  width: 100%;
+}
+
+.nraft-plugins-container {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nraft-plugins-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: var(--gm-radius-xl, 20px);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--gm-primary-container) 78%, var(--gm-surface-container-low)) 0%,
+    color-mix(in oklab, var(--gm-lavender-container) 56%, var(--gm-surface-container-low)) 100%
+  );
+  border: 1px solid var(--gm-outline-variant);
+
+  &__info {
+    flex: 1;
+    min-width: 220px;
+  }
+
+  &__title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  &__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.06rem;
+    font-weight: 800;
+    color: var(--gm-on-surface);
+  }
+
+  &__stats {
+    font-size: 0.74rem;
+    padding: 3px 10px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-elevated);
+    color: var(--gm-primary);
+    font-weight: 700;
+    border: 1px solid var(--gm-outline-variant);
+  }
+
+  &__subtitle {
+    font-size: 0.82rem;
+    color: var(--gm-on-surface-variant);
+    margin-top: 5px;
+    line-height: 1.5;
+  }
+
+  &__cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 18px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: none;
+    background: var(--gm-primary);
+    color: var(--gm-on-primary);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--gm-elevation-1);
+    transition: background-color var(--gm-duration-fast, 150ms) ease, transform var(--gm-duration-fast, 150ms) ease;
+
+    &:hover {
+      background: var(--gm-primary-hover);
+      transform: translateY(-1px);
+    }
+  }
+}
+
+.nraft-plugins-custom-panel {
+  padding: 18px 20px;
+  border-radius: var(--gm-radius-xl, 20px);
+  border: 1px solid color-mix(in oklab, var(--gm-primary) 28%, var(--gm-outline-variant));
+  background: var(--gm-surface-container-low);
+  color: var(--gm-on-surface);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  &__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--gm-on-surface);
+    font-size: 0.94rem;
+  }
+
+  &__modes {
+    display: flex;
+    gap: 6px;
+  }
+}
+
+.nraft-plugins-mode-btn {
+  padding: 6px 14px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: 1px solid var(--gm-outline-variant);
+  background: var(--gm-surface-container);
+  color: var(--gm-on-surface-variant);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--gm-duration-fast, 150ms) ease, color var(--gm-duration-fast, 150ms) ease;
+
+  &.is-active {
+    background: var(--gm-primary);
+    border-color: var(--gm-primary);
+    color: var(--gm-on-primary);
+  }
+}
+
+.nraft-plugins-error-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: var(--gm-radius-md, 12px);
+  background: var(--gm-danger-container);
+  color: var(--gm-on-danger-container);
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+}
+
+.nraft-plugins-custom-form,
+.nraft-plugins-custom-json {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nraft-plugins-form-row {
+  display: grid;
+  gap: 10px;
+
+  &--meta {
+    grid-template-columns: 80px 1fr 150px;
+  }
+
+  &--two {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  &--ai {
+    grid-template-columns: 190px 1fr;
+  }
+
+  @include mobile {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.nraft-plugins-custom-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.nraft-plugins-custom-json__hint {
+  font-size: 0.8rem;
+  color: var(--gm-on-surface-muted);
+}
+
+.nraft-plugins-json-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.nraft-plugins-custom-json__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+// 圓角膠囊搜尋列 ＋ 7 大分類晶片
+.nraft-plugins-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nraft-plugins-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.nraft-plugins-search-icon {
+  position: absolute;
+  left: 15px;
+  color: var(--gm-on-surface-muted);
+  pointer-events: none;
+}
+
+.nraft-plugins-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 16px 10px 40px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: 1px solid var(--gm-outline);
+  background: var(--gm-surface-container-low);
+  color: var(--gm-on-surface);
+  font-size: 0.86rem;
+  outline: none;
+  transition:
+    background-color var(--gm-duration-fast, 150ms) ease,
+    border-color var(--gm-duration-fast, 150ms) ease,
+    box-shadow var(--gm-duration-fast, 150ms) ease;
+
+  &::placeholder {
+    color: var(--gm-on-surface-muted);
+  }
+
+  &:focus {
+    background: var(--gm-surface-canvas);
+    border-color: var(--gm-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+  }
+}
+
+.nraft-plugins-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nraft-plugins-cat-chip {
+  padding: 6px 13px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: 1px solid var(--gm-outline-variant);
+  background: var(--gm-surface-container-low);
+  color: var(--gm-on-surface-variant);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background-color var(--gm-duration-fast, 150ms) ease,
+    color var(--gm-duration-fast, 150ms) ease,
+    border-color var(--gm-duration-fast, 150ms) ease;
+
+  &__icon {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  &:hover {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
+  }
+
+  &.is-active {
+    background: var(--gm-primary-container);
+    border-color: transparent;
+    color: var(--gm-on-primary-container);
+    font-weight: 700;
+  }
+}
+
+// 雙欄卡片牆（展開設定時以 --expanded 橫跨全欄）
+.nraft-plugin-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
+  align-items: start;
+
+  @include mobile {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nraft-plugins-empty {
+  grid-column: 1 / -1;
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--gm-on-surface-muted);
+  background: var(--gm-surface-container-low);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-lg, 16px);
+  font-size: 0.88rem;
+}
+
+.nraft-plugin-card {
+  padding: 16px 18px;
+  border-radius: var(--gm-radius-xl, 20px);
+  background: var(--gm-surface-container-low);
+  border: 1px solid var(--gm-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition:
+    border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+    background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+    box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+  &:hover {
+    border-color: var(--gm-outline);
+    box-shadow: var(--gm-elevation-1);
+  }
+
+  &--active {
+    background: var(--gm-surface-elevated);
+    border-color: color-mix(in oklab, var(--gm-primary) 34%, var(--gm-outline-variant));
+  }
+
+  &--expanded {
+    grid-column: 1 / -1;
+    border-color: var(--gm-primary);
+    box-shadow: var(--gm-elevation-2);
+  }
+
+  &__header {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &--expanded &__header {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  &__lead {
+    display: flex;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__icon-box {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: var(--gm-surface-container);
+    color: var(--gm-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  &__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  &__title-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  &__name {
+    color: var(--gm-on-surface);
+    font-size: 0.94rem;
+    font-weight: 700;
+  }
+
+  &__version {
+    font-size: 0.7rem;
+    padding: 1px 7px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface-muted);
+    font-weight: 600;
+  }
+
+  &__badge {
+    font-size: 0.7rem;
+    padding: 1px 8px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-success-container);
+    color: var(--gm-on-success-container);
+    font-weight: 700;
+
+    &--custom {
+      background: var(--gm-lavender-container);
+      color: var(--gm-on-lavender-container);
+    }
+  }
+
+  &__desc {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--gm-on-surface-variant);
+    line-height: 1.5;
+  }
+
+  &__mount-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.74rem;
+    color: var(--gm-primary);
+    font-weight: 600;
+    margin-top: 2px;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  &__installed-controls {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+}
+
+.nraft-plugins-install-btn {
+  padding: 7px 16px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: none;
+  background: var(--gm-primary);
+  color: var(--gm-on-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--gm-duration-fast, 150ms) ease;
+
+  &:hover {
+    background: var(--gm-primary-hover);
+  }
+}
+
+.nraft-plugins-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: var(--gm-radius-pill, 9999px);
+  border: 1px solid var(--gm-outline-variant);
+  background: var(--gm-surface-container);
+  color: var(--gm-on-surface-variant);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--gm-duration-fast, 150ms) ease, color var(--gm-duration-fast, 150ms) ease;
+
+  &:hover,
+  &.is-open {
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+    border-color: transparent;
+  }
+
+  &--danger {
+    background: transparent;
+    border-color: color-mix(in oklab, var(--gm-danger) 36%, transparent);
+    color: var(--gm-danger);
+
+    &:hover {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+      border-color: transparent;
+    }
+  }
+}
+
+// M3 Switch 強化
+.nraft-plugins-switch.nui-ios-switch {
+  input:checked + .nui-ios-slider {
+    background: var(--gm-primary);
+  }
+}
+
+// 參數展開面板
+.nraft-plugins-config-panel {
+  padding: 16px 18px;
+  border-radius: var(--gm-radius-lg, 16px);
+  background: var(--gm-surface-container);
+  border: 1px solid var(--gm-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--gm-primary);
+  }
+}
+
+.nraft-plugins-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+
+  &__info {
+    flex: 1;
+    min-width: 180px;
+  }
+
+  &__label {
+    font-size: 0.83rem;
+    color: var(--gm-on-surface);
+    font-weight: 600;
+  }
+
+  &__desc {
+    font-size: 0.74rem;
+    color: var(--gm-on-surface-muted);
+    margin-top: 2px;
+  }
+}
+
+.nraft-plugins-config-input {
+  padding: 7px 11px;
+  border-radius: var(--gm-radius-md, 12px);
+  border: 1px solid var(--gm-outline);
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+  font-size: 0.82rem;
+  outline: none;
+
+  &:focus {
+    border-color: var(--gm-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+  }
+
+  &--num {
+    width: 108px;
+  }
+
+  &--text {
+    flex: 1;
+    min-width: 220px;
+  }
+}
+
+.nraft-plugins-mcp-box {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--gm-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  &__label {
+    font-size: 0.78rem;
+    color: var(--gm-on-surface-variant);
+    font-weight: 500;
+  }
+}
+
+.nraft-plugins-mcp-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px !important;
+  font-size: 0.75rem !important;
+}
+
+.nraft-plugins-mcp-code {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--gm-radius-md, 12px);
+  background: var(--gm-surface-canvas);
+  border: 1px solid var(--gm-outline-variant);
+  color: var(--gm-on-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  overflow-x: auto;
+}
+
+// ==============================================================================
+// 5. 全站 28px M3 Dialogs（CreateWorkspace / WorkspaceMembers / MoveDoc / MoveFolder / DeleteFolder）
+// ==============================================================================
+.nui-create-ws-modal,
+.nui-members-modal,
+.nui-move-modal,
+.nui-delete-folder-modal {
+  background: var(--gm-surface-elevated);
+  color: var(--gm-on-surface);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-dialog, 28px);
+  box-shadow: var(--gm-elevation-3);
+
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
+    background: var(--gm-surface-elevated);
+    color: var(--gm-on-surface);
+    border-color: var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+  }
+}
+
+// 5.1 CreateWorkspaceModal
+.nui-create-ws-modal {
+  padding: 26px;
+
+  .nui-modal-header {
+    &__title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+
+      .header-icon {
+        display: inline-flex;
+        align-items: center;
+        color: var(--gm-primary);
+      }
+    }
+
+    .nui-modal-close-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      color: var(--gm-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+  }
+
+  .nui-create-ws-form {
+    .ws-form-group {
+      .ws-form-label {
+        color: var(--gm-on-surface-variant);
+      }
+
+      .ws-type-selector {
+        .ws-type-card {
+          text-align: left;
+          background: var(--gm-surface-container-low);
+          border: 1.5px solid var(--gm-outline-variant);
+          border-radius: var(--gm-radius-lg, 16px);
+          color: var(--gm-on-surface);
+
+          &:hover {
+            background: var(--gm-surface-container);
+            border-color: var(--gm-outline);
+          }
+
+          &.active {
+            border-color: var(--gm-primary);
+            background: var(--gm-primary-container);
+
+            .type-icon,
+            .type-title {
+              color: var(--gm-on-primary-container);
+            }
+
+            .type-desc {
+              color: var(--gm-on-primary-container);
+              opacity: 0.85;
+            }
+          }
+
+          .type-icon {
+            display: inline-flex;
+            align-items: center;
+            color: var(--gm-on-surface-variant);
+          }
+
+          .type-info {
+            .type-title {
+              color: var(--gm-on-surface);
+            }
+
+            .type-desc {
+              color: var(--gm-on-surface-muted);
+            }
+          }
+        }
+      }
+
+      .ws-name-input {
+        background: var(--gm-surface-container-low);
+        border: 1px solid var(--gm-outline);
+        border-radius: 14px;
+        color: var(--gm-on-surface);
+        padding: 11px 14px;
+
+        &::placeholder {
+          color: var(--gm-on-surface-muted);
+        }
+
+        &:focus {
+          background: var(--gm-surface-canvas);
+          border-color: var(--gm-primary);
+          box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+        }
+      }
+    }
+
+    .ws-modal-actions {
+      .nui-cancel-btn {
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: transparent;
+        border: 1px solid var(--gm-outline);
+        color: var(--gm-on-surface-variant);
+        padding: 9px 18px;
+
+        &:hover {
+          background: var(--gm-surface-container-high);
+          color: var(--gm-on-surface);
+        }
+      }
+
+      .nui-submit-btn {
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-primary);
+        color: var(--gm-on-primary);
+        padding: 9px 20px;
+
+        &:hover:not(:disabled) {
+          background: var(--gm-primary-hover);
+        }
+      }
+    }
+  }
+}
+
+// 5.2 WorkspaceMembersModal（含雙主題 Magic Link 卡片與行內微膠囊移除確認）
+.nui-members-modal {
+  padding: 26px;
+
+  .nui-modal-header {
+    &__title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--gm-on-surface);
+
+      .header-icon {
+        display: inline-flex;
+        align-items: center;
+        color: var(--gm-primary);
+      }
+    }
+
+    .nui-modal-close-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      color: var(--gm-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+  }
+
+  .ws-members-content {
+    .ws-space-badge-row {
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-md, 12px);
+      padding: 10px 14px;
+
+      .space-label {
+        color: var(--gm-on-surface-muted);
+      }
+
+      .space-name {
+        color: var(--gm-on-surface);
+      }
+
+      .space-type-tag {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        border-radius: var(--gm-radius-pill, 9999px);
+        padding: 2px 9px;
+      }
+    }
+
+    .ws-invite-card {
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      border-radius: var(--gm-radius-lg, 16px);
+      padding: 16px;
+
+      .invite-title {
+        color: var(--gm-on-surface);
+      }
+
+      .invite-inputs-row {
+        flex-wrap: wrap;
+
+        .invite-email-input,
+        .invite-role-select {
+          background: var(--gm-surface-canvas);
+          border: 1px solid var(--gm-outline);
+          border-radius: var(--gm-radius-md, 12px);
+          color: var(--gm-on-surface);
+
+          &:focus {
+            border-color: var(--gm-primary);
+            box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+          }
+        }
+
+        .invite-submit-btn {
+          border-radius: var(--gm-radius-pill, 9999px);
+          background: var(--gm-primary);
+          color: var(--gm-on-primary);
+          padding: 9px 18px;
+
+          &:hover:not(:disabled) {
+            background: var(--gm-primary-hover);
+          }
+        }
+      }
+
+      .invite-desc-note {
+        color: var(--gm-on-surface-muted);
+      }
+    }
+
+    // 雙主題 Magic Link 卡片（取代硬編碼 #0d1117）
+    .ws-magic-link-card {
+      background: color-mix(in oklab, var(--gm-success-container) 55%, var(--gm-surface-container-low));
+      border: 1px solid color-mix(in oklab, var(--gm-success) 32%, var(--gm-outline-variant));
+      border-radius: var(--gm-radius-lg, 16px);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+
+      &__header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      &__status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: var(--gm-success);
+      }
+
+      &__recipient {
+        font-size: 0.74rem;
+        color: var(--gm-on-surface-muted);
+      }
+
+      &__row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      &__input {
+        flex: 1;
+        min-width: 0;
+        background: var(--gm-surface-canvas);
+        border: 1px solid var(--gm-outline);
+        border-radius: var(--gm-radius-md, 12px);
+        padding: 8px 12px;
+        font-size: 0.78rem;
+        color: var(--gm-on-surface);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        outline: none;
+      }
+
+      &__copy-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: var(--gm-success);
+        color: var(--gm-on-success);
+        border: none;
+        border-radius: var(--gm-radius-pill, 9999px);
+        padding: 8px 15px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: opacity var(--gm-duration-fast, 150ms) ease;
+
+        &:hover {
+          opacity: 0.92;
+        }
+      }
+    }
+
+    .ws-members-list-section {
+      .members-header-row {
+        color: var(--gm-on-surface-muted);
+      }
+
+      .members-scroll-area {
+        .ws-member-item-row {
+          background: var(--gm-surface-container-low);
+          border: 1px solid var(--gm-outline-variant);
+          border-radius: var(--gm-radius-md, 12px);
+          padding: 10px 12px;
+
+          .member-left {
+            .member-avatar-circle {
+              background: var(--gm-primary-container);
+              color: var(--gm-on-primary-container);
+
+              &--owner {
+                background: var(--gm-success-container);
+                color: var(--gm-on-success-container);
+              }
+
+              &--member {
+                background: var(--gm-lavender-container);
+                color: var(--gm-on-lavender-container);
+              }
+            }
+
+            .member-details {
+              .member-name-row {
+                .name {
+                  color: var(--gm-on-surface);
+                }
+
+                .owner-pill {
+                  background: var(--gm-warning-container);
+                  color: var(--gm-on-warning-container);
+                  border-radius: var(--gm-radius-pill, 9999px);
+                  padding: 1px 7px;
+                }
+              }
+
+              .email {
+                color: var(--gm-on-surface-muted);
+              }
+            }
+          }
+
+          .member-right {
+            .role-pill {
+              font-size: 0.72rem;
+              font-weight: 600;
+              padding: 3px 9px;
+              border-radius: var(--gm-radius-pill, 9999px);
+
+              &.owner {
+                background: var(--gm-warning-container);
+                color: var(--gm-on-warning-container);
+              }
+
+              &.editor {
+                background: var(--gm-success-container);
+                color: var(--gm-on-success-container);
+              }
+
+              &.viewer {
+                background: var(--gm-surface-container-high);
+                color: var(--gm-on-surface-variant);
+              }
+            }
+
+            .member-remove-btn {
+              display: inline-flex;
+              align-items: center;
+              gap: 4px;
+              padding: 4px 10px;
+              border-radius: var(--gm-radius-pill, 9999px);
+              border: 1px solid color-mix(in oklab, var(--gm-danger) 36%, transparent);
+              background: transparent;
+              color: var(--gm-danger);
+              font-size: 0.74rem;
+              font-weight: 600;
+              cursor: pointer;
+
+              &:hover {
+                background: var(--gm-danger-container);
+                color: var(--gm-on-danger-container);
+                border-color: transparent;
+              }
+            }
+
+            // 行內兩段式微膠囊確認（取代阻塞式 confirm）
+            .member-remove-confirm {
+              display: inline-flex;
+              align-items: center;
+              gap: 4px;
+              padding: 2px;
+              border-radius: var(--gm-radius-pill, 9999px);
+              background: var(--gm-danger-container);
+
+              &__yes,
+              &__no {
+                border: none;
+                border-radius: var(--gm-radius-pill, 9999px);
+                padding: 4px 10px;
+                font-size: 0.72rem;
+                font-weight: 600;
+                cursor: pointer;
+              }
+
+              &__yes {
+                background: var(--gm-danger);
+                color: var(--gm-on-danger);
+              }
+
+              &__no {
+                background: transparent;
+                color: var(--gm-on-danger-container);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  .nui-modal-footer {
+    border-top-color: var(--gm-outline-variant);
+
+    .nui-close-pill-btn {
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-surface-container);
+      border: 1px solid var(--gm-outline-variant);
+      color: var(--gm-on-surface);
+      padding: 8px 22px;
+      font-weight: 600;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+    }
+  }
+}
+
+// 5.3 MoveDocModal / MoveFolderModal / DeleteFolderConfirmModal（去紫，全面對齊 --gm-primary）
+.nui-move-modal {
+  padding: 22px 24px 20px;
+
+  &__title {
+    color: var(--gm-on-surface);
+    font-weight: 700;
+  }
+
+  &__close-btn,
+  .nui-move-back-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  &__error {
+    background: var(--gm-danger-container);
+    border-color: color-mix(in oklab, var(--gm-danger) 28%, transparent);
+    color: var(--gm-on-danger-container);
+    border-radius: var(--gm-radius-md, 12px);
+    padding: 8px 12px;
+  }
+
+  .nui-move-action-item {
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-md, 12px);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+  }
+
+  .nui-move-action-icon,
+  .nui-move-action-chevron,
+  .nui-move-section-title,
+  .nui-move-loading,
+  .nui-move-empty-hint,
+  .nui-move-chevron,
+  .nui-move-folder-icon {
+    color: var(--gm-on-surface-muted);
+  }
+
+  .nui-move-action-text,
+  .nui-move-ws-name {
+    color: var(--gm-on-surface);
+  }
+
+  .nui-move-current-ws-badge {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface-variant);
+    border-radius: var(--gm-radius-pill, 9999px);
+  }
+
+  .nui-move-folder-item {
+    color: var(--gm-on-surface);
+    border-radius: var(--gm-radius-md, 12px);
+
+    &:hover {
+      background: var(--gm-surface-container);
+    }
+
+    &--selected {
+      background: var(--gm-primary-container) !important;
+      color: var(--gm-on-primary-container) !important;
+      font-weight: 600;
+    }
+  }
+
+  .nui-move-ws-item {
+    border-radius: var(--gm-radius-md, 12px);
+
+    &:hover {
+      background: var(--gm-surface-container);
+    }
+
+    &--selected {
+      background: var(--gm-primary-container) !important;
+    }
+  }
+
+  .nui-move-ws-icon {
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface-variant);
+    border-radius: var(--gm-radius-sm, 8px);
+  }
+
+  .nui-move-ws-badge {
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+    border-radius: var(--gm-radius-pill, 9999px);
+  }
+
+  &__footer {
+    border-top-color: var(--gm-outline-variant);
+
+    .nui-btn--cancel {
+      border-radius: var(--gm-radius-pill, 9999px);
+      border-color: var(--gm-outline);
+      color: var(--gm-on-surface-variant);
+      padding: 8px 18px;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface);
+      }
+    }
+
+    .nui-btn--select {
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-primary);
+      color: var(--gm-on-primary);
+      padding: 8px 22px;
+      box-shadow: var(--gm-elevation-1);
+
+      &:hover:not(:disabled) {
+        background: var(--gm-primary-hover);
+      }
+    }
+
+    .nui-btn--danger {
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-danger);
+      color: var(--gm-on-danger);
+      padding: 8px 22px;
+      box-shadow: var(--gm-elevation-1);
+
+      &:hover:not(:disabled) {
+        opacity: 0.92;
+      }
+    }
+  }
+}
+
+.nui-move-folder-tag {
+  background: var(--gm-surface-container-high);
+  color: var(--gm-on-surface-muted);
+  border-radius: var(--gm-radius-pill, 9999px);
+}
+
+.nui-delete-folder-summary {
+  color: var(--gm-on-surface-variant);
+
+  strong {
+    color: var(--gm-on-surface);
+  }
+}
+
+.nui-delete-folder-option {
+  background: var(--gm-surface-container-low);
+  border-color: var(--gm-outline-variant);
+  border-radius: var(--gm-radius-lg, 16px);
+
+  &__title {
+    color: var(--gm-on-surface);
+  }
+
+  &__desc {
+    color: var(--gm-on-surface-muted);
+  }
+
+  &.is-selected {
+    border-color: var(--gm-primary);
+    background: color-mix(in oklab, var(--gm-primary-container) 55%, var(--gm-surface-container-low));
+  }
+
+  &--danger.is-selected {
+    border-color: var(--gm-danger);
+    background: color-mix(in oklab, var(--gm-danger-container) 65%, var(--gm-surface-container-low));
+  }
+}
+
+// ==============================================================================
+// 6. ContextMenu（16px 毛玻璃浮層 ＋ 15px 線段圖示對齊 ＋ 鍵盤 Focus 指示）
+// ==============================================================================
+.nraft-context-menu {
+  background: var(--gm-surface-glass);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-lg, 16px);
+  box-shadow: var(--gm-elevation-3);
+  padding: 6px;
+  color: var(--gm-on-surface);
+
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
+    background: var(--gm-surface-glass);
+    border-color: var(--gm-outline-variant);
+    box-shadow: var(--gm-elevation-3);
+  }
+
+  &__header {
+    color: var(--gm-on-surface-muted);
+    padding: 6px 10px;
+  }
+
+  &__back-btn {
+    border-radius: var(--gm-radius-pill, 9999px);
+    color: var(--gm-on-surface-variant);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+
+  &__section-label {
+    color: var(--gm-on-surface-muted);
+  }
+
+  &__divider {
+    background: var(--gm-outline-variant);
+    margin: 5px 6px;
+  }
+
+  &__item {
+    padding: 8px 10px;
+    border-radius: var(--gm-radius-md, 12px);
+    color: var(--gm-on-surface);
+    font-size: 0.85rem;
+    font-weight: 500;
+    gap: 10px;
+    outline: none;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover,
+    &:focus-visible {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1.5px var(--gm-primary);
+    }
+
+    &--danger {
+      color: var(--gm-danger);
+
+      .nraft-context-menu__item-icon {
+        color: var(--gm-danger);
+      }
+
+      &:hover,
+      &:focus-visible {
+        background: var(--gm-danger-container);
+        color: var(--gm-on-danger-container);
+
+        .nraft-context-menu__item-icon {
+          color: var(--gm-on-danger-container);
+        }
+      }
+    }
+  }
+
+  &__item-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  &__item-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--gm-on-surface-variant);
+    flex-shrink: 0;
+
+    &--starred {
+      color: var(--gm-warning);
+      fill: var(--gm-warning);
+    }
+  }
+
+  &__shortcut {
+    color: var(--gm-on-surface-muted);
+    opacity: 0.85;
+  }
+
+  &__arrow {
+    display: inline-flex;
+    align-items: center;
+    color: var(--gm-on-surface-muted);
+  }
+
+  &__icon-btn {
+    color: var(--gm-on-surface);
+    border-radius: var(--gm-radius-sm, 8px);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+
+    &.is-active {
+      background: var(--gm-primary-container);
+      border-color: var(--gm-primary);
+      color: var(--gm-on-primary-container);
+    }
+  }
+
+  &__color-dot {
+    &.is-default {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface-variant);
+      border-color: var(--gm-outline);
+    }
+
+    &.is-active {
+      box-shadow: 0 0 0 2px var(--gm-surface-elevated), 0 0 0 3.5px var(--gm-primary);
+    }
+  }
+}
+
+// ==============================================================================
+// 7. Toast（高對比深墨／柔白 Floating Pill Snackbar，維持 Z-Index 2147483000）
+// ==============================================================================
+.nraft-toast {
+  background: #1f1f1f;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--gm-radius-pill, 9999px);
+  padding: 10px 14px 10px 16px;
+  box-shadow: var(--gm-elevation-3);
+  gap: 10px;
+  z-index: 2147483000 !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+
+  body.dark-theme &,
+  [data-resolved-theme="dark"] & {
+    background: #e3e3e3;
+    color: #131314;
+    border-color: rgba(19, 19, 20, 0.08);
+  }
+
+  &--warn {
+    border-color: color-mix(in oklab, var(--gm-danger) 48%, transparent);
+  }
+
+  &__icon {
+    color: #6dd58c;
+
+    body.dark-theme &,
+    [data-resolved-theme="dark"] & {
+      color: #146c2e;
+    }
+
+    &--warn {
+      color: #fdd663;
+
+      body.dark-theme &,
+      [data-resolved-theme="dark"] & {
+        color: #b3261e;
+      }
+    }
+  }
+
+  &__title {
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  &__url {
+    color: #a8c7fa;
+    text-decoration: underline;
+    font-size: 0.78rem;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+
+    body.dark-theme &,
+    [data-resolved-theme="dark"] & {
+      color: #0b57d0;
+    }
+  }
+
+  &__close {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(248, 250, 252, 0.72);
+    transition: background-color var(--gm-duration-fast, 150ms) ease, color var(--gm-duration-fast, 150ms) ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+    }
+
+    body.dark-theme &,
+    [data-resolved-theme="dark"] & {
+      color: rgba(19, 19, 20, 0.65);
+
+      &:hover {
+        background: rgba(19, 19, 20, 0.1);
+        color: #131314;
+      }
+    }
+  }
+}

@@ -6,6 +6,13 @@ import { ApiService } from '../../services/api';
 import { Folder, WorkspaceItem } from '../../types';
 import { buildFolderHierarchy } from '../../utils/folderUtils';
 import { FolderIcon } from '../Common/FolderIcon';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  GlobeIcon,
+  HomeIcon,
+} from '../Common/LineIcons';
 
 export interface MoveDocModalProps {
   isOpen: boolean;
@@ -118,6 +125,17 @@ export function MoveDocModal({
     };
   }, [sourceWorkspaceId, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose, submitting]);
+
   if (!isOpen) return null;
 
   // 切換選取的目標工作區
@@ -228,21 +246,26 @@ export function MoveDocModal({
           <div class="nui-move-modal__title-box">
             {currentView === 'workspaces' && (
               <button
+                type="button"
                 class="nui-move-back-btn"
                 onClick={() => setCurrentView('folders')}
                 title="返回資料夾"
+                aria-label="返回資料夾"
               >
-                ‹
+                <ChevronLeftIcon size={16} />
               </button>
             )}
             <h3 class="nui-move-modal__title">移動至...</h3>
           </div>
           <button
+            type="button"
             class="nui-move-modal__close-btn"
-            onClick={onClose}
+            onClick={() => !submitting && onClose()}
             title="關閉"
+            aria-label="關閉"
+            disabled={submitting}
           >
-            ✕
+            <CloseIcon size={15} />
           </button>
         </div>
 
@@ -262,12 +285,8 @@ export function MoveDocModal({
               title="點擊切換至其他工作區空間"
             >
               <div class="nui-move-action-left">
-                <span class="nui-move-action-icon">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="2" y1="12" x2="22" y2="12" />
-                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                  </svg>
+                <span class="nui-move-action-icon" aria-hidden="true">
+                  <GlobeIcon size={15} />
                 </span>
                 <span class="nui-move-action-text">另一個工作區</span>
               </div>
@@ -277,7 +296,9 @@ export function MoveDocModal({
                     {selectedWs.name}
                   </span>
                 )}
-                <span class="nui-move-action-chevron">›</span>
+                <span class="nui-move-action-chevron" aria-hidden="true">
+                  <ChevronRightIcon size={15} />
+                </span>
               </div>
             </div>
 
@@ -338,10 +359,8 @@ export function MoveDocModal({
                     >
                       <div class="nui-move-ws-left">
                         {/* 工作區圖示 (微圓角方塊) */}
-                        <div class="nui-move-ws-icon">
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                          </svg>
+                        <div class="nui-move-ws-icon" aria-hidden="true">
+                          <HomeIcon size={15} />
                         </div>
                         <span class="nui-move-ws-name" title={ws.name}>
                           {ws.name}

@@ -17,6 +17,8 @@ import {
   starredDocsMap,
   toggleStarredDoc,
   syncStarredDocsFromStorage,
+  openTabs,
+  activeTabId,
 } from '../../state/ui';
 import {
   workspaceMeta,
@@ -65,6 +67,9 @@ export function FileExplorer({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showCardPreview, setShowCardPreview] = useState(true);
   const [showFolderBadge, setShowFolderBadge] = useState(true);
+  const [onlyStarred, setOnlyStarred] = useState(false);
+  const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(new Set());
+  const [isBatchOperating, setIsBatchOperating] = useState(false);
   const [dragDocId, setDragDocId] = useState<string | null>(null);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
   const [sharedWithMeCount, setSharedWithMeCount] = useState<number>(0);
@@ -73,6 +78,14 @@ export function FileExplorer({
   useEffect(() => {
     syncStarredDocsFromStorage();
   }, []);
+
+  // 切換資料夾或工作區時清空多選集合，避免跨視圖殘留無效選取
+  useEffect(() => {
+    setSelectedDocIds(new Set());
+    if (activeFolderIdVal === 'trash') {
+      setOnlyStarred(false);
+    }
+  }, [activeFolderIdVal, currentWorkspaceId.value]);
 
   // 手機首頁顯示真實「與我共享」數量，取代硬編碼 0
   useEffect(() => {
@@ -305,6 +318,159 @@ export function FileExplorer({
     toastMessage.value = { text: `已清空垃圾桶 (${displayCount} 份文件)` };
   };
 
+  // 文件多選切換
+  const toggleSelectDoc = (docId: string) => {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) {
+        next.delete(docId);
+      } else {
+        next.add(docId);
+      }
+      return next;
+    });
+  };
+
+  // 批次收藏／取消收藏（真實持久化至 starredDocsMap 與 localStorage）
+  const handleBatchToggleStar = (targetDocs: DocSummary[]) => {
+    if (targetDocs.length === 0) return;
+    const allStarred = targetDocs.every((d) => !!currentStarredMap[d.id]);
+    let changedCount = 0;
+    for (const d of targetDocs) {
+      const isCurrentlyStarred = !!currentStarredMap[d.id];
+      if (allStarred && isCurrentlyStarred) {
+        toggleStarredDoc(d.id);
+        changedCount++;
+      } else if (!allStarred && !isCurrentlyStarred) {
+        toggleStarredDoc(d.id);
+        changedCount++;
+      }
+    }
+    toastMessage.value = {
+      text: allStarred
+        ? `已取消收藏 ${changedCount || targetDocs.length} 份文件`
+        : `已收藏 ${changedCount || targetDocs.length} 份文件`,
+    };
+  };
+
+  // 批次移至垃圾桶（走真實後端 deleteDoc / batchDeleteDocs，失敗完整回滾）
+  const handleBatchMoveToTrash = async (targetDocs: DocSummary[]) => {
+    if (targetDocs.length === 0 || isBatchOperating) return;
+    setIsBatchOperating(true);
+    const wsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
+    const currentMetaSnapshot = workspaceMeta.value;
+    const docMetaMap = currentMetaSnapshot?.docMeta || docMeta || {};
+    const mergedCache = { ...docPreviews, ...sharedDocsCache.value };
+    const prevOpenTabs = openTabs.value;
+    const prevActiveTabId = activeTabId.value;
+    const prevCurrentDoc = currentDoc.value;
+    const prevSelected = new Set(selectedDocIds);
+    const targetIds = targetDocs.map((d) => d.id);
+    const allDeletedIdSet = new Set<string>();
+    for (const id of targetIds) {
+      allDeletedIdSet.add(id);
+      for (const subId of collectDescendantIdsInMeta(id, docMetaMap, mergedCache)) {
+        allDeletedIdSet.add(subId);
+      }
+    }
+    const allDeletedIds = Array.from(allDeletedIdSet);
+    const cachedToRestore: Document[] = allDeletedIds
+      .map((id) => mergedCache[id])
+      .filter((d): d is Document => Boolean(d));
+
+    let optimisticApplied = false;
+    try {
+      optimisticApplied = true;
+      setSelectedDocIds(new Set());
+      if (currentMetaSnapshot) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const nextDocMeta = { ...(currentMetaSnapshot.docMeta || {}) };
+        for (const id of allDeletedIds) {
+          if (nextDocMeta[id]) {
+            nextDocMeta[id] = {
+              ...nextDocMeta[id],
+              deletedAt: nowSec,
+              isPublic: false,
+            };
+          }
+        }
+        workspaceMeta.value = {
+          ...currentMetaSnapshot,
+          docMeta: nextDocMeta,
+        };
+      }
+      removeSharedDocs(allDeletedIds);
+      if (currentDoc.value && allDeletedIdSet.has(currentDoc.value.id)) {
+        currentDoc.value = null;
+      }
+      const nextTabs = openTabs.value.filter((tab) => !tab.docId || !allDeletedIdSet.has(tab.docId));
+      if (nextTabs.length !== openTabs.value.length) {
+        openTabs.value = nextTabs;
+        if (!nextTabs.some((t) => t.id === activeTabId.value)) {
+          const fallbackTab = nextTabs.find((t) => t.type === 'all') || nextTabs[0];
+          if (fallbackTab) activeTabId.value = fallbackTab.id;
+        }
+      }
+
+      if (token.value) {
+        if (targetIds.length === 1 && typeof ApiService.deleteDoc === 'function') {
+          await ApiService.deleteDoc(wsId, targetIds[0]);
+        } else if (targetIds.length > 1 && typeof ApiService.batchDeleteDocs === 'function') {
+          await ApiService.batchDeleteDocs(wsId, targetIds);
+        } else if (typeof ApiService.deleteDoc === 'function') {
+          await Promise.all(targetIds.map((id) => ApiService.deleteDoc(wsId, id)));
+        }
+      }
+
+      await Promise.allSettled(allDeletedIds.map((id) => LocalDocStore.deleteDoc(id)));
+      toastMessage.value = { text: `已將 ${targetDocs.length} 份文件移至垃圾桶` };
+    } catch (err: any) {
+      if (optimisticApplied) {
+        if (currentMetaSnapshot) {
+          workspaceMeta.value = currentMetaSnapshot;
+        }
+        openTabs.value = prevOpenTabs;
+        activeTabId.value = prevActiveTabId;
+        currentDoc.value = prevCurrentDoc;
+        setSelectedDocIds(prevSelected);
+        await Promise.allSettled(cachedToRestore.map((d) => LocalDocStore.putDoc(d)));
+      }
+      toastMessage.value = { text: `移至垃圾桶失敗：${err?.message || '請稍後再試'}` };
+    } finally {
+      setIsBatchOperating(false);
+    }
+  };
+
+  // 垃圾桶批次還原
+  const handleBatchRestoreDocs = async (targetDocs: DocSummary[]) => {
+    if (targetDocs.length === 0 || isBatchOperating) return;
+    setIsBatchOperating(true);
+    try {
+      for (const doc of targetDocs) {
+        await handleRestoreDoc(doc);
+      }
+      setSelectedDocIds(new Set());
+      toastMessage.value = { text: `已還原 ${targetDocs.length} 份文件` };
+    } finally {
+      setIsBatchOperating(false);
+    }
+  };
+
+  // 垃圾桶批次永久刪除
+  const handleBatchPurgeDocs = async (targetDocs: DocSummary[]) => {
+    if (targetDocs.length === 0 || isBatchOperating) return;
+    setIsBatchOperating(true);
+    try {
+      for (const doc of targetDocs) {
+        await handlePurgeDoc(doc);
+      }
+      setSelectedDocIds(new Set());
+      toastMessage.value = { text: `已永久刪除 ${targetDocs.length} 份文件` };
+    } finally {
+      setIsBatchOperating(false);
+    }
+  };
+
   // 異步載入快取內容以呈現高傳真微縮預覽，偵測 SubDoc IDs，並在有登入狀態時自動補齊未快取的可見文件及子卡片
   useEffect(() => {
     let isMounted = true;
@@ -494,12 +660,15 @@ export function FileExplorer({
   const isTagFilter = activeFolderIdVal.startsWith('tag:');
   const activeTagName = isTagFilter ? activeFolderIdVal.slice(4) : '';
   const currentFolder = folders.find((f) => f.id === activeFolderIdVal);
+  const activeFolders = folders.filter((f) => f.id !== 'folder-root' && (!f.deletedAt || f.deletedAt === 0));
+  const nonTaskDocs = docsList.filter((d) => !d.isTask);
+  const starredDocsCount = nonTaskDocs.filter((d) => !!currentStarredMap[d.id]).length;
 
-  // 篩選當前資料夾或標籤文件
+  // 篩選當前資料夾、收藏或標籤文件
   let currentDocs = isTrashView
     ? [...trashDocsList]
-    : docsList.filter((d) => {
-        if (d.isTask) return false;
+    : nonTaskDocs.filter((d) => {
+        if (onlyStarred && !currentStarredMap[d.id]) return false;
         if (isAll) return true;
         if (isTagFilter && activeTagName) {
           const hasMetaTag = (d.tags || []).includes(activeTagName);
@@ -608,13 +777,18 @@ export function FileExplorer({
     ? '未分類'
     : currentFolder?.name || '所有文件';
 
+  const selectedDocs = currentDocs.filter((d) => selectedDocIds.has(d.id));
+  const selectedVisibleCount = selectedDocs.length;
+  const allVisibleSelected = currentDocs.length > 0 && selectedVisibleCount === currentDocs.length;
+  const allSelectedStarred = selectedVisibleCount > 0 && selectedDocs.every((d) => !!currentStarredMap[d.id]);
+
   return (
     <div class="nui-all-docs-page">
       {/* ============================================================== */}
       {/* 所有文件 / 資料夾卡片內容區 (手機端圖 2 & 圖 3，桌面端多欄卡片網格) */}
       {/* ============================================================== */}
       <div class="nui-docs-main-container">
-        {/* 標題與操作工具列 (100% 對齊原廠截圖) */}
+        {/* 標題與操作工具列 */}
         <div class="nui-view-header">
           {/* 左側：+ 所有文件 或 手機端純淨大標題 */}
           <div class="nui-view-header-left">
@@ -631,59 +805,69 @@ export function FileExplorer({
                 </svg>
               </button>
             )}
-            <h1
-              class="nui-view-title"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-            >
+            <h1 class="nui-view-title">
               {!isTrashView && !isAll && !isTagFilter && currentFolder && activeFolderIdVal !== 'folder-root' && (
                 <FolderIcon icon={currentFolder.icon} color={currentFolder.color} size={22} />
               )}
               <span>{pageTitle}</span>
             </h1>
+            <span class="ws-count-pill nui-explorer-count-pill" aria-label={`共 ${currentDocs.length} 份文件`}>
+              {currentDocs.length}
+            </span>
             {isTrashView && (
-              <span
-                class="nui-trash-subtitle"
-                style={{ fontSize: '12px', color: '#71717a', marginLeft: '10px' }}
-              >
+              <span class="nui-trash-subtitle">
                 垃圾桶內的文件將在 30 天後自動永久移除
               </span>
             )}
             {isTagFilter && (
               <button
-                class="nui-plus-pill-btn"
+                type="button"
+                class="nui-plus-pill-btn nui-tag-clear-pill"
                 onClick={() => {
                   activeTag.value = null;
                   activeFolderId.value = 'all';
                 }}
-                style={{ marginLeft: '10px', fontSize: '12px', padding: '4px 10px' }}
                 title="清除標籤篩選，返回所有文件"
                 aria-label="清除標籤篩選，返回所有文件"
               >
-                ✕ 清除標籤篩選
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+                <span>清除標籤篩選</span>
               </button>
             )}
           </div>
 
-          {/* 右側：手機端展示「取得 Nraft Plus」與「···」(對齊圖 2 與圖 3)；桌面端展示視圖切換器 */}
-          <div class="nui-view-header-right" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {/* 右側：手機端展示「取得 Nraft Plus」與「···」；桌面端展示排序膠囊與視圖切換器 */}
+          <div class="nui-view-header-right">
             {isTrashView && currentDocs.length > 0 && (
               <button
                 type="button"
                 class="nui-empty-trash-btn"
                 onClick={handleEmptyTrash}
-                style={{
-                  padding: '6px 12px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: '#ef4444',
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  border: '1px solid rgba(239, 68, 68, 0.25)',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                }}
                 title="永久清空垃圾桶內所有文件"
               >
                 清空垃圾桶
+              </button>
+            )}
+            {!isMobile.value && (
+              <button
+                type="button"
+                class="ws-filter-pill nui-explorer-sort-pill"
+                data-testid="explorer-sort-toggle-btn"
+                onClick={() => setSortBy((prev) => (prev === 'recent' ? 'title' : 'recent'))}
+                title={sortBy === 'recent' ? '目前依最近更新排序，點擊改依標題排序' : '目前依標題排序，點擊改依最近更新排序'}
+                aria-label="切換排序方式"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="15" y2="6" />
+                  <line x1="3" y1="12" x2="12" y2="12" />
+                  <line x1="3" y1="18" x2="9" y2="18" />
+                  <polyline points="16 15 19 18 22 15" />
+                  <line x1="19" y1="6" x2="19" y2="18" />
+                </svg>
+                <span>{sortBy === 'recent' ? '最近更新' : '標題名稱'}</span>
               </button>
             )}
             {isMobile.value ? (
@@ -772,131 +956,121 @@ export function FileExplorer({
             {/* ··· 6 群組更多選單 (Nraft 6-Group More Menu) */}
             {showMoreMenu && (
               <div
-                class="nui-explorer-more-menu"
+                class="nui-explorer-more-menu ws-popover-menu"
                 data-testid="nui-explorer-more-menu"
-                style={{
-                  position: 'absolute',
-                  top: '42px',
-                  right: 0,
-                  width: '230px',
-                  background: 'var(--bg-elevated, #ffffff)',
-                  border: '1px solid var(--border-subtle, rgba(0,0,0,0.08))',
-                  borderRadius: '12px',
-                  boxShadow: '0 16px 40px rgba(0, 0, 0, 0.16)',
-                  padding: '6px',
-                  zIndex: 9200,
-                }}
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Group 1: 檢視模式 */}
                 <div class="nui-more-menu-group" data-group="view-mode">
-                  <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#71717a', padding: '4px 8px' }}>檢視模式</div>
+                  <div class="nui-more-menu-group-label ws-popover-menu__group-label">檢視模式</div>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class={`nui-more-menu-item ws-popover-menu__item ${viewMode === 'grid' ? 'is-active' : ''}`}
                     onClick={() => { setViewMode('grid'); setShowMoreMenu(false); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>網格卡片 (Grid)</span>
-                    {viewMode === 'grid' && <span>✓</span>}
+                    {viewMode === 'grid' && <span class="nui-more-menu-check">✓</span>}
                   </button>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class={`nui-more-menu-item ws-popover-menu__item ${viewMode === 'kanban' ? 'is-active' : ''}`}
                     data-testid="more-menu-view-kanban"
                     onClick={() => { setViewMode('kanban'); setShowMoreMenu(false); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>看板欄位 (Kanban)</span>
-                    {viewMode === 'kanban' && <span>✓</span>}
+                    {viewMode === 'kanban' && <span class="nui-more-menu-check">✓</span>}
                   </button>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class={`nui-more-menu-item ws-popover-menu__item ${viewMode === 'list' ? 'is-active' : ''}`}
                     onClick={() => { setViewMode('list'); setShowMoreMenu(false); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>清單列表 (List)</span>
-                    {viewMode === 'list' && <span>✓</span>}
+                    {viewMode === 'list' && <span class="nui-more-menu-check">✓</span>}
                   </button>
                 </div>
-                <div style={{ height: '1px', background: 'rgba(113,113,122,0.12)', margin: '4px 0' }} />
+                <div class="nui-more-menu-divider ws-popover-menu__divider" />
 
                 {/* Group 2: 排序依據 */}
                 <div class="nui-more-menu-group" data-group="sort-by">
-                  <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#71717a', padding: '4px 8px' }}>排序方式</div>
+                  <div class="nui-more-menu-group-label ws-popover-menu__group-label">排序方式</div>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class={`nui-more-menu-item ws-popover-menu__item ${sortBy === 'recent' ? 'is-active' : ''}`}
                     onClick={() => { setSortBy('recent'); setShowMoreMenu(false); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>依最後修改時間</span>
-                    {sortBy === 'recent' && <span>✓</span>}
+                    {sortBy === 'recent' && <span class="nui-more-menu-check">✓</span>}
                   </button>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class={`nui-more-menu-item ws-popover-menu__item ${sortBy === 'title' ? 'is-active' : ''}`}
                     onClick={() => { setSortBy('title'); setShowMoreMenu(false); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>依文件標題名稱</span>
-                    {sortBy === 'title' && <span>✓</span>}
+                    {sortBy === 'title' && <span class="nui-more-menu-check">✓</span>}
                   </button>
                 </div>
-                <div style={{ height: '1px', background: 'rgba(113,113,122,0.12)', margin: '4px 0' }} />
+                <div class="nui-more-menu-divider ws-popover-menu__divider" />
 
                 {/* Group 3: 顯示屬性 */}
                 <div class="nui-more-menu-group" data-group="display-options">
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class="nui-more-menu-item ws-popover-menu__item"
                     onClick={() => setShowCardPreview(!showCardPreview)}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>顯示微縮紙張預覽</span>
-                    <span>{showCardPreview ? '☑' : '☐'}</span>
+                    <span class={`nui-more-menu-toggle ${showCardPreview ? 'is-checked' : ''}`} aria-hidden="true">
+                      {showCardPreview && (
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class="nui-more-menu-item ws-popover-menu__item"
                     onClick={() => setShowFolderBadge(!showFolderBadge)}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>顯示所屬資料夾標籤</span>
-                    <span>{showFolderBadge ? '☑' : '☐'}</span>
+                    <span class={`nui-more-menu-toggle ${showFolderBadge ? 'is-checked' : ''}`} aria-hidden="true">
+                      {showFolderBadge && (
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </span>
                   </button>
                 </div>
-                <div style={{ height: '1px', background: 'rgba(113,113,122,0.12)', margin: '4px 0' }} />
+                <div class="nui-more-menu-divider ws-popover-menu__divider" />
 
                 {/* Group 4: 快速建立 */}
                 <div class="nui-more-menu-group" data-group="quick-create">
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class="nui-more-menu-item ws-popover-menu__item"
                     onClick={() => { setShowMoreMenu(false); onNewDoc(isAll || isTagFilter || isTrashView ? undefined : activeFolderIdVal); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>+ 新增空白文件</span>
                   </button>
                 </div>
-                <div style={{ height: '1px', background: 'rgba(113,113,122,0.12)', margin: '4px 0' }} />
+                <div class="nui-more-menu-divider ws-popover-menu__divider" />
 
                 {/* Group 5: 工作區與垃圾桶 */}
                 <div class="nui-more-menu-group" data-group="workspace-trash">
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class="nui-more-menu-item ws-popover-menu__item"
                     onClick={() => { setShowMoreMenu(false); activeFolderId.value = 'trash'; onSelectFolder('trash'); }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>查看垃圾桶</span>
                   </button>
                   <button
                     type="button"
-                    class="nui-more-menu-item"
+                    class="nui-more-menu-item ws-popover-menu__item"
                     onClick={() => { setShowMoreMenu(false); showWorkspaceSettingsModal.value = true; }}
-                    style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '6px 8px', border: 'none', background: 'none', fontSize: '12.5px', cursor: 'pointer', borderRadius: '6px' }}
                   >
                     <span>工作區設定...</span>
                   </button>
@@ -905,6 +1079,60 @@ export function FileExplorer({
             )}
           </div>
         </div>
+
+        {/* 第二列：橫向可滑動資料夾／收藏篩選膠囊列（非垃圾桶時顯示） */}
+        {!isTrashView && (
+          <div class="nui-explorer-filter-bar" role="toolbar" aria-label="資料夾與收藏篩選">
+            <button
+              type="button"
+              class={`ws-filter-pill ${isAll && !onlyStarred ? 'is-active' : ''}`}
+              aria-pressed={isAll && !onlyStarred}
+              onClick={() => {
+                setOnlyStarred(false);
+                activeTag.value = null;
+                onSelectFolder('all');
+              }}
+            >
+              <span>全部</span>
+              <span class="ws-count-pill">{nonTaskDocs.length}</span>
+            </button>
+
+            <button
+              type="button"
+              class={`ws-filter-pill ws-filter-pill--warning ${onlyStarred ? 'is-active' : ''}`}
+              aria-pressed={onlyStarred}
+              onClick={() => setOnlyStarred((prev) => !prev)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill={onlyStarred ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+              <span>已收藏</span>
+              {starredDocsCount > 0 && <span class="ws-count-pill">{starredDocsCount}</span>}
+            </button>
+
+            {activeFolders.map((folder) => {
+              const fCount = nonTaskDocs.filter((d) => d.folderId === folder.id).length;
+              const isSelectedFolder = !onlyStarred && activeFolderIdVal === folder.id;
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  class={`ws-filter-pill ${isSelectedFolder ? 'is-active' : ''}`}
+                  aria-pressed={isSelectedFolder}
+                  onClick={() => {
+                    setOnlyStarred(false);
+                    activeTag.value = null;
+                    onSelectFolder(folder.id);
+                  }}
+                >
+                  <FolderIcon icon={folder.icon} color={folder.color} size={13} />
+                  <span>{folder.name}</span>
+                  <span class="ws-count-pill">{fCount}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* 3. 核心 5 欄自適應卡片網格 / 看板分欄視圖 / 清單視圖 */}
         <div class="nui-cards-grid-scroll">
@@ -1063,29 +1291,34 @@ export function FileExplorer({
               })()}
             </div>
           ) : (
-          <div class={`nui-cards-grid ${viewMode === 'list' ? 'nui-cards-grid--list' : ''}`}>
+          <div class={`nui-cards-grid ${viewMode === 'list' ? 'nui-cards-grid--list' : ''} ${selectedDocIds.size > 0 ? 'nui-cards-grid--selecting' : ''}`}>
             {currentDocs.map((doc) => {
               const fullDoc = docPreviews[doc.id];
               const folderName = getFolderName(doc.folderId);
               const cardBgColor = doc.docCardBg || fullDoc?.docCardBg;
               const isStarred = !!currentStarredMap[doc.id];
+              const isSelected = selectedDocIds.has(doc.id);
 
               return (
                 <div
                   key={doc.id}
-                  class="nui-document-card"
-                  style={{ position: 'relative' }}
-                  onClick={() => {
+                  class={`nui-document-card ${isSelected ? 'nui-document-card--selected' : ''}`}
+                  onClick={(e) => {
+                    if (selectedDocIds.size > 0 || e.metaKey || e.ctrlKey) {
+                      e.preventDefault();
+                      toggleSelectDoc(doc.id);
+                      return;
+                    }
                     onSelectDoc(doc.id);
                     activeView.value = 'editor';
                   }}
                   onContextMenu={(e) => handleDocContextMenu(e, doc)}
                 >
-                  {/* 1. 核心即時內容縮圖預覽 (上部 78% 微縮排版) */}
+                  {/* 1. 核心即時內容縮圖預覽 (上部 78% 微縮排版，children[0] 嚴格保留給 TC-M2-06) */}
                   {showCardPreview && (
                   <div
                     class="nui-card-body nui-card-thumbnail"
-                    style={cardBgColor ? { background: cardBgColor, '--card-thumb-fade': 'transparent' } as any : undefined}
+                    style={cardBgColor ? ({ background: cardBgColor, '--card-thumb-fade': 'transparent' } as any) : undefined}
                   >
                     <DocThumbnailPreview
                       doc={doc}
@@ -1099,7 +1332,7 @@ export function FileExplorer({
                   </div>
                   )}
 
-                  {/* 2. 卡片標題與所屬資料夾 / 更新時間 (下部 22% 資訊區) */}
+                  {/* 2. 卡片標題與所屬資料夾 / 更新時間 (下部 22% 資訊區，children[1] 嚴格保留給 TC-M2-06) */}
                   <div class="nui-card-header nui-card-info">
                     <h2 class="nui-card-title" title={doc.title || '無標題文件'}>
                       {doc.title || '無標題文件'}
@@ -1107,7 +1340,7 @@ export function FileExplorer({
 
                     <div class="nui-card-subtitle">
                       {showFolderBadge && folderName && (
-                        <span class="folder-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                        <span class="folder-tag">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                           </svg>
@@ -1121,24 +1354,12 @@ export function FileExplorer({
                     {isTrashView && (
                       <div
                         class="nui-trash-card-actions"
-                        style={{ display: 'flex', gap: '6px', marginTop: '8px' }}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
                           type="button"
                           class="nui-trash-restore-btn"
                           onClick={(e) => handleRestoreDoc(doc, e as any)}
-                          style={{
-                            flex: 1,
-                            padding: '4px 8px',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            color: '#10b981',
-                            background: 'rgba(16, 185, 129, 0.12)',
-                            border: '1px solid rgba(16, 185, 129, 0.28)',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                          }}
                           title="還原此文件至原資料夾"
                         >
                           還原
@@ -1147,17 +1368,6 @@ export function FileExplorer({
                           type="button"
                           class="nui-trash-purge-btn"
                           onClick={(e) => handlePurgeDoc(doc, e as any)}
-                          style={{
-                            flex: 1,
-                            padding: '4px 8px',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            color: '#ef4444',
-                            background: 'rgba(239, 68, 68, 0.1)',
-                            border: '1px solid rgba(239, 68, 68, 0.25)',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                          }}
                           title="永久刪除此文件（無法復原）"
                         >
                           永久刪除
@@ -1165,23 +1375,15 @@ export function FileExplorer({
                       </div>
                     )}
                     {(doc.tags && doc.tags.length > 0) && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' }}>
+                      <div class="nui-card-tags">
                         {doc.tags.map((t) => (
                           <span
                             key={t}
+                            class="nui-card-tag-chip"
                             onClick={(e) => {
                               e.stopPropagation();
                               activeTag.value = t;
                               activeFolderId.value = `tag:${t}`;
-                            }}
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              color: '#059669',
-                              background: 'rgba(16, 185, 129, 0.1)',
-                              padding: '1px 6px',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
                             }}
                           >
                             #{t}
@@ -1190,6 +1392,27 @@ export function FileExplorer({
                       </div>
                     )}
                   </div>
+
+                  {/* 3. 多選圓點按鈕（嚴格渲染於 children[1] 之後以保護 TC-M2-06，絕對定位於左上角） */}
+                  <button
+                    type="button"
+                    class={`nui-card-select-dot ${isSelected ? 'is-selected' : ''}`}
+                    data-testid={`card-select-dot-${doc.id}`}
+                    aria-pressed={isSelected}
+                    aria-label={isSelected ? `取消選取「${doc.title || '無標題文件'}」` : `選取「${doc.title || '無標題文件'}」`}
+                    title={isSelected ? '取消選取' : '選取文件'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelectDoc(doc.id);
+                    }}
+                  >
+                    {isSelected && (
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </button>
+
                   {!isTrashView && (
                     <button
                       type="button"
@@ -1207,7 +1430,7 @@ export function FileExplorer({
                         };
                       }}
                     >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill={isStarred ? '#f59e0b' : 'none'} stroke={isStarred ? '#f59e0b' : 'currentColor'} stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill={isStarred ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                       </svg>
                     </button>
@@ -1218,19 +1441,21 @@ export function FileExplorer({
 
             {/* 空白時的提示 */}
             {currentDocs.length === 0 && (
-              <div class="nui-cards-empty-state">
-                <div class="empty-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#71717a' }}>
-                  <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <div class="nui-cards-empty-state ws-empty-state">
+                <div class="empty-icon ws-empty-state__icon">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                     <polyline points="14 2 14 8 20 8" />
                     <line x1="16" y1="13" x2="8" y2="13" />
                     <line x1="16" y1="17" x2="8" y2="17" />
                   </svg>
                 </div>
-                <div class="empty-title">{isTrashView ? '垃圾桶目前為空' : '尚無文件'}</div>
-                <div class="empty-subtitle">
+                <div class="empty-title ws-empty-state__title">{isTrashView ? '垃圾桶目前為空' : onlyStarred ? '尚無已收藏文件' : '尚無文件'}</div>
+                <div class="empty-subtitle ws-empty-state__subtitle">
                   {isTrashView
                     ? '已刪除的文件會保留在這裡 30 天，隨時可還原'
+                    : onlyStarred
+                    ? '點擊文件卡片右上角的星號即可加入收藏，或點左上角「+」新增文件'
                     : '點擊左上方「+」即可立即新增文件並開始編輯'}
                 </div>
               </div>
@@ -1240,6 +1465,87 @@ export function FileExplorer({
         </div>
       </div>
 
+      {/* 底部升起毛玻璃懸浮批次操作列 */}
+      {selectedVisibleCount > 0 && (
+        <div
+          class="ws-floating-bar nui-explorer-floating-bar"
+          data-testid="explorer-floating-bar"
+          role="region"
+          aria-label="文件批次操作列"
+        >
+          <span class="ws-floating-bar__count">
+            已選取 <span class="ws-count-pill ws-count-pill--primary">{selectedVisibleCount}</span> 份文件
+          </span>
+          <span class="ws-floating-bar__divider" aria-hidden="true" />
+          <div class="ws-floating-bar__actions">
+            <button
+              type="button"
+              class="ws-floating-bar__btn ws-floating-bar__btn--ghost"
+              onClick={() => {
+                if (allVisibleSelected) {
+                  setSelectedDocIds(new Set());
+                } else {
+                  setSelectedDocIds(new Set(currentDocs.map((d) => d.id)));
+                }
+              }}
+            >
+              {allVisibleSelected ? '取消全選' : `全選 (${currentDocs.length})`}
+            </button>
+
+            {isTrashView ? (
+              <>
+                <button
+                  type="button"
+                  class="ws-floating-bar__btn ws-floating-bar__btn--success"
+                  disabled={isBatchOperating}
+                  onClick={() => void handleBatchRestoreDocs(selectedDocs)}
+                >
+                  {isBatchOperating ? '處理中...' : '批次還原'}
+                </button>
+                <button
+                  type="button"
+                  class="ws-floating-bar__btn ws-floating-bar__btn--danger"
+                  disabled={isBatchOperating}
+                  onClick={() => void handleBatchPurgeDocs(selectedDocs)}
+                >
+                  {isBatchOperating ? '處理中...' : '永久刪除'}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  class="ws-floating-bar__btn ws-floating-bar__btn--primary"
+                  disabled={isBatchOperating}
+                  onClick={() => handleBatchToggleStar(selectedDocs)}
+                >
+                  {allSelectedStarred ? '取消收藏' : '批次收藏'}
+                </button>
+                <button
+                  type="button"
+                  class="ws-floating-bar__btn ws-floating-bar__btn--danger"
+                  disabled={isBatchOperating}
+                  onClick={() => void handleBatchMoveToTrash(selectedDocs)}
+                >
+                  {isBatchOperating ? '移動中...' : '移至垃圾桶'}
+                </button>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            class="ws-floating-bar__close"
+            aria-label="取消選取"
+            title="取消選取"
+            onClick={() => setSelectedDocIds(new Set())}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

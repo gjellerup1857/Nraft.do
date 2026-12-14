@@ -114,8 +114,9 @@ export function PageBlockItem({
           <div class="nui-page-row-item__meta-row" onClick={(e) => e.stopPropagation()}>
             {reminder && (
               <span class="nui-meta-pill nui-meta-pill--reminder">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
                 </svg>
                 {reminder}
               </span>

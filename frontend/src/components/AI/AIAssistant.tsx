@@ -16,6 +16,8 @@ import {
 } from '../../state/docs';
 import {
   showAISidebar,
+  showFormatPanel,
+  showHistoryPanel,
   aiCustomConfig,
   saveAiCustomConfig,
   aiAvailableModels,
@@ -76,9 +78,43 @@ import { buildTodayScheduleString } from '../../utils/taskOverdue';
 import { playUISound } from '../../utils/soundHaptics';
 import { LocalDocStore } from '../../services/idb';
 import { getActiveAIPluginSkills, pendingAISkillPrompt } from '../../state/plugins';
-import { LineIcon, SettingsIcon } from '../Common/LineIcons';
+import {
+  LineIcon,
+  SettingsIcon,
+  GeminiSparkleIcon,
+  SquarePenIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  HistoryIcon,
+  CloseIcon,
+  CopyIcon,
+  CheckIcon,
+  StopSquareIcon,
+  ImageIcon,
+  AtSignIcon,
+  PlusIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  FileTextIcon,
+  GlobeIcon,
+  CheckSquareIcon,
+  RefreshIcon,
+  TrashIcon,
+  MessageSquareIcon,
+  MoreHorizontalIcon,
+  MapPinIcon,
+  EditIcon,
+  OutlineListIcon,
+} from '../Common/LineIcons';
+
+const GEMINI_DRAWER_DEFAULT_WIDTH = 416;
+const MAX_REFERENCED_DOCS = 5;
 
 type ChatMessage = AIChatMessage;
+
+type MarkdownSegment =
+  | { type: 'text'; content: string }
+  | { type: 'code'; lang: string; content: string; closed: boolean };
 
 interface QuickActionItem {
   id: string;
@@ -96,41 +132,87 @@ const createWelcomeMessage = (): ChatMessage => ({
   isWelcome: true,
   showQuickActions: true,
   content:
-    '您好！我是 **助理**。您可以直接點擊下方智慧動作快速處理目前內容，或在下方輸入提問與寫作指令。',
+    '您可以直接點擊下方建議指令快速處理目前內容，或在下方輸入提問、貼上圖片與引用工作區文件。',
   timestamp: '剛剛',
 });
+
+// 純分段狀態機：解析 Fenced Code Block (```lang ... ```) 與一般文字區段，零 innerHTML
+function splitMarkdownSegments(raw: string): MarkdownSegment[] {
+  const lines = raw.split('\n');
+  const segments: MarkdownSegment[] = [];
+  let textLines: string[] = [];
+  let inCode = false;
+  let codeLang = '';
+  let codeLines: string[] = [];
+
+  const flushText = () => {
+    if (textLines.length > 0) {
+      segments.push({ type: 'text', content: textLines.join('\n') });
+      textLines = [];
+    }
+  };
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^\s*```([a-zA-Z0-9_+#.-]*)\s*$/);
+    if (!inCode && fenceMatch) {
+      flushText();
+      inCode = true;
+      codeLang = (fenceMatch[1] || '').trim();
+      codeLines = [];
+      continue;
+    }
+    if (inCode && /^\s*```\s*$/.test(line)) {
+      segments.push({
+        type: 'code',
+        lang: codeLang || 'text',
+        content: codeLines.join('\n'),
+        closed: true,
+      });
+      inCode = false;
+      codeLang = '';
+      codeLines = [];
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+    } else {
+      textLines.push(line);
+    }
+  }
+
+  if (inCode) {
+    segments.push({
+      type: 'code',
+      lang: codeLang || 'text',
+      content: codeLines.join('\n'),
+      closed: false,
+    });
+  } else {
+    flushText();
+  }
+
+  return segments;
+}
 
 const NRAFT_QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: 'summarize',
     label: '重點摘要',
     prompt: '請結構化提煉這份文件的核心要點與關鍵結論',
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="21" y1="10" x2="3" y2="10" />
-        <line x1="21" y1="6" x2="3" y2="6" />
-        <line x1="21" y1="14" x2="3" y2="14" />
-        <line x1="14" y1="18" x2="3" y2="18" />
-      </svg>
-    ),
+    icon: <OutlineListIcon size={16} />,
   },
   {
     id: 'rewrite',
     label: '潤飾改寫',
     prompt: '請優化並潤飾目前文件的文字表達，使其更專業流暢',
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-      </svg>
-    ),
+    icon: <EditIcon size={16} />,
   },
   {
     id: 'continue',
     label: '繼續寫作',
     prompt: '請根據目前文件的上下文脈絡，自然地繼續向下撰寫延伸段落',
     icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14" />
         <path d="M12 5l7 7-7 7" />
       </svg>
@@ -140,19 +222,14 @@ const NRAFT_QUICK_ACTIONS: QuickActionItem[] = [
     id: 'action_items',
     label: '提取待辦事項',
     prompt: '請從目前文件中梳理並提取出具體可執行的待辦任務清單',
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="9 11 12 14 22 4" />
-        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-      </svg>
-    ),
+    icon: <CheckSquareIcon size={16} />,
   },
   {
     id: 'grammar',
     label: '修正拼字與文法',
     prompt: '請檢查並修正文件中的拼字、標點符號與語法問題',
     icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4 7V4h16v3" />
         <path d="M9 20h6" />
         <path d="M12 4v16" />
@@ -163,20 +240,14 @@ const NRAFT_QUICK_ACTIONS: QuickActionItem[] = [
     id: 'translate',
     label: '中英雙語翻譯',
     prompt: '請將目前文件的核心內容整理為繁體中文與專業英文雙語對照',
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10" />
-        <line x1="2" y1="12" x2="22" y2="12" />
-        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-      </svg>
-    ),
+    icon: <GlobeIcon size={16} />,
   },
   {
     id: 'brainstorm',
     label: '腦力激盪',
     prompt: '請圍繞目前文件的主題，發散出 5 個具深度與創意的延伸構想',
     icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M9 18h6" />
         <path d="M10 22h4" />
         <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
@@ -197,6 +268,15 @@ export function AIAssistant() {
   const [quickModelQuery, setQuickModelQuery] = useState('');
   const [localDocsCache, setLocalDocsCache] = useState<Record<string, Document>>({});
 
+  // Canvas 雙模式（右側抽屜 ↔ 全寬沉浸）與 D6 並排釘選狀態
+  const [panelMode, setPanelMode] = useState<'drawer' | 'expanded'>('drawer');
+  const [manualPinState, setManualPinState] = useState<boolean | null>(null);
+  const [showRecentConvMenu, setShowRecentConvMenu] = useState(false);
+  const [referencedDocIds, setReferencedDocIds] = useState<string[]>([]);
+  const [showDocRefPopover, setShowDocRefPopover] = useState(false);
+  const [docRefQuery, setDocRefQuery] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
   // 對話紀錄狀態（預設 14 天未開啟自動刪除）
   const [showHistoryView, setShowHistoryView] = useState(false);
   const [conversations, setConversations] = useState<AIConversation[]>([]);
@@ -215,11 +295,14 @@ export function AIAssistant() {
   const promptInputId = `${instanceIdPrefix}-prompt`;
   const imageErrorId = `${instanceIdPrefix}-img-err`;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dragDepthRef = useRef(0);
   const lightboxDialogRef = useRef<HTMLDialogElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const modelRowRef = useRef<HTMLDivElement>(null);
+  const recentConvWrapRef = useRef<HTMLDivElement>(null);
+  const docRefWrapRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const mobileSheetDialogRef = useRef<HTMLDialogElement>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -227,6 +310,8 @@ export function AIAssistant() {
   const deletedConvIdsRef = useRef<Set<string>>(new Set());
   const activeStreamAbortRef = useRef<AbortController | null>(null);
   const activeStreamFlushRef = useRef<(() => void) | null>(null);
+  const streamRafRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const promptValueRef = useRef<string>('');
   const streamingConvIdRef = useRef<string | null>(null);
   const streamingMsgIdRef = useRef<string | null>(null);
@@ -240,14 +325,30 @@ export function AIAssistant() {
   const wsIdForStorage = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || 'ws-default';
   const userKeyForStorage = currentUser.value?.id || currentUser.value?.email || 'local';
   const currentStorageScope = `${wsIdForStorage}::${userKeyForStorage}`;
+  const isExpandedDesktop = panelMode === 'expanded' && !isTabletDown.value;
+  // D6 並排釘選：桌面編輯器模式下預設啟用，方便邊寫筆記邊看 AI 回覆
+  const effectivePinned =
+    !isTabletDown.value && (manualPinState !== null ? manualPinState : activeView.value === 'editor');
+  const effectivePinnedRef = useRef(effectivePinned);
+  const manualPinStateRef = useRef(manualPinState);
 
   activeConversationIdRef.current = activeConversationId;
   conversationsRef.current = conversations;
   storageScopeRef.current = currentStorageScope;
   promptValueRef.current = prompt;
+  effectivePinnedRef.current = effectivePinned;
+  manualPinStateRef.current = manualPinState;
+
+  const cancelStreamRaf = () => {
+    if (streamRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
+    }
+  };
 
   // 安全中止當前進行中的 AI SSE 串流：中止前先將非空 streamBuffer 寫入持久化快照，避免已生成長文蒸發
   const abortActiveStream = () => {
+    cancelStreamRaf();
     const flush = activeStreamFlushRef.current;
     activeStreamFlushRef.current = null;
     if (flush) {
@@ -280,8 +381,11 @@ export function AIAssistant() {
     setActiveConversationId(null);
     setMessages([createWelcomeMessage()]);
     setPendingImages([]);
+    setReferencedDocIds([]);
     setImageError(null);
     setShowHistoryView(false);
+    setShowRecentConvMenu(false);
+    setShowDocRefPopover(false);
     setContextMenu(null);
     setMobileSheetConv(null);
     setSwipedConvId(null);
@@ -465,6 +569,46 @@ export function AIAssistant() {
     return () => document.removeEventListener('mousedown', handlePopoverOutsideMouseDown);
   }, [showQuickModelPopover]);
 
+  // 近 5 筆會話快速下拉膠囊：點擊外部自動收合
+  useEffect(() => {
+    if (!showRecentConvMenu) return;
+    const handleConvMenuOutside = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (target && recentConvWrapRef.current?.contains(target)) return;
+      setShowRecentConvMenu(false);
+    };
+    document.addEventListener('mousedown', handleConvMenuOutside);
+    return () => document.removeEventListener('mousedown', handleConvMenuOutside);
+  }, [showRecentConvMenu]);
+
+  // @ 引用文件 Popover：點擊外部自動收合
+  useEffect(() => {
+    if (!showDocRefPopover) return;
+    const handleDocRefOutside = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (target && docRefWrapRef.current?.contains(target)) return;
+      setShowDocRefPopover(false);
+    };
+    document.addEventListener('mousedown', handleDocRefOutside);
+    return () => document.removeEventListener('mousedown', handleDocRefOutside);
+  }, [showDocRefPopover]);
+
+  // 切換至行動／平板窄螢幕時，自動由全寬模式退回抽屜模式
+  useEffect(() => {
+    if (isTabletDown.value && panelMode === 'expanded') {
+      setPanelMode('drawer');
+    }
+  }, [isTabletDown.value, panelMode]);
+
+  // 輸入艙 textarea 自動增高（最高 180px）
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 40), 180);
+    el.style.height = `${nextHeight}px`;
+  }, [prompt, showHistoryView, panelMode]);
+
   // 原生圖片放大預覽燈箱 (<dialog>) 生命週期
   useEffect(() => {
     const dialog = lightboxDialogRef.current;
@@ -568,11 +712,15 @@ export function AIAssistant() {
     };
   }, [mobileSheetConv]);
 
-  // 元件卸載時清除長按計時器、一次性點擊抑制與進行中串流
+  // 元件卸載時清除長按計時器、複製計時器、rAF、一次性點擊抑制與進行中串流
   useEffect(() => {
     return () => {
+      cancelStreamRaf();
       if (longPressTimerRef.current !== null) {
         window.clearTimeout(longPressTimerRef.current);
+      }
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
       }
       if (suppressDismissClickCleanupRef.current) {
         suppressDismissClickCleanupRef.current();
@@ -597,7 +745,7 @@ export function AIAssistant() {
     };
   }, []);
 
-  // 點擊 AI 助理聊天視窗以外的地方時，自動將聊天彈窗收回
+  // 點擊 AI 助理聊天視窗以外的地方時自動收合（D6：桌面編輯器並排釘選時點擊編輯區不關閉）
   useEffect(() => {
     const handleOutsideMouseDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -615,9 +763,26 @@ export function AIAssistant() {
         target.closest('.nui-modal-overlay') ||
         target.closest('.nui-settings-dialog-backdrop') ||
         target.closest('.nraft-ai-history-menu') ||
-        target.closest('.nraft-ai-action-sheet')
+        target.closest('.nraft-ai-action-sheet') ||
+        target.closest('.nraft-ai-image-lightbox')
       ) {
         return;
+      }
+      // D6：桌面並排釘選生效時，點擊編輯文件主畫布與編輯器輔助工具列不自動關閉右側 AI 抽屜
+      if (effectivePinnedRef.current) {
+        if (manualPinStateRef.current === true) {
+          return;
+        }
+        if (
+          target.closest('.nraft-app__view-container') ||
+          target.closest('.nraft-editor') ||
+          target.closest('.nraft-editor-container') ||
+          target.closest('.nraft-nui-inspector-panel') ||
+          target.closest('.nraft-bubble-toolbar') ||
+          target.closest('.nraft-slash-menu')
+        ) {
+          return;
+        }
       }
       showAISidebar.value = false;
     };
@@ -1086,8 +1251,11 @@ export function AIAssistant() {
     setActiveConversationId(null);
     setMessages([createWelcomeMessage()]);
     setPendingImages([]);
+    setReferencedDocIds([]);
     setImageError(null);
     setShowQuickModelPopover(false);
+    setShowRecentConvMenu(false);
+    setShowDocRefPopover(false);
     setShowHistoryView(false);
     setContextMenu(null);
     setMobileSheetConv(null);
@@ -1108,8 +1276,11 @@ export function AIAssistant() {
     setActiveConversationId(conv.id);
     setMessages(conv.messages && conv.messages.length > 0 ? conv.messages : [createWelcomeMessage()]);
     setPendingImages([]);
+    setReferencedDocIds([]);
     setImageError(null);
     setShowQuickModelPopover(false);
+    setShowRecentConvMenu(false);
+    setShowDocRefPopover(false);
     setShowHistoryView(false);
     setContextMenu(null);
     setMobileSheetConv(null);
@@ -1121,6 +1292,21 @@ export function AIAssistant() {
         .then(() => clearConversationPendingOpen(wsIdForStorage, userKeyForStorage, conv.id))
         .catch(() => {});
     }
+  };
+
+  // 切換 @ 引用文件選取狀態（上限 5 篇）
+  const handleToggleReferencedDoc = (docId: string) => {
+    playUISound('click');
+    setReferencedDocIds((prev) => {
+      if (prev.includes(docId)) {
+        return prev.filter((id) => id !== docId);
+      }
+      if (prev.length >= MAX_REFERENCED_DOCS) {
+        toastMessage.value = { text: `單次最多可額外引用 ${MAX_REFERENCED_DOCS} 篇文件` };
+        return prev;
+      }
+      return [...prev, docId];
+    });
   };
 
   // 刪除指定對話紀錄（同步本地與後端，並防止正在串流中的對話復活）
@@ -1307,9 +1493,10 @@ export function AIAssistant() {
 
     const userText = (customPrompt || prompt).trim();
     const attachedImages = [...pendingImages];
+    const attachedRefDocIds = [...referencedDocIds];
     if (!userText && attachedImages.length === 0 && action === 'qa') return;
 
-    // 送出當下即擷取並清空本次草稿與待傳圖片，避免 await resolveFullDocContext 期間新輸入遭誤清
+    // 送出當下即擷取並清空本次草稿、待傳圖片與額外引用文件，避免 await resolveFullDocContext 期間新輸入遭誤清
     const clearedDraftFromComposer = !customPrompt;
     if (clearedDraftFromComposer) {
       setPrompt('');
@@ -1317,6 +1504,9 @@ export function AIAssistant() {
     if (attachedImages.length > 0) {
       setPendingImages([]);
       setImageError(null);
+    }
+    if (attachedRefDocIds.length > 0) {
+      setReferencedDocIds([]);
     }
 
     const callScope = storageScopeRef.current;
@@ -1327,6 +1517,8 @@ export function AIAssistant() {
     setIsStreaming(true);
     setShowHistoryView(false);
     setShowQuickModelPopover(false);
+    setShowRecentConvMenu(false);
+    setShowDocRefPopover(false);
     playUISound('click');
 
     // 解析真實完整的知識庫內容作為上下文
@@ -1335,6 +1527,41 @@ export function AIAssistant() {
       ctx = await resolveFullDocContext();
     } catch {
       ctx = getDocContext();
+    }
+
+    // 若使用者透過 @ 引用額外文件，補載實體內文附掛於上下文尾端（未選取時保持原上下文不變）
+    if (attachedRefDocIds.length > 0) {
+      const docMetaMap = workspaceMeta.value?.docMeta || {};
+      const { docMap } = buildMergedCacheSnapshot();
+      const refWorkingMap: Record<string, Document> = { ...docMap };
+      const extraSections: string[] = [];
+      for (const refId of attachedRefDocIds) {
+        if (ctx.scope === 'doc' && currentDoc.value?.id === refId) continue;
+        const refDoc = await loadDocEntityForAI(refId, refWorkingMap);
+        const fallbackTitle = docMetaMap[refId]?.title || '未命名文件';
+        if (refDoc) {
+          await preloadActiveSubDocsTree(refDoc, refWorkingMap);
+          const body = extractDocTextForAI(refDoc, {
+            docMeta: docMetaMap,
+            subDocsMap: refWorkingMap,
+          });
+          if (body.trim()) {
+            extraSections.push(`【引用文件《${refDoc.title || fallbackTitle}》】：\n${body}`);
+          } else {
+            extraSections.push(`【引用文件《${refDoc.title || fallbackTitle}》】：（目前沒有內容）`);
+          }
+        } else if (docMetaMap[refId]) {
+          extraSections.push(`- 引用文件《${fallbackTitle}》`);
+        }
+      }
+      if (extraSections.length > 0) {
+        ctx = {
+          ...ctx,
+          text: ctx.text
+            ? `${ctx.text}\n\n---\n${extraSections.join('\n\n')}`
+            : extraSections.join('\n\n'),
+        };
+      }
     }
 
     // 若解析上下文期間已被中止、切換工作區或已切換至其他歷史對話，立即停止避免覆寫髒狀態
@@ -1354,6 +1581,9 @@ export function AIAssistant() {
         }
         if (attachedImages.length > 0) {
           setPendingImages(attachedImages);
+        }
+        if (attachedRefDocIds.length > 0) {
+          setReferencedDocIds(attachedRefDocIds);
         }
       }
       if (activeStreamAbortRef.current === controller) {
@@ -1438,7 +1668,9 @@ export function AIAssistant() {
       storageScopeRef.current !== callScope;
 
     // 註冊中斷快照刷盤：使用者關閉面板、切換或新建對話前，若有已生成內容立即持久化保留
+    let hasRenderedFirstChunk = false;
     activeStreamFlushRef.current = () => {
+      cancelStreamRaf();
       if (!streamBuffer.trim()) return;
       if (deletedConvIdsRef.current.has(targetConvId)) return;
       if (storageScopeRef.current !== callScope) return;
@@ -1452,6 +1684,7 @@ export function AIAssistant() {
     };
 
     const releaseStreamLock = () => {
+      cancelStreamRaf();
       if (activeStreamAbortRef.current === controller) {
         activeStreamAbortRef.current = null;
         activeStreamFlushRef.current = null;
@@ -1461,7 +1694,18 @@ export function AIAssistant() {
       }
     };
 
+    const flushStreamingToView = () => {
+      if (isStaleOrDeleted()) return;
+      if (activeConversationIdRef.current === targetConvId) {
+        const snapshotText = streamBuffer;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === aiMsgId ? { ...m, content: snapshotText } : m))
+        );
+      }
+    };
+
     const finalizeAiMessage = (updater: (m: ChatMessage) => ChatMessage) => {
+      cancelStreamRaf();
       if (isStaleOrDeleted()) return;
       const finalMessages = baseMessages.map((m) => (m.id === aiMsgId ? updater(m) : m));
       if (activeConversationIdRef.current === targetConvId) {
@@ -1493,10 +1737,17 @@ export function AIAssistant() {
       (chunk) => {
         if (isStaleOrDeleted()) return;
         streamBuffer += chunk;
-        if (activeConversationIdRef.current === targetConvId) {
-          setMessages((prev) =>
-            prev.map((m) => (m.id === aiMsgId ? { ...m, content: streamBuffer } : m))
-          );
+        // 首字零延遲立即繪製；後續高頻串流 chunk 透過 requestAnimationFrame 合併更新以維持 60fps
+        if (!hasRenderedFirstChunk || typeof requestAnimationFrame !== 'function') {
+          hasRenderedFirstChunk = true;
+          flushStreamingToView();
+          return;
+        }
+        if (streamRafRef.current === null) {
+          streamRafRef.current = requestAnimationFrame(() => {
+            streamRafRef.current = null;
+            flushStreamingToView();
+          });
         }
       },
       async () => {
@@ -1677,19 +1928,31 @@ export function AIAssistant() {
     }
   }, [pendingAISkillPrompt.value]);
 
-  const handleCopyContent = async (text: string) => {
+  const handleCopyContent = async (text: string, copyKey?: string) => {
     playUISound('click');
     try {
       await navigator.clipboard.writeText(text);
-      toastMessage.value = { text: '已複製 AI 回應至剪貼簿' };
+      toastMessage.value = { text: copyKey?.startsWith('code-') ? '已複製程式碼至剪貼簿' : '已複製 AI 回應至剪貼簿' };
     } catch {
       toastMessage.value = { text: '複製成功' };
+    }
+    if (copyKey) {
+      setCopiedKey(copyKey);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === copyKey ? null : prev));
+        copiedTimerRef.current = null;
+      }, 1800);
     }
   };
 
   const handleOpenAiSettings = () => {
     playUISound('click');
     setShowQuickModelPopover(false);
+    setShowRecentConvMenu(false);
+    setShowDocRefPopover(false);
     settingsTargetMenu.value = 'ai';
     showWorkspaceSettingsModal.value = true;
   };
@@ -1733,16 +1996,43 @@ export function AIAssistant() {
     }
   };
 
-  // 簡易結構化渲染 Markdown 段落以呈現高質感氣泡排版
-  const renderFormattedContent = (content: string, isStreamingThisMsg = false) => {
+  // 純 Preact VNode 行內格式化：支援 inline code (`code`) 與粗體 (**bold**)，嚴禁 innerHTML
+  const formatInlineMarkdown = (text: string) => {
+    const codeParts = text.split(/(`[^`\n]+`)/g);
+    return codeParts.map((segment, segIdx) => {
+      if (segment.startsWith('`') && segment.endsWith('`') && segment.length >= 2) {
+        return (
+          <code key={`code-${segIdx}`} class="md-inline-code">
+            {segment.slice(1, -1)}
+          </code>
+        );
+      }
+      const boldParts = segment.split(/(\*\*.*?\*\*)/g);
+      return boldParts.map((part, idx) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+          return <strong key={`b-${segIdx}-${idx}`}>{part.slice(2, -2)}</strong>;
+        }
+        return part;
+      });
+    });
+  };
+
+  // 純 Preact VNode 結構化渲染 Markdown（含 Fenced Code Block 卡片與 Shimmer 思考微光，嚴禁 innerHTML）
+  const renderFormattedContent = (
+    content: string,
+    isStreamingThisMsg = false,
+    msgId = 'msg'
+  ) => {
     if (!content) {
       if (isStreamingThisMsg) {
         return (
-          <div class="nraft-ai-assistant__thinking">
-            <span class="dot" />
-            <span class="dot" />
-            <span class="dot" />
-            <span>助理正在思考與撰寫...</span>
+          <div class="nraft-ai-assistant__thinking" aria-live="polite">
+            <div class="nraft-ai-shimmer-stack" aria-hidden="true">
+              <div class="nraft-ai-shimmer-line nraft-ai-shimmer-line--lg" />
+              <div class="nraft-ai-shimmer-line nraft-ai-shimmer-line--md" />
+              <div class="nraft-ai-shimmer-line nraft-ai-shimmer-line--sm" />
+            </div>
+            <span class="nraft-ai-assistant__thinking-label">助理正在思考與撰寫...</span>
           </div>
         );
       }
@@ -1753,56 +2043,109 @@ export function AIAssistant() {
       );
     }
 
-    const lines = content.split('\n');
+    const segments = splitMarkdownSegments(content);
     return (
       <div class="nraft-ai-assistant__md-body">
-        {lines.map((line, i) => {
-          const trimmed = line.trim();
-          if (!trimmed) return <div key={i} class="md-spacer" />;
-          if (trimmed.startsWith('### ')) {
-            return <h4 key={i} class="md-h3">{trimmed.slice(4)}</h4>;
-          }
-          if (trimmed.startsWith('#### ')) {
-            return <h5 key={i} class="md-h4">{trimmed.slice(5)}</h5>;
-          }
-          if (trimmed.startsWith('- [ ] ') || trimmed.startsWith('- [x] ')) {
-            const checked = trimmed.startsWith('- [x] ');
+        {segments.map((seg, segIdx) => {
+          if (seg.type === 'code') {
+            const codeKey = `code-${msgId}-${segIdx}`;
+            const isCopied = copiedKey === codeKey;
+            const fencedMarkdown = `\`\`\`${seg.lang === 'text' ? '' : seg.lang}\n${seg.content}\n\`\`\``;
             return (
-              <div key={i} class="md-todo">
-                <span class={`md-todo__box ${checked ? 'is-checked' : ''}`} />
-                <span>{formatInlineBold(trimmed.slice(6))}</span>
+              <div key={codeKey} class="nraft-ai-code-card">
+                <div class="nraft-ai-code-card__header">
+                  <span class="nraft-ai-code-card__lang">{seg.lang}</span>
+                  <div class="nraft-ai-code-card__actions">
+                    <button
+                      type="button"
+                      class="nraft-ai-code-card__btn"
+                      onClick={() => handleCopyContent(seg.content, codeKey)}
+                      title="複製程式碼"
+                    >
+                      {isCopied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                      <span>{isCopied ? '已複製' : '複製程式碼'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="nraft-ai-code-card__btn nraft-ai-code-card__btn--insert"
+                      onClick={() => handleInsertIntoDoc(fencedMarkdown)}
+                      title="插入程式碼塊至文件"
+                    >
+                      <PlusIcon size={13} />
+                      <span>插入至文件</span>
+                    </button>
+                  </div>
+                </div>
+                <pre class="nraft-ai-code-card__pre">
+                  <code>{seg.content}</code>
+                </pre>
               </div>
             );
           }
-          if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-            return (
-              <div key={i} class="md-bullet">
-                <span class="md-bullet__dot" />
-                <span>{formatInlineBold(trimmed.slice(2))}</span>
-              </div>
-            );
-          }
-          if (trimmed.startsWith('> ')) {
-            return (
-              <blockquote key={i} class="md-quote">
-                {formatInlineBold(trimmed.slice(2))}
-              </blockquote>
-            );
-          }
-          return <p key={i} class="md-p">{formatInlineBold(trimmed)}</p>;
+
+          const lines = seg.content.split('\n');
+          return (
+            <Fragment key={`txt-${segIdx}`}>
+              {lines.map((line, i) => {
+                const key = `${segIdx}-${i}`;
+                const trimmed = line.trim();
+                if (!trimmed) return <div key={key} class="md-spacer" />;
+                if (trimmed === '---' || trimmed === '***') {
+                  return <hr key={key} class="md-hr" />;
+                }
+                if (trimmed.startsWith('#### ')) {
+                  return <h5 key={key} class="md-h4">{formatInlineMarkdown(trimmed.slice(5))}</h5>;
+                }
+                if (trimmed.startsWith('### ')) {
+                  return <h4 key={key} class="md-h3">{formatInlineMarkdown(trimmed.slice(4))}</h4>;
+                }
+                if (trimmed.startsWith('## ')) {
+                  return <h3 key={key} class="md-h2">{formatInlineMarkdown(trimmed.slice(3))}</h3>;
+                }
+                if (trimmed.startsWith('# ')) {
+                  return <h3 key={key} class="md-h2">{formatInlineMarkdown(trimmed.slice(2))}</h3>;
+                }
+                if (/^-\s+\[[ xX]\]\s+/.test(trimmed)) {
+                  const checked = /^-\s+\[[xX]\]\s+/.test(trimmed);
+                  const bodyText = trimmed.replace(/^-\s+\[[ xX]\]\s+/, '');
+                  return (
+                    <div key={key} class="md-todo">
+                      <span class={`md-todo__box ${checked ? 'is-checked' : ''}`} />
+                      <span>{formatInlineMarkdown(bodyText)}</span>
+                    </div>
+                  );
+                }
+                if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+                  return (
+                    <div key={key} class="md-bullet">
+                      <span class="md-bullet__dot" />
+                      <span>{formatInlineMarkdown(trimmed.slice(2))}</span>
+                    </div>
+                  );
+                }
+                const orderedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
+                if (orderedMatch) {
+                  return (
+                    <div key={key} class="md-ordered">
+                      <span class="md-ordered__num">{orderedMatch[1]}.</span>
+                      <span>{formatInlineMarkdown(orderedMatch[2])}</span>
+                    </div>
+                  );
+                }
+                if (trimmed.startsWith('> ')) {
+                  return (
+                    <blockquote key={key} class="md-quote">
+                      {formatInlineMarkdown(trimmed.slice(2))}
+                    </blockquote>
+                  );
+                }
+                return <p key={key} class="md-p">{formatInlineMarkdown(trimmed)}</p>;
+              })}
+            </Fragment>
+          );
         })}
       </div>
     );
-  };
-
-  const formatInlineBold = (text: string) => {
-    const parts = text.split(/(\*\*.*?\*\*)/g);
-    return parts.map((part, idx) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={idx}>{part.slice(2, -2)}</strong>;
-      }
-      return part;
-    });
   };
 
   const effectiveCfg = {
@@ -1826,6 +2169,48 @@ export function AIAssistant() {
   // 僅於手機／平板窄視窗或純粗指標無懸停裝置啟用手機底部操作表；觸控螢幕桌機仍保留滑鼠右鍵選單
   const isTouchLikeDevice = isMobile.value || isTabletDown.value || isCoarseNoHover;
   const activeProvider = inferAIProvider(effectiveCfg);
+
+  // 輕量計算上下文來源微膠囊與 @ 引用候選文件清單（不執行重度內文擷取，不出現「上下文：」前綴）
+  const { docMap: scopeDocMap, subDocIds: scopeSubDocIds } = buildMergedCacheSnapshot();
+  const { isSingleDoc: isSingleDocScope, topLevelDocs: activeTopDocs } = resolveContextScope(
+    scopeDocMap,
+    scopeSubDocIds
+  );
+  const scopePillLabel =
+    isSingleDocScope && currentDoc.value
+      ? currentDoc.value.title || '未命名文件'
+      : activeTopDocs.length > 0
+      ? `${activeTopDocs.length} 篇文件`
+      : '全域知識庫';
+
+  const filteredRefDocs = activeTopDocs.filter((d) => {
+    const q = docRefQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (d.title || '未命名文件').toLowerCase().includes(q);
+  });
+  const docMetaLookup = workspaceMeta.value?.docMeta || {};
+  const recentFiveConversations = conversations.slice(0, 5);
+  const activeConvRecord = conversations.find((c) => c.id === activeConversationId) || null;
+  const isOnlyWelcome = messages.length === 1 && isWelcomeMessage(messages[0]);
+  const userGreetingName = (
+    currentUser.value?.displayName ||
+    currentUser.value?.email?.split('@')[0] ||
+    ''
+  ).trim();
+  const welcomeGreetingTitle = userGreetingName
+    ? `你好，${userGreetingName}`
+    : '今天想一起完成什麼？';
+  const welcomeSubtitle =
+    isSingleDocScope && currentDoc.value
+      ? `正在協助處理《${currentDoc.value.title || '未命名文件'}》，隨時提問或選用下方建議指令。`
+      : activeTopDocs.length > 0
+      ? `已連結工作區內 ${activeTopDocs.length} 篇活躍筆記，隨時提問、整理重點或發想靈感。`
+      : '隨時輸入提問、貼上截圖或使用 @ 引用文件開始協作。';
+
+  const effectiveDrawerWidth =
+    aiSidebarWidth.value === DEFAULT_AI_SIDEBAR_WIDTH
+      ? GEMINI_DRAWER_DEFAULT_WIDTH
+      : aiSidebarWidth.value;
 
   // 手勢向右滑動關閉助理抽屜 (Swipe right to close drawer)
   const touchStartX = useRef<number | null>(null);
@@ -1857,7 +2242,15 @@ export function AIAssistant() {
     touchStartY.current = null;
   };
 
-  // ESC 鍵關閉助理面板（若有展開的大圖燈箱、右鍵選單、底部操作表或模型下拉選單則優先關閉之）
+  // 視口寬度 < 1680px 時展開 AI 抽屜自動收合右側檢閱器／歷史面板，防止四欄擠壓
+  useEffect(() => {
+    if (showAISidebar.value && typeof window !== 'undefined' && window.innerWidth < 1680) {
+      showFormatPanel.value = false;
+      showHistoryPanel.value = false;
+    }
+  }, [showAISidebar.value]);
+
+  // ESC 鍵優先級：燈箱 -> 右鍵選單 -> 手機底部操作表 -> Popover -> 全寬退回抽屜 -> 行動端收合抽屜
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -1877,13 +2270,33 @@ export function AIAssistant() {
         setShowQuickModelPopover(false);
         return;
       }
+      if (showRecentConvMenu) {
+        setShowRecentConvMenu(false);
+        return;
+      }
+      if (showDocRefPopover) {
+        setShowDocRefPopover(false);
+        return;
+      }
+      if (panelMode === 'expanded' && !isTabletDown.value) {
+        setPanelMode('drawer');
+        return;
+      }
       if (showAISidebar.value && isTabletDown.value) {
         showAISidebar.value = false;
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxImage, contextMenu, mobileSheetConv, showQuickModelPopover]);
+  }, [
+    lightboxImage,
+    contextMenu,
+    mobileSheetConv,
+    showQuickModelPopover,
+    showRecentConvMenu,
+    showDocRefPopover,
+    panelMode,
+  ]);
 
   return (
     <Fragment>
@@ -1899,7 +2312,9 @@ export function AIAssistant() {
       )}
       <aside
         ref={panelRef}
-        class={`nraft-ai-assistant ${isDraggingImage ? 'is-drag-over' : ''}`}
+        class={`nraft-ai-assistant ${isDraggingImage ? 'is-drag-over' : ''} ${
+          isExpandedDesktop ? 'nraft-ai-assistant--expanded' : ''
+        } ${effectivePinned ? 'is-pinned' : ''}`}
         aria-label="助理面板"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -1909,51 +2324,156 @@ export function AIAssistant() {
         onDragLeave={handlePanelDragLeave}
         onDrop={handlePanelDrop}
         style={
-          isTabletDown.value
+          isTabletDown.value || isExpandedDesktop
             ? {}
             : {
                 position: 'relative',
-                width: `${aiSidebarWidth.value}px`,
-                minWidth: `${aiSidebarWidth.value}px`,
-                maxWidth: `${aiSidebarWidth.value}px`,
+                width: `${effectiveDrawerWidth}px`,
+                minWidth: `${effectiveDrawerWidth}px`,
+                maxWidth: `${effectiveDrawerWidth}px`,
               }
         }
       >
         {isDraggingImage && (
           <div class="nraft-ai-assistant__dropzone-overlay" aria-hidden="true">
             <div class="nraft-ai-assistant__dropzone-card">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
+              <ImageIcon size={28} />
               <span>放開即可將圖片加入 AI 對話</span>
               <small>支援 PNG、JPG、WebP、GIF（最多 {AI_MAX_IMAGES_PER_MESSAGE} 張）</small>
             </div>
           </div>
         )}
-        {/* 助理左邊緣伸縮拖曳手把 (僅在桌面端展開時可拖曳) */}
-        {!isTabletDown.value && (
+        {/* 助理左邊緣伸縮拖曳手把 (僅在桌面抽屜模式可拖曳) */}
+        {!isTabletDown.value && !isExpandedDesktop && (
           <div
             class="nraft-sidebar-resizer nraft-sidebar-resizer--left"
-            onMouseDown={(e) => startSidebarResize(e as any, 'right', aiSidebarWidth, 260, 640)}
+            onMouseDown={(e) => {
+              if (aiSidebarWidth.value === DEFAULT_AI_SIDEBAR_WIDTH) {
+                aiSidebarWidth.value = GEMINI_DRAWER_DEFAULT_WIDTH;
+              }
+              startSidebarResize(e as any, 'right', aiSidebarWidth, 300, 680);
+            }}
             onDblClick={() => (aiSidebarWidth.value = DEFAULT_AI_SIDEBAR_WIDTH)}
             title="拖曳伸縮助理寬度（雙擊恢復默認寬度）"
           />
         )}
 
-      {/* 1. 頂部品牌導航列：上排 Logo + 助理與工具圖示；下排模型名稱齊左 */}
+      {/* 1. 極簡雙層 Header：嚴格維持兩個直接子節點 (header-top + model-row) */}
       <div class="nraft-ai-assistant__header">
         <div class="nraft-ai-assistant__header-top">
           <div class="nraft-ai-assistant__brand">
-            <div class="nraft-ai-assistant__orb">
-              <span class="nraft-ai-assistant__orb-inner" />
-            </div>
+            <GeminiSparkleIcon size={18} class="nraft-ai-assistant__brand-sparkle" />
             <span class="nraft-ai-assistant__title">助理</span>
+
+            {recentFiveConversations.length > 0 && (
+              <div ref={recentConvWrapRef} class="nraft-ai-assistant__conv-pill-wrap">
+                <button
+                  type="button"
+                  class={`nraft-ai-assistant__conv-pill ${showRecentConvMenu ? 'is-open' : ''}`}
+                  data-testid="ai-recent-conv-pill"
+                  aria-expanded={showRecentConvMenu}
+                  title="快速切換近期會話"
+                  onClick={() => {
+                    playUISound('click');
+                    setShowQuickModelPopover(false);
+                    setShowDocRefPopover(false);
+                    setShowRecentConvMenu((v) => !v);
+                  }}
+                >
+                  <span class="nraft-ai-assistant__conv-pill-text">
+                    {activeConvRecord ? activeConvRecord.title : '近期會話'}
+                  </span>
+                  <ChevronDownIcon size={12} />
+                </button>
+
+                {showRecentConvMenu && (
+                  <div class="nraft-ai-assistant__conv-popover" role="menu" aria-label="近期會話快速切換">
+                    <div class="nraft-ai-conv-popover__head">
+                      <span>近期會話</span>
+                      <button
+                        type="button"
+                        class="nraft-ai-conv-popover__all-btn"
+                        onClick={() => {
+                          setShowRecentConvMenu(false);
+                          setShowHistoryView(true);
+                        }}
+                      >
+                        全部 ({conversations.length})
+                      </button>
+                    </div>
+                    <div class="nraft-ai-conv-popover__list">
+                      {recentFiveConversations.map((conv) => (
+                        <button
+                          key={conv.id}
+                          type="button"
+                          role="menuitem"
+                          class={`nraft-ai-conv-popover__item ${
+                            conv.id === activeConversationId ? 'is-active' : ''
+                          }`}
+                          onClick={() => handleOpenConversation(conv)}
+                        >
+                          <span class="nraft-ai-conv-popover__title">{conv.title}</span>
+                          <span class="nraft-ai-conv-popover__time">
+                            {formatRelativeConversationTime(conv.lastOpenedAt)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div class="nraft-ai-assistant__header-actions">
-            {/* 線段風格對話紀錄 icon（取代原垃圾桶 icon） */}
+            <button
+              type="button"
+              class="nraft-ai-assistant__icon-btn"
+              title="開啟新對話"
+              aria-label="開啟新對話"
+              data-testid="ai-new-chat-btn"
+              onClick={handleStartNewConversation}
+            >
+              <SquarePenIcon size={16} />
+            </button>
+
+            {!isTabletDown.value && !isExpandedDesktop && (
+              <button
+                type="button"
+                class={`nraft-ai-assistant__icon-btn ${effectivePinned ? 'is-active' : ''}`}
+                title={effectivePinned ? '已釘選並排（編輯文件時不自動收合）' : '釘選並排抽屜'}
+                aria-label={effectivePinned ? '取消釘選並排' : '釘選並排抽屜'}
+                aria-pressed={effectivePinned}
+                data-testid="ai-pin-toggle-btn"
+                onClick={() => {
+                  playUISound('click');
+                  setManualPinState(!effectivePinned);
+                }}
+              >
+                <MapPinIcon size={15} />
+              </button>
+            )}
+
+            {!isTabletDown.value && (
+              <button
+                type="button"
+                class={`nraft-ai-assistant__icon-btn ${isExpandedDesktop ? 'is-active' : ''}`}
+                title={isExpandedDesktop ? '收合回右側抽屜 (Esc)' : '展開全寬沉浸模式'}
+                aria-label={isExpandedDesktop ? '收合回右側抽屜' : '展開全寬沉浸模式'}
+                aria-pressed={isExpandedDesktop}
+                data-testid="ai-expand-toggle-btn"
+                onClick={() => {
+                  playUISound('click');
+                  setShowQuickModelPopover(false);
+                  setShowRecentConvMenu(false);
+                  setPanelMode((mode) => (mode === 'expanded' ? 'drawer' : 'expanded'));
+                }}
+              >
+                {isExpandedDesktop ? <MinimizeIcon size={15} /> : <MaximizeIcon size={15} />}
+              </button>
+            )}
+
+            {/* 線段風格對話紀錄 icon */}
             <button
               type="button"
               class={`nraft-ai-assistant__icon-btn ${showHistoryView ? 'is-active' : ''}`}
@@ -1964,17 +2484,15 @@ export function AIAssistant() {
               onClick={() => {
                 playUISound('click');
                 setShowQuickModelPopover(false);
+                setShowRecentConvMenu(false);
+                setShowDocRefPopover(false);
                 setContextMenu(null);
                 setMobileSheetConv(null);
                 setSwipedConvId(null);
                 setShowHistoryView((v) => !v);
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                <line x1="8" y1="8.5" x2="16" y2="8.5" />
-                <line x1="8" y1="12.5" x2="13" y2="12.5" />
-              </svg>
+              <HistoryIcon size={16} />
             </button>
 
             <button
@@ -1984,10 +2502,7 @@ export function AIAssistant() {
               aria-label="AI 設定"
               onClick={handleOpenAiSettings}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
+              <SettingsIcon size={16} />
             </button>
 
             <button
@@ -2000,26 +2515,36 @@ export function AIAssistant() {
                 showAISidebar.value = false;
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              <CloseIcon size={16} />
             </button>
           </div>
         </div>
 
-        {/* 模型名稱膠囊：置於 logo + 助理下方並齊左 */}
+        {/* 模型名稱膠囊（齊左）＋ 精簡上下文來源微膠囊（齊右，絕不出現「上下文：」前綴） */}
         <div ref={modelRowRef} class="nraft-ai-assistant__model-row">
           <button
             type="button"
             class="nraft-ai-assistant__model-badge nraft-ai-assistant__model-badge--interactive"
-            onClick={() => setShowQuickModelPopover((v) => !v)}
+            onClick={() => {
+              setShowRecentConvMenu(false);
+              setShowDocRefPopover(false);
+              setShowQuickModelPopover((v) => !v);
+            }}
             title={`${activeModelName}（點擊查看參數配置或快速切換模型）`}
             aria-expanded={showQuickModelPopover}
           >
             <span>{activeModelName}</span>
-            <span aria-hidden="true" style={{ marginLeft: '4px', opacity: 0.75, flexShrink: 0 }}>▾</span>
+            <ChevronDownIcon size={13} class="nraft-ai-assistant__model-caret" />
           </button>
+
+          <span
+            class="nraft-ai-assistant__scope-pill"
+            data-testid="ai-scope-pill"
+            title={scopePillLabel}
+          >
+            {isSingleDocScope ? <FileTextIcon size={12} /> : <GlobeIcon size={12} />}
+            <span class="nraft-ai-assistant__scope-pill-text">{scopePillLabel}</span>
+          </span>
 
           {showQuickModelPopover && (
             <div class="nraft-ai-assistant__model-popover">
@@ -2080,7 +2605,7 @@ export function AIAssistant() {
         </div>
       </div>
 
-      {/* 2. 主內容區：切換「對話紀錄列表」或「高空間對話串流區」 */}
+      {/* 2. 主內容區：切換「對話紀錄列表」或「Gemini Canvas 對話串流區」 */}
       {showHistoryView ? (
         <div
           class="nraft-ai-assistant__history-view"
@@ -2089,379 +2614,376 @@ export function AIAssistant() {
             if (swipedConvId) setSwipedConvId(null);
           }}
         >
-          <div class="nraft-ai-history__toolbar">
-            <button
-              type="button"
-              class="nraft-ai-history__back-btn"
-              onClick={() => {
-                playUISound('click');
-                setShowHistoryView(false);
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="15 18 9 12 15 6" />
-              </svg>
-              <span>返回對話</span>
-            </button>
-
-            <button
-              type="button"
-              class="nraft-ai-history__new-btn"
-              data-testid="ai-history-new-chat-btn"
-              onClick={handleStartNewConversation}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              <span>新對話</span>
-            </button>
-          </div>
-
-          <div class="nraft-ai-history__notice">
-            <span>共 {conversations.length} 筆對話紀錄 · 超過 {AI_CONVERSATION_RETENTION_DAYS} 天未開啟將自動刪除</span>
-          </div>
-
-          {conversations.length === 0 ? (
-            <div class="nraft-ai-history__empty" data-testid="ai-history-empty">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                <line x1="8" y1="9" x2="16" y2="9" />
-                <line x1="8" y1="13" x2="13" y2="13" />
-              </svg>
-              <div class="nraft-ai-history__empty-title">尚無對話紀錄</div>
-              <p class="nraft-ai-history__empty-desc">
-                與助理開始對話後會自動保存紀錄，超過 {AI_CONVERSATION_RETENTION_DAYS} 天未開啟的紀錄將自動清理。
-              </p>
+          <div class="nraft-ai-history__inner">
+            <div class="nraft-ai-history__toolbar">
               <button
                 type="button"
-                class="nraft-ai-history__start-btn"
+                class="nraft-ai-history__back-btn"
+                onClick={() => {
+                  playUISound('click');
+                  setShowHistoryView(false);
+                }}
+              >
+                <ChevronLeftIcon size={15} />
+                <span>返回對話</span>
+              </button>
+
+              <button
+                type="button"
+                class="nraft-ai-history__new-btn"
+                data-testid="ai-history-new-chat-btn"
                 onClick={handleStartNewConversation}
               >
-                開始新對話
+                <PlusIcon size={14} />
+                <span>新對話</span>
               </button>
             </div>
-          ) : (
-            <div class="nraft-ai-history__list" role="list" aria-label="AI 對話紀錄列表">
-              {conversations.map((conv) => {
-                const isActive = conv.id === activeConversationId;
-                const isSwiped = swipedConvId === conv.id;
-                const interactionCount = conv.messages.filter((m) => !isWelcomeMessage(m)).length;
-                const daysRemaining = getConversationDaysRemaining(conv);
 
-                return (
-                  <div
-                    key={conv.id}
-                    role="listitem"
-                    class={`nraft-ai-history-item-wrap ${isSwiped ? 'is-swiped' : ''}`}
-                    data-testid={`ai-history-item-${conv.id}`}
-                  >
-                    {/* 手機端左滑顯示之背景紅色刪除操作區 */}
-                    <div class="nraft-ai-history-item__swipe-actions" aria-hidden={!isSwiped}>
-                      <button
-                        type="button"
-                        class="nraft-ai-history-item__swipe-delete"
-                        data-testid={`ai-history-swipe-delete-${conv.id}`}
-                        tabIndex={isSwiped ? 0 : -1}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteConversation(conv);
-                        }}
-                      >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <polyline points="3 6 5 6 21 6" />
-                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                        </svg>
-                        <span>刪除</span>
-                      </button>
-                    </div>
+            <div class="nraft-ai-history__notice">
+              <span>共 {conversations.length} 筆對話紀錄 · 超過 {AI_CONVERSATION_RETENTION_DAYS} 天未開啟將自動刪除</span>
+            </div>
 
+            {conversations.length === 0 ? (
+              <div class="nraft-ai-history__empty" data-testid="ai-history-empty">
+                <MessageSquareIcon size={32} />
+                <div class="nraft-ai-history__empty-title">尚無對話紀錄</div>
+                <p class="nraft-ai-history__empty-desc">
+                  與助理開始對話後會自動保存紀錄，超過 {AI_CONVERSATION_RETENTION_DAYS} 天未開啟的紀錄將自動清理。
+                </p>
+                <button
+                  type="button"
+                  class="nraft-ai-history__start-btn"
+                  onClick={handleStartNewConversation}
+                >
+                  開始新對話
+                </button>
+              </div>
+            ) : (
+              <div class="nraft-ai-history__list" role="list" aria-label="AI 對話紀錄列表">
+                {conversations.map((conv) => {
+                  const isActive = conv.id === activeConversationId;
+                  const isSwiped = swipedConvId === conv.id;
+                  const interactionCount = conv.messages.filter((m) => !isWelcomeMessage(m)).length;
+                  const daysRemaining = getConversationDaysRemaining(conv);
+
+                  return (
                     <div
-                      class={`nraft-ai-history-item ${isActive ? 'is-active' : ''}`}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        clearLongPressTimer();
-                        if (isTouchLikeDevice) {
-                          setSwipedConvId(null);
-                          setMobileSheetConv(conv);
-                          return;
-                        }
-                        const focusTarget =
-                          ((e.currentTarget as HTMLElement).querySelector(
-                            '.nraft-ai-history-item__main'
-                          ) as HTMLElement | null) || (e.currentTarget as HTMLElement);
-                        openHistoryContextMenu(
-                          conv,
-                          e.clientX,
-                          e.clientY,
-                          focusTarget
-                        );
-                      }}
-                      onTouchStart={(e) => handleHistoryItemTouchStart(e as unknown as TouchEvent, conv)}
-                      onTouchMove={(e) => handleHistoryItemTouchMove(e as unknown as TouchEvent)}
-                      onTouchEnd={(e) => handleHistoryItemTouchEnd(e as unknown as TouchEvent, conv)}
-                      onTouchCancel={clearLongPressTimer}
+                      key={conv.id}
+                      role="listitem"
+                      class={`nraft-ai-history-item-wrap ${isSwiped ? 'is-swiped' : ''}`}
+                      data-testid={`ai-history-item-${conv.id}`}
                     >
-                      <button
-                        type="button"
-                        class="nraft-ai-history-item__main"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (Date.now() - lastLongPressAtRef.current < 500) {
-                            lastLongPressAtRef.current = 0;
-                            return;
-                          }
-                          if (Date.now() - lastSwipeAtRef.current < 350) {
-                            lastSwipeAtRef.current = 0;
-                            return;
-                          }
-                          if (swipedConvId === conv.id) {
-                            setSwipedConvId(null);
-                            return;
-                          }
-                          handleOpenConversation(conv);
-                        }}
-                      >
-                        <div class="nraft-ai-history-item__head">
-                          <span class="nraft-ai-history-item__title">{conv.title}</span>
-                          {isActive && <span class="nraft-ai-history-item__badge">目前</span>}
-                        </div>
-                        <div class="nraft-ai-history-item__preview">
-                          {getConversationPreviewText(conv.messages)}
-                        </div>
-                        <div class="nraft-ai-history-item__meta">
-                          <span>{formatRelativeConversationTime(conv.lastOpenedAt)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{interactionCount} 則訊息</span>
-                          {daysRemaining <= 3 && (
-                            <Fragment>
-                              <span aria-hidden="true">·</span>
-                              <span class="nraft-ai-history-item__expiring">
-                                {daysRemaining} 天後清理
-                              </span>
-                            </Fragment>
-                          )}
-                        </div>
-                      </button>
+                      {/* 手機端左滑顯示之背景紅色刪除操作區 */}
+                      <div class="nraft-ai-history-item__swipe-actions" aria-hidden={!isSwiped}>
+                        <button
+                          type="button"
+                          class="nraft-ai-history-item__swipe-delete"
+                          data-testid={`ai-history-swipe-delete-${conv.id}`}
+                          tabIndex={isSwiped ? 0 : -1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteConversation(conv);
+                          }}
+                        >
+                          <TrashIcon size={15} />
+                          <span>刪除</span>
+                        </button>
+                      </div>
 
-                      {/* 更多操作按鈕（手機／無 hover 裝置預設可見，桌面 hover／鍵盤 focus 浮現） */}
-                      <button
-                        type="button"
-                        class="nraft-ai-history-item__more-btn"
-                        aria-label={`「${conv.title}」更多操作`}
-                        title="更多操作"
-                        data-testid={`ai-history-more-${conv.id}`}
-                        onClick={(e) => {
+                      <div
+                        class={`nraft-ai-history-item ${isActive ? 'is-active' : ''}`}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
                           e.stopPropagation();
-                          playUISound('click');
+                          clearLongPressTimer();
                           if (isTouchLikeDevice) {
                             setSwipedConvId(null);
                             setMobileSheetConv(conv);
-                          } else {
-                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                            openHistoryContextMenu(
-                              conv,
-                              rect.left,
-                              rect.bottom + 4,
-                              e.currentTarget as HTMLElement
-                            );
+                            return;
                           }
+                          const focusTarget =
+                            ((e.currentTarget as HTMLElement).querySelector(
+                              '.nraft-ai-history-item__main'
+                            ) as HTMLElement | null) || (e.currentTarget as HTMLElement);
+                          openHistoryContextMenu(
+                            conv,
+                            e.clientX,
+                            e.clientY,
+                            focusTarget
+                          );
                         }}
+                        onTouchStart={(e) => handleHistoryItemTouchStart(e as unknown as TouchEvent, conv)}
+                        onTouchMove={(e) => handleHistoryItemTouchMove(e as unknown as TouchEvent)}
+                        onTouchEnd={(e) => handleHistoryItemTouchEnd(e as unknown as TouchEvent, conv)}
+                        onTouchCancel={clearLongPressTimer}
                       >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <circle cx="12" cy="5" r="1.3" fill="currentColor" />
-                          <circle cx="12" cy="12" r="1.3" fill="currentColor" />
-                          <circle cx="12" cy="19" r="1.3" fill="currentColor" />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                        <button
+                          type="button"
+                          class="nraft-ai-history-item__main"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (Date.now() - lastLongPressAtRef.current < 500) {
+                              lastLongPressAtRef.current = 0;
+                              return;
+                            }
+                            if (Date.now() - lastSwipeAtRef.current < 350) {
+                              lastSwipeAtRef.current = 0;
+                              return;
+                            }
+                            if (swipedConvId === conv.id) {
+                              setSwipedConvId(null);
+                              return;
+                            }
+                            handleOpenConversation(conv);
+                          }}
+                        >
+                          <div class="nraft-ai-history-item__head">
+                            <span class="nraft-ai-history-item__title">{conv.title}</span>
+                            {isActive && <span class="nraft-ai-history-item__badge">目前</span>}
+                          </div>
+                          <div class="nraft-ai-history-item__preview">
+                            {getConversationPreviewText(conv.messages)}
+                          </div>
+                          <div class="nraft-ai-history-item__meta">
+                            <span>{formatRelativeConversationTime(conv.lastOpenedAt)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{interactionCount} 則訊息</span>
+                            {daysRemaining <= 3 && (
+                              <Fragment>
+                                <span aria-hidden="true">·</span>
+                                <span class="nraft-ai-history-item__expiring">
+                                  {daysRemaining} 天後清理
+                                </span>
+                              </Fragment>
+                            )}
+                          </div>
+                        </button>
 
-          {conversations.length > 0 && (
-            <div class="nraft-ai-history__hint">
-              {isTouchLikeDevice
-                ? '提示：左滑列表項目可快速刪除，或長按／點擊右側「⋯」展開操作選單'
-                : '提示：對任一對話紀錄點擊右鍵可展開刪除選單'}
-            </div>
-          )}
+                        {/* 更多操作按鈕（手機／無 hover 裝置預設可見，桌面 hover／鍵盤 focus 浮現） */}
+                        <button
+                          type="button"
+                          class="nraft-ai-history-item__more-btn"
+                          aria-label={`「${conv.title}」更多操作`}
+                          title="更多操作"
+                          data-testid={`ai-history-more-${conv.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playUISound('click');
+                            if (isTouchLikeDevice) {
+                              setSwipedConvId(null);
+                              setMobileSheetConv(conv);
+                            } else {
+                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                              openHistoryContextMenu(
+                                conv,
+                                rect.left,
+                                rect.bottom + 4,
+                                e.currentTarget as HTMLElement
+                              );
+                            }
+                          }}
+                        >
+                          <MoreHorizontalIcon size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {conversations.length > 0 && (
+              <div class="nraft-ai-history__hint">
+                {isTouchLikeDevice
+                  ? '提示：左滑列表項目可快速刪除，或長按／點擊右側「⋯」展開操作選單'
+                  : '提示：對任一對話紀錄點擊右鍵可展開刪除選單'}
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <Fragment>
-          {/* 3. 高空間對話與生成卡片串流區（開頭 AI 訊息內嵌智慧動作按鈕） */}
-          <div class="nraft-ai-assistant__messages" data-testid="ai-messages-container">
-            {messages.map((m) => {
-              const isWelcome = isWelcomeMessage(m);
-              const showInlineActions = Boolean(m.showQuickActions || isWelcome);
-              return (
-                <div key={m.id} class={`nraft-ai-assistant__msg nraft-ai-assistant__msg--${m.role}`}>
-                  {m.role === 'ai' && (
-                    <div class="nraft-ai-assistant__msg-header">
-                      <span class="nraft-ai-assistant__msg-author">助理</span>
-                      <span class="nraft-ai-assistant__msg-time">{m.timestamp}</span>
-                    </div>
-                  )}
+          {/* 3. Gemini Canvas 對話與流式排版區 */}
+          <div
+            class={`nraft-ai-assistant__messages ${isOnlyWelcome ? 'is-welcome-state' : ''}`}
+            data-testid="ai-messages-container"
+          >
+            <div class="nraft-ai-assistant__messages-inner">
+              {messages.map((m) => {
+                const isWelcome = isWelcomeMessage(m);
+                const showInlineActions = Boolean(m.showQuickActions || isWelcome);
+                const msgCopyKey = `msg-${m.id}`;
+                const isMsgCopied = copiedKey === msgCopyKey;
 
-                  <div class="nraft-ai-assistant__msg-content">
-                    {m.images && m.images.some((img) => isSafeMediaUrl(img?.dataUrl)) && (
-                      <div class="nraft-ai-assistant__msg-images" data-testid="ai-msg-images">
-                        {m.images
-                          .filter((img) => isSafeMediaUrl(img?.dataUrl))
-                          .map((img, idx) => (
-                            <button
-                              key={img.id || idx}
-                              type="button"
-                              class="nraft-ai-assistant__msg-img-btn"
-                              onClick={() => setLightboxImage(img)}
-                              aria-label={`放大檢視圖片：${img.name || `附帶圖片 ${idx + 1}`}`}
-                              title={img.name || '點擊放大檢視圖片'}
-                            >
-                              <img
-                                src={img.dataUrl}
-                                alt={img.name ? `附帶圖片：${img.name}` : `附帶圖片 ${idx + 1}`}
-                                loading="lazy"
-                              />
-                            </button>
-                          ))}
+                return (
+                  <div
+                    key={m.id}
+                    class={`nraft-ai-assistant__msg nraft-ai-assistant__msg--${m.role} ${
+                      isWelcome ? 'nraft-ai-assistant__msg--welcome' : ''
+                    } ${m.isError ? 'nraft-ai-assistant__msg--error' : ''}`}
+                  >
+                    {m.role === 'ai' && (
+                      <div
+                        class={`nraft-ai-assistant__msg-header ${
+                          isWelcome && isOnlyWelcome ? 'nraft-ai-assistant__msg-header--welcome' : ''
+                        }`}
+                      >
+                        <div class="nraft-ai-assistant__msg-identity">
+                          <GeminiSparkleIcon size={16} class="nraft-ai-assistant__msg-sparkle" />
+                          <span class="nraft-ai-assistant__msg-author">助理</span>
+                        </div>
+                        <span class="nraft-ai-assistant__msg-time">{m.timestamp}</span>
                       </div>
                     )}
-                    {m.role === 'ai'
-                      ? renderFormattedContent(m.content, isStreaming && streamingMsgIdRef.current === m.id)
-                      : m.content}
-                  </div>
 
-                  {/* 開頭 AI 歡迎訊息內直接內嵌智慧動作按鈕 + 已啟用 AI 技能插件 */}
-                  {m.role === 'ai' && showInlineActions && (
-                    <div
-                      class="nraft-ai-assistant__inline-actions"
-                      data-testid="ai-welcome-quick-actions"
-                    >
-                      {NRAFT_QUICK_ACTIONS.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          class="nraft-ai-assistant__action-btn"
-                          disabled={isStreaming}
-                          onClick={() => handleAction(item.id, item.prompt, item.label)}
-                        >
-                          <span class="nraft-ai-assistant__action-icon">{item.icon}</span>
-                          <span class="nraft-ai-assistant__action-label">{item.label}</span>
-                        </button>
-                      ))}
-                      {getActiveAIPluginSkills().map((skill) => (
-                        <button
-                          key={skill.id}
-                          type="button"
-                          class="nraft-ai-assistant__action-btn nraft-ai-assistant__action-btn--plugin"
-                          data-testid={`ai-plugin-skill-${skill.pluginId}`}
-                          disabled={isStreaming}
-                          onClick={() => handleAction(skill.id, skill.prompt, skill.label)}
-                          style={{
-                            borderColor: 'rgba(16, 185, 129, 0.35)',
-                            background: 'rgba(16, 185, 129, 0.08)',
-                          }}
-                        >
-                          <span class="nraft-ai-assistant__action-icon"><LineIcon value={skill.iconText} size={15} /></span>
-                          <span class="nraft-ai-assistant__action-label">{skill.label}</span>
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              padding: '1px 5px',
-                              borderRadius: '999px',
-                              background: 'rgba(16, 185, 129, 0.2)',
-                              color: '#10b981',
-                              fontWeight: 700,
-                              marginLeft: '4px',
-                            }}
+                    {isWelcome && isOnlyWelcome ? (
+                      <div class="nraft-ai-welcome">
+                        <div class="nraft-ai-welcome__sparkle" aria-hidden="true">
+                          <GeminiSparkleIcon size={38} />
+                        </div>
+                        <h2 class="nraft-ai-welcome__greeting">{welcomeGreetingTitle}</h2>
+                        <p class="nraft-ai-welcome__subtitle">{welcomeSubtitle}</p>
+                      </div>
+                    ) : (
+                      <div class="nraft-ai-assistant__msg-content">
+                        {m.images && m.images.some((img) => isSafeMediaUrl(img?.dataUrl)) && (
+                          <div class="nraft-ai-assistant__msg-images" data-testid="ai-msg-images">
+                            {m.images
+                              .filter((img) => isSafeMediaUrl(img?.dataUrl))
+                              .map((img, idx) => (
+                                <button
+                                  key={img.id || idx}
+                                  type="button"
+                                  class="nraft-ai-assistant__msg-img-btn"
+                                  onClick={() => setLightboxImage(img)}
+                                  aria-label={`放大檢視圖片：${img.name || `附帶圖片 ${idx + 1}`}`}
+                                  title={img.name || '點擊放大檢視圖片'}
+                                >
+                                  <img
+                                    src={img.dataUrl}
+                                    alt={img.name ? `附帶圖片：${img.name}` : `附帶圖片 ${idx + 1}`}
+                                    loading="lazy"
+                                  />
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                        {m.role === 'ai'
+                          ? renderFormattedContent(
+                              m.content,
+                              isStreaming && streamingMsgIdRef.current === m.id,
+                              m.id
+                            )
+                          : m.content && <div class="nraft-ai-assistant__user-text">{m.content}</div>}
+                      </div>
+                    )}
+
+                    {/* 開頭 AI 歡迎訊息內直接內嵌 7 顆智慧建議 Prompt Chips + 已啟用 AI 技能插件 */}
+                    {m.role === 'ai' && showInlineActions && (
+                      <div
+                        class="nraft-ai-assistant__inline-actions"
+                        data-testid="ai-welcome-quick-actions"
+                      >
+                        {NRAFT_QUICK_ACTIONS.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            class="nraft-ai-assistant__action-btn"
+                            disabled={isStreaming}
+                            onClick={() => handleAction(item.id, item.prompt, item.label)}
                           >
-                            插件
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                            <span class="nraft-ai-assistant__action-icon">{item.icon}</span>
+                            <span class="nraft-ai-assistant__action-label">{item.label}</span>
+                          </button>
+                        ))}
+                        {getActiveAIPluginSkills().map((skill) => (
+                          <button
+                            key={skill.id}
+                            type="button"
+                            class="nraft-ai-assistant__action-btn nraft-ai-assistant__action-btn--plugin"
+                            data-testid={`ai-plugin-skill-${skill.pluginId}`}
+                            disabled={isStreaming}
+                            onClick={() => handleAction(skill.id, skill.prompt, skill.label)}
+                          >
+                            <span class="nraft-ai-assistant__action-icon">
+                              <LineIcon value={skill.iconText} size={15} />
+                            </span>
+                            <span class="nraft-ai-assistant__action-label">{skill.label}</span>
+                            <span class="nraft-ai-assistant__plugin-tag">插件</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
-                  {m.role === 'ai' && m.isError && !isStreaming && (
-                    <div class="nraft-ai-assistant__msg-toolbar">
-                      <button
-                        type="button"
-                        class="nraft-ai-assistant__tool-btn nraft-ai-assistant__tool-btn--primary"
-                        onClick={handleOpenAiSettings}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><SettingsIcon size={14} /><span>檢查 AI / OpenRouter 設定</span></span>
-                      </button>
-                    </div>
-                  )}
-
-                  {m.role === 'ai' && m.content && !isWelcome && !m.isError && !isStreaming && (
-                    <div class="nraft-ai-assistant__msg-toolbar">
-                      <button
-                        type="button"
-                        class="nraft-ai-assistant__tool-btn nraft-ai-assistant__tool-btn--primary"
-                        onClick={() => handleInsertIntoDoc(m.content)}
-                        title="將此段內容轉換為區塊並插入至目前文件"
-                      >
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <line x1="12" y1="5" x2="12" y2="19" />
-                          <line x1="5" y1="12" x2="19" y2="12" />
-                        </svg>
-                        <span>插入至文件</span>
-                      </button>
-
-                      {hasTodoItems(m.content) && (
+                    {m.role === 'ai' && m.isError && !isStreaming && (
+                      <div class="nraft-ai-assistant__msg-toolbar">
                         <button
                           type="button"
-                          class="nraft-ai-assistant__tool-btn nraft-ai-assistant__tool-btn--todo"
-                          onClick={() => syncExtractedTodosToTaskList(m.content, true)}
-                          title="將此段落中的待辦事項同步寫入任務代辦清單"
+                          class="nraft-ai-assistant__tool-btn nraft-ai-assistant__tool-btn--primary"
+                          onClick={handleOpenAiSettings}
                         >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="9 11 12 14 22 4" />
-                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-                          </svg>
-                          <span>同步至待辦清單</span>
+                          <SettingsIcon size={14} />
+                          <span>檢查 AI / OpenRouter 設定</span>
                         </button>
-                      )}
+                      </div>
+                    )}
 
-                      <button
-                        type="button"
-                        class="nraft-ai-assistant__tool-btn"
-                        onClick={() => handleCopyContent(m.content)}
-                        title="複製 Markdown 內容"
-                      >
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                        </svg>
-                        <span>複製</span>
-                      </button>
+                    {m.role === 'ai' && m.content && !isWelcome && !m.isError && !isStreaming && (
+                      <div class="nraft-ai-assistant__msg-toolbar">
+                        <button
+                          type="button"
+                          class="nraft-ai-assistant__tool-btn nraft-ai-assistant__tool-btn--primary"
+                          onClick={() => handleInsertIntoDoc(m.content)}
+                          title="將此段內容轉換為區塊並插入至目前文件"
+                        >
+                          <PlusIcon size={14} />
+                          <span>插入至文件</span>
+                        </button>
 
-                      {m.promptUsed && (
+                        {hasTodoItems(m.content) && (
+                          <button
+                            type="button"
+                            class="nraft-ai-assistant__tool-btn nraft-ai-assistant__tool-btn--todo"
+                            onClick={() => syncExtractedTodosToTaskList(m.content, true)}
+                            title="將此段落中的待辦事項同步寫入任務代辦清單"
+                          >
+                            <CheckSquareIcon size={14} />
+                            <span>同步至待辦清單</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           class="nraft-ai-assistant__tool-btn"
-                          onClick={() => handleAction(m.action || 'qa', m.promptUsed)}
-                          title="重新生成回應"
+                          onClick={() => handleCopyContent(m.content, msgCopyKey)}
+                          title="複製 Markdown 內容"
                         >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="23 4 23 10 17 10" />
-                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                          </svg>
+                          {isMsgCopied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                          <span>{isMsgCopied ? '已複製' : '複製'}</span>
                         </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            <div ref={messagesEndRef} />
+
+                        {m.promptUsed && (
+                          <button
+                            type="button"
+                            class="nraft-ai-assistant__tool-btn"
+                            onClick={() => handleAction(m.action || 'qa', m.promptUsed)}
+                            title="重新生成回應"
+                            aria-label="重新生成回應"
+                          >
+                            <RefreshIcon size={13} />
+                            <span>重新生成</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <div ref={messagesEndRef} />
+            </div>
           </div>
 
-          {/* 4. 底部圓角提示詞輸入艙（含圖片上傳、貼上、拖放與預覽列表） */}
+          {/* 4. 底部 26px 多模態膠囊輸入艙（含圖片上傳、@ 引用文件與停止生成鈕） */}
           <form
             class="nraft-ai-assistant__composer"
             onSubmit={(e) => {
@@ -2469,130 +2991,233 @@ export function AIAssistant() {
               handleAction('qa');
             }}
           >
-            <div
-              id={imageErrorId}
-              role="status"
-              aria-live="polite"
-              class={imageError ? 'nraft-ai-assistant__img-error' : 'nraft-ai-assistant__file-input-hidden'}
-              data-testid="ai-image-error"
-            >
-              {imageError || ''}
-            </div>
+            <div class="nraft-ai-assistant__composer-inner">
+              <div class="nraft-ai-assistant__input-wrap">
+                <div
+                  id={imageErrorId}
+                  role="status"
+                  aria-live="polite"
+                  class={imageError ? 'nraft-ai-assistant__img-error' : 'nraft-ai-assistant__file-input-hidden'}
+                  data-testid="ai-image-error"
+                >
+                  {imageError || ''}
+                </div>
 
-            {pendingImages.length > 0 && (
-              <div class="nraft-ai-assistant__pending-images" data-testid="ai-pending-images">
-                {pendingImages.map((img, idx) => (
-                  <div key={img.id} class="nraft-ai-assistant__pending-item">
-                    {isSafeMediaUrl(img?.dataUrl) && (
-                      <button
-                        type="button"
-                        class="nraft-ai-assistant__pending-thumb-btn"
-                        onClick={() => setLightboxImage(img)}
-                        aria-label={`檢視待上傳圖片：${img.name || `圖片 ${idx + 1}`}`}
-                        title={img.name || '點擊檢視大圖'}
-                      >
-                        <img
-                          src={img.dataUrl}
-                          alt={img.name ? `待上傳圖片：${img.name}` : `待上傳圖片 ${idx + 1}`}
-                        />
-                      </button>
-                    )}
+                {pendingImages.length > 0 && (
+                  <div class="nraft-ai-assistant__pending-images" data-testid="ai-pending-images">
+                    {pendingImages.map((img, idx) => (
+                      <div key={img.id} class="nraft-ai-assistant__pending-item">
+                        {isSafeMediaUrl(img?.dataUrl) && (
+                          <button
+                            type="button"
+                            class="nraft-ai-assistant__pending-thumb-btn"
+                            onClick={() => setLightboxImage(img)}
+                            aria-label={`檢視待上傳圖片：${img.name || `圖片 ${idx + 1}`}`}
+                            title={img.name || '點擊檢視大圖'}
+                          >
+                            <img
+                              src={img.dataUrl}
+                              alt={img.name ? `待上傳圖片：${img.name}` : `待上傳圖片 ${idx + 1}`}
+                            />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          class="nraft-ai-assistant__pending-remove"
+                          data-testid="ai-pending-image-remove"
+                          aria-label={`移除圖片 ${img.name || idx + 1}`}
+                          title="移除圖片"
+                          onClick={() => handleRemovePendingImage(img.id)}
+                        >
+                          <CloseIcon size={11} strokeWidth={2.4} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {referencedDocIds.length > 0 && (
+                  <div class="nraft-ai-assistant__ref-chips" data-testid="ai-referenced-docs">
+                    {referencedDocIds.map((docId) => {
+                      const docTitle =
+                        docMetaLookup[docId]?.title ||
+                        scopeDocMap[docId]?.title ||
+                        '未命名文件';
+                      return (
+                        <span key={docId} class="nraft-ai-assistant__ref-chip">
+                          <FileTextIcon size={12} />
+                          <span class="nraft-ai-assistant__ref-chip-title">{docTitle}</span>
+                          <button
+                            type="button"
+                            class="nraft-ai-assistant__ref-chip-remove"
+                            aria-label={`移除引用文件 ${docTitle}`}
+                            onClick={() => handleToggleReferencedDoc(docId)}
+                          >
+                            <CloseIcon size={11} />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <label for={promptInputId} class="nraft-ai-assistant__file-input-hidden">
+                  向助理提問或輸入寫作指令
+                </label>
+                <textarea
+                  ref={textareaRef}
+                  id={promptInputId}
+                  class="nraft-ai-assistant__textarea"
+                  rows={1}
+                  placeholder={
+                    pendingImages.length > 0
+                      ? '輸入圖片分析指示，或直接按 Enter 送出...'
+                      : '向助理提問，或輸入指令... (Enter 發送 / 支援貼上或拖放圖片)'
+                  }
+                  aria-describedby={imageError ? imageErrorId : undefined}
+                  value={prompt}
+                  onInput={(e) => {
+                    setPrompt((e.target as HTMLTextAreaElement).value);
+                    if (imageError) setImageError(null);
+                  }}
+                  onPaste={handleComposerPaste}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !(e as any).isComposing && e.keyCode !== 229) {
+                      e.preventDefault();
+                      handleAction('qa');
+                    }
+                  }}
+                />
+
+                <div class="nraft-ai-assistant__composer-bar">
+                  <div class="nraft-ai-assistant__composer-left">
+                    <input
+                      ref={fileInputRef}
+                      id={imageInputId}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      multiple
+                      class="nraft-ai-assistant__file-input-hidden"
+                      aria-label="選擇要上傳給 AI 的圖片"
+                      data-testid="ai-image-file-input"
+                      onChange={handleFileInputChange}
+                    />
                     <button
                       type="button"
-                      class="nraft-ai-assistant__pending-remove"
-                      data-testid="ai-pending-image-remove"
-                      aria-label={`移除圖片 ${img.name || idx + 1}`}
-                      title="移除圖片"
-                      onClick={() => handleRemovePendingImage(img.id)}
+                      class={`nraft-ai-assistant__attach-btn ${pendingImages.length > 0 ? 'has-images' : ''}`}
+                      data-testid="ai-attach-image-btn"
+                      disabled={isStreaming}
+                      onClick={() => fileInputRef.current?.click()}
+                      title={
+                        pendingImages.length >= AI_MAX_IMAGES_PER_MESSAGE
+                          ? `每次最多可上傳 ${AI_MAX_IMAGES_PER_MESSAGE} 張圖片`
+                          : '上傳圖片給 AI (支援點選、拖放或貼上截圖)'
+                      }
+                      aria-label="上傳圖片給 AI"
                     >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                      </svg>
+                      <ImageIcon size={17} />
+                      {pendingImages.length > 0 && (
+                        <span class="nraft-ai-assistant__attach-badge" aria-hidden="true">
+                          {pendingImages.length}
+                        </span>
+                      )}
+                    </button>
+
+                    <div ref={docRefWrapRef} class="nraft-ai-assistant__doc-ref-wrap">
+                      <button
+                        type="button"
+                        class={`nraft-ai-assistant__attach-btn ${referencedDocIds.length > 0 ? 'has-images' : ''}`}
+                        data-testid="ai-doc-ref-btn"
+                        disabled={isStreaming}
+                        aria-expanded={showDocRefPopover}
+                        aria-label="引用工作區文件"
+                        title="引用工作區其他文件作為參考 (@)"
+                        onClick={() => {
+                          playUISound('click');
+                          setShowQuickModelPopover(false);
+                          setShowRecentConvMenu(false);
+                          setShowDocRefPopover((v) => !v);
+                        }}
+                      >
+                        <AtSignIcon size={17} />
+                        {referencedDocIds.length > 0 && (
+                          <span class="nraft-ai-assistant__attach-badge" aria-hidden="true">
+                            {referencedDocIds.length}
+                          </span>
+                        )}
+                      </button>
+
+                      {showDocRefPopover && (
+                        <div class="nraft-ai-doc-ref-popover" role="dialog" aria-label="引用工作區文件">
+                          <div class="nraft-ai-doc-ref-popover__head">
+                            <span>引用參考文件 ({referencedDocIds.length}/{MAX_REFERENCED_DOCS})</span>
+                          </div>
+                          <input
+                            type="search"
+                            class="nraft-ai-doc-ref-popover__search"
+                            placeholder="搜尋工作區文件..."
+                            value={docRefQuery}
+                            onInput={(e) => setDocRefQuery((e.target as HTMLInputElement).value)}
+                          />
+                          {filteredRefDocs.length > 0 ? (
+                            <div class="nraft-ai-doc-ref-popover__list">
+                              {filteredRefDocs.slice(0, 30).map((doc) => {
+                                const selected = referencedDocIds.includes(doc.id);
+                                return (
+                                  <button
+                                    key={doc.id}
+                                    type="button"
+                                    class={`nraft-ai-doc-ref-popover__opt ${selected ? 'is-selected' : ''}`}
+                                    onClick={() => handleToggleReferencedDoc(doc.id)}
+                                  >
+                                    <FileTextIcon size={14} />
+                                    <span class="nraft-ai-doc-ref-popover__title">
+                                      {doc.title || '未命名文件'}
+                                    </span>
+                                    {selected && <CheckIcon size={14} />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div class="nraft-ai-doc-ref-popover__empty">找不到符合的文件</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div class="nraft-ai-assistant__composer-right">
+                    {/* 同節點原地切換送出／停止按鈕，保持 DOM 參照穩定同時於串流中提供即時中止 */}
+                    <button
+                      type={isStreaming ? 'button' : 'submit'}
+                      class={isStreaming ? 'nraft-ai-assistant__stop-btn' : 'nraft-ai-assistant__send-btn'}
+                      data-testid={isStreaming ? 'ai-stop-stream-btn' : 'ai-send-btn'}
+                      disabled={!isStreaming && !prompt.trim() && pendingImages.length === 0}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (isStreaming) {
+                          playUISound('click');
+                          abortActiveStream();
+                          return;
+                        }
+                        handleAction('qa');
+                      }}
+                      title={isStreaming ? '停止生成' : '發送指令 (Enter)'}
+                      aria-label={isStreaming ? '停止生成' : '發送指令'}
+                    >
+                      {isStreaming ? (
+                        <StopSquareIcon size={14} />
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <line x1="12" y1="19" x2="12" y2="5" />
+                          <polyline points="5 12 12 5 19 12" />
+                        </svg>
+                      )}
                     </button>
                   </div>
-                ))}
+                </div>
               </div>
-            )}
-
-            <div class="nraft-ai-assistant__input-wrap">
-              <input
-                ref={fileInputRef}
-                id={imageInputId}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                multiple
-                class="nraft-ai-assistant__file-input-hidden"
-                aria-label="選擇要上傳給 AI 的圖片"
-                data-testid="ai-image-file-input"
-                onChange={handleFileInputChange}
-              />
-              <button
-                type="button"
-                class={`nraft-ai-assistant__attach-btn ${pendingImages.length > 0 ? 'has-images' : ''}`}
-                data-testid="ai-attach-image-btn"
-                disabled={isStreaming}
-                onClick={() => fileInputRef.current?.click()}
-                title={
-                  pendingImages.length >= AI_MAX_IMAGES_PER_MESSAGE
-                    ? `每次最多可上傳 ${AI_MAX_IMAGES_PER_MESSAGE} 張圖片`
-                    : '上傳圖片給 AI (支援點選、拖放或貼上截圖)'
-                }
-                aria-label="上傳圖片給 AI"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3" width="18" height="18" rx="2.5" ry="2.5" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <polyline points="21 15 16 10 5 21" />
-                </svg>
-                {pendingImages.length > 0 && (
-                  <span class="nraft-ai-assistant__attach-badge" aria-hidden="true">
-                    {pendingImages.length}
-                  </span>
-                )}
-              </button>
-              <label for={promptInputId} class="nraft-ai-assistant__file-input-hidden">
-                向助理提問或輸入寫作指令
-              </label>
-              <textarea
-                id={promptInputId}
-                class="nraft-ai-assistant__textarea"
-                rows={2}
-                placeholder={
-                  pendingImages.length > 0
-                    ? '輸入圖片分析指示，或直接按 Enter 送出...'
-                    : '向助理提問，或輸入指令... (Enter 發送 / 支援貼上或拖放圖片)'
-                }
-                aria-describedby={imageError ? imageErrorId : undefined}
-                value={prompt}
-                onInput={(e) => {
-                  setPrompt((e.target as HTMLTextAreaElement).value);
-                  if (imageError) setImageError(null);
-                }}
-                onPaste={handleComposerPaste}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !(e as any).isComposing && e.keyCode !== 229) {
-                    e.preventDefault();
-                    handleAction('qa');
-                  }
-                }}
-              />
-              <button
-                type="submit"
-                class="nraft-ai-assistant__send-btn"
-                disabled={isStreaming || (!prompt.trim() && pendingImages.length === 0)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleAction('qa');
-                }}
-                title="發送指令 (Enter)"
-                aria-label="發送指令"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="12" y1="19" x2="12" y2="5" />
-                  <polyline points="5 12 12 5 19 12" />
-                </svg>
-              </button>
             </div>
           </form>
         </Fragment>
@@ -2618,9 +3243,7 @@ export function AIAssistant() {
             class="nraft-ai-history-menu__item"
             onClick={() => handleOpenConversation(contextMenu.conv)}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
+            <MessageSquareIcon size={14} />
             <span>開啟對話</span>
           </button>
           <hr class="nraft-ai-history-menu__sep" />
@@ -2630,10 +3253,7 @@ export function AIAssistant() {
             data-testid="ai-history-context-delete-btn"
             onClick={() => handleDeleteConversation(contextMenu.conv)}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="3 6 5 6 21 6" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            </svg>
+            <TrashIcon size={14} />
             <span>刪除對話</span>
           </button>
         </div>
@@ -2662,9 +3282,7 @@ export function AIAssistant() {
                 class="nraft-ai-action-sheet__btn"
                 onClick={() => handleOpenConversation(mobileSheetConv)}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
+                <MessageSquareIcon size={16} />
                 <span>開啟對話</span>
               </button>
               <button
@@ -2673,10 +3291,7 @@ export function AIAssistant() {
                 data-testid="ai-history-sheet-delete-btn"
                 onClick={() => handleDeleteConversation(mobileSheetConv)}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
+                <TrashIcon size={16} />
                 <span>刪除對話</span>
               </button>
             </div>
@@ -2715,10 +3330,7 @@ export function AIAssistant() {
               aria-label="關閉圖片預覽"
               onClick={() => setLightboxImage(null)}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              <CloseIcon size={18} strokeWidth={2.2} />
             </button>
             <img
               src={lightboxImage.dataUrl}

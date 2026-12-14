@@ -10,7 +10,7 @@ import {
 import { token } from '../../state/auth';
 import { currentDocRole } from '../../state/docs';
 import { isSharedDocView } from '../../state/ui';
-import { EditIcon } from '../Common/LineIcons';
+import { EditIcon, CloseIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from '../Common/LineIcons';
 
 interface KanbanBlockItemProps {
   block: Block;
@@ -353,8 +353,8 @@ export function KanbanBlockItem({
           }}
         >
           <div class="nraft-table-delete-dialog" onClick={(e) => e.stopPropagation()}>
-            <div class="nraft-table-delete-dialog__icon" style={{ display: 'flex', justifyContent: 'center' }}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <div class="nraft-table-delete-dialog__icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="3 6 5 6 21 6" />
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                 <line x1="10" y1="11" x2="10" y2="17" />
@@ -439,7 +439,8 @@ export function KanbanBlockItem({
                 onClick={handleAddColumn}
                 title="新增看板欄位"
               >
-                + 新增欄位
+                <PlusIcon size={13} />
+                <span>新增欄位</span>
               </button>
               <button
                 type="button"
@@ -576,7 +577,7 @@ export function KanbanBlockItem({
                       aria-label={`刪除欄位 ${col.title}`}
                       onClick={() => handleDeleteColumn(col.id)}
                     >
-                      ×
+                      <CloseIcon size={12} />
                     </button>
                   )}
                 </div>
@@ -818,7 +819,7 @@ export function KanbanBlockItem({
                                   handleMoveCardByDeltaCol(colIdx, card.id, -1);
                                 }}
                               >
-                                ←
+                                <ChevronLeftIcon size={12} />
                               </button>
                               <button
                                 type="button"
@@ -831,7 +832,7 @@ export function KanbanBlockItem({
                                   handleMoveCardByDeltaCol(colIdx, card.id, 1);
                                 }}
                               >
-                                →
+                                <ChevronRightIcon size={12} />
                               </button>
                             </div>
                             <div class="nui-kanban-card__edit-btns">
@@ -863,7 +864,7 @@ export function KanbanBlockItem({
                                   handleDeleteCard(col.id, card.id);
                                 }}
                               >
-                                ×
+                                <CloseIcon size={12} />
                               </button>
                             </div>
                           </div>

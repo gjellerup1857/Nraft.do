@@ -19,7 +19,7 @@ import {
   getPluginConfig,
   PluginExportContribution,
 } from '../../state/plugins';
-import { LineIcon } from '../Common/LineIcons';
+import { LineIcon, CloseIcon } from '../Common/LineIcons';
 
 interface ExportModalProps {
   document: Document;
@@ -129,7 +129,9 @@ export function ExportModal({ document, onClose }: ExportModalProps) {
         <div class="nraft-modal__header">
           <div class="nraft-modal__title-row">
             <span class="nraft-modal__title">導出筆記 (Export)</span>
-            <button class="nraft-modal__close-btn" onClick={onClose}>✕</button>
+            <button type="button" class="nraft-modal__close-btn" onClick={onClose} title="關閉" aria-label="關閉導出視窗">
+              <CloseIcon size={15} />
+            </button>
           </div>
           <div class="nraft-export-tabs">
             <button
@@ -180,16 +182,7 @@ export function ExportModal({ document, onClose }: ExportModalProps) {
               </div>
 
               {activeExportPlugins.length > 0 && (
-                <div
-                  style={{
-                    marginTop: '14px',
-                    paddingTop: '12px',
-                    borderTop: '1px solid rgba(148, 163, 184, 0.2)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                  }}
-                >
+                <div class="nraft-export-plugin-bar">
                   {activeExportPlugins.map((action) => (
                     <button
                       key={action.id}
@@ -199,7 +192,10 @@ export function ExportModal({ document, onClose }: ExportModalProps) {
                         void handlePluginExportAction(action);
                       }}
                     >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><LineIcon value={action.iconText} size={15} /><span>{action.label}</span></span>
+                      <span class="nraft-export-plugin-btn__inner">
+                        <LineIcon value={action.iconText} size={15} />
+                        <span>{action.label}</span>
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -211,7 +207,7 @@ export function ExportModal({ document, onClose }: ExportModalProps) {
             <div class="nraft-export-pdf-view">
               <div class="nraft-export-pdf-info">
                 <div class="nraft-export-pdf-icon">
-                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="1.8">
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="6 9 6 2 18 2 18 9" />
                     <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
                     <rect x="6" y="14" width="12" height="8" />
@@ -228,7 +224,7 @@ export function ExportModal({ document, onClose }: ExportModalProps) {
                   <div class="step-item">3. 即可獲得高品質無雜質的 PDF 文件！</div>
                 </div>
               </div>
-              <div class="nraft-export-actions" style={{ justifyContent: 'center' }}>
+              <div class="nraft-export-actions nraft-export-actions--centered">
                 <button
                   class="nraft-btn nraft-btn--primary nraft-btn--lg"
                   onClick={handlePrintPDF}

@@ -36,6 +36,7 @@ export const isSharedDocView = signal<boolean>(false);
 
 // 側邊欄可伸縮寬度管理 (不持久化至 localStorage，重整頁面或切換頁面即自動恢復默認寬度)
 export const DEFAULT_LEFT_SIDEBAR_WIDTH = 280;
+export const DESKTOP_SIDEBAR_RAIL_WIDTH = 68;
 export const DEFAULT_INSPECTOR_WIDTH = 288;
 export const DEFAULT_AI_SIDEBAR_WIDTH = 356;
 
@@ -188,25 +189,99 @@ export const activeBlockFormat = signal<{
 export type AppTheme = 'system' | 'light' | 'dark';
 export type AppIconType = 'classic' | 'dark' | 'colorful' | 'gold' | 'neon';
 
-export const appTheme = signal<AppTheme>(
-  (localStorage.getItem('nraft_theme') as AppTheme) || 'light'
-);
-export const appAccentColor = signal<string>(
-  (() => {
-    try {
-      const saved = localStorage.getItem('nraft_accent_color');
-      const migratedFlag = localStorage.getItem('nraft_accent_v2_migrated');
-      if (migratedFlag || (saved && ['#ff5e00', '#ff6b2b'].includes(saved.toLowerCase()))) {
-        localStorage.removeItem('nraft_accent_v2_migrated');
-        localStorage.setItem('nraft_accent_color', '#2eb88a');
-        return '#2eb88a';
-      }
-      return saved || '#2eb88a';
-    } catch {
-      return '#2eb88a';
+export const DEFAULT_ACCENT_COLOR = '#0b57d0';
+
+export const NRAFT_ACCENT_COLORS = {
+  blue: '#2080f0',
+  pink: '#e11d48',
+  green: '#10b981',
+  purple: '#8b5cf6',
+  yellow: '#f59e0b',
+  gray: '#71717a',
+} as const;
+
+export type NraftAccentHue = keyof typeof NRAFT_ACCENT_COLORS;
+
+const ACCENT_PRESET_LOOKUP: Record<string, NraftAccentHue> = {
+  blue: 'blue',
+  '#0b57d0': 'blue',
+  '#2080f0': 'blue',
+  '#2e6de9': 'blue',
+  '#71b2ff': 'blue',
+  '#a8c7fa': 'blue',
+  green: 'green',
+  '#2eb88a': 'green',
+  '#10b981': 'green',
+  '#146c2e': 'green',
+  pink: 'pink',
+  rose: 'pink',
+  '#e11d48': 'pink',
+  '#b3265a': 'pink',
+  purple: 'purple',
+  '#8b5cf6': 'purple',
+  '#6750a4': 'purple',
+  yellow: 'yellow',
+  amber: 'yellow',
+  '#f59e0b': 'yellow',
+  '#945700': 'yellow',
+  gray: 'gray',
+  grey: 'gray',
+  '#71717a': 'gray',
+  '#444746': 'gray',
+};
+
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+export const mapAccentColorToName = (accent: string): NraftAccentHue | null => {
+  if (typeof accent !== 'string') return null;
+  const cleanAccent = accent.toLowerCase().trim();
+  if (!cleanAccent) return null;
+  return ACCENT_PRESET_LOOKUP[cleanAccent] ?? null;
+};
+
+function normalizeStoredAccent(raw: string | null | undefined): string {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!clean) return DEFAULT_ACCENT_COLOR;
+  if (mapAccentColorToName(clean) || SAFE_HEX_COLOR_RE.test(clean)) {
+    return clean;
+  }
+  return DEFAULT_ACCENT_COLOR;
+}
+
+function parseStoredTheme(raw: string | null | undefined): AppTheme {
+  if (raw === 'system' || raw === 'light' || raw === 'dark') {
+    return raw;
+  }
+  return 'light';
+}
+
+function readInitialTheme(): AppTheme {
+  try {
+    if (typeof localStorage === 'undefined') return 'light';
+    return parseStoredTheme(localStorage.getItem('nraft_theme'));
+  } catch {
+    return 'light';
+  }
+}
+
+function readInitialAccentColor(): string {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_ACCENT_COLOR;
+    const saved = localStorage.getItem('nraft_accent_color') || localStorage.getItem('nraft_accent');
+    const migratedFlag = localStorage.getItem('nraft_accent_v2_migrated');
+    if (migratedFlag || (saved && ['#ff5e00', '#ff6b2b'].includes(saved.toLowerCase()))) {
+      localStorage.removeItem('nraft_accent_v2_migrated');
+      localStorage.setItem('nraft_accent_color', DEFAULT_ACCENT_COLOR);
+      return DEFAULT_ACCENT_COLOR;
     }
-  })()
-);
+    return normalizeStoredAccent(saved);
+  } catch {
+    return DEFAULT_ACCENT_COLOR;
+  }
+}
+
+export const appTheme = signal<AppTheme>(readInitialTheme());
+export const appAccentColor = signal<string>(readInitialAccentColor());
 export const appIcon = signal<AppIconType>(
   (localStorage.getItem('nraft_app_icon') as AppIconType) || 'classic'
 );
@@ -336,25 +411,30 @@ export const aiModelsLoading = signal<boolean>(false);
 export const aiModelsError = signal<string>('');
 export const settingsTargetMenu = signal<string | null>(null);
 
-export const NRAFT_ACCENT_COLORS = {
-  blue: '#2080f0',
-  pink: '#e11d48',
-  green: '#10b981',
-  purple: '#8b5cf6',
-  yellow: '#f59e0b',
-  gray: '#71717a',
-} as const;
+const INLINE_ACCENT_CSS_PROPS = [
+  '--nui-accent',
+  '--nui-accent-color',
+  '--accent-color',
+  '--gm-primary',
+  '--gm-primary-container',
+  '--gm-on-primary-container',
+] as const;
 
-export type NraftAccentHue = keyof typeof NRAFT_ACCENT_COLORS;
+function clearInlineAccentProperties(root: HTMLElement): void {
+  for (const prop of INLINE_ACCENT_CSS_PROPS) {
+    root.style.removeProperty(prop);
+  }
+}
 
 export const applyThemeAndAccent = (theme: AppTheme, accent: string) => {
   if (typeof document === 'undefined') return;
+  const normalizedTheme = parseStoredTheme(theme);
   const root = document.documentElement;
-  root.setAttribute('data-theme', theme);
+  root.setAttribute('data-theme', normalizedTheme);
   let isDark = false;
-  if (theme === 'dark') {
+  if (normalizedTheme === 'dark') {
     isDark = true;
-  } else if (theme === 'light') {
+  } else if (normalizedTheme === 'light') {
     isDark = false;
   } else {
     isDark =
@@ -362,7 +442,9 @@ export const applyThemeAndAccent = (theme: AppTheme, accent: string) => {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
-  root.setAttribute('data-resolved-theme', isDark ? 'dark' : 'light');
+  const resolvedTheme: 'dark' | 'light' = isDark ? 'dark' : 'light';
+  root.setAttribute('data-resolved-theme', resolvedTheme);
+  root.style.colorScheme = resolvedTheme;
   root.classList.toggle('dark-theme', isDark);
   root.classList.toggle('light-theme', !isDark);
   if (document.body) {
@@ -370,33 +452,75 @@ export const applyThemeAndAccent = (theme: AppTheme, accent: string) => {
     document.body.classList.toggle('light-theme', !isDark);
   }
 
-  // 解析 6 種 Accent Hue
-  let matchedAccent: NraftAccentHue = 'blue';
-  const cleanAccent = accent.toLowerCase().trim();
-  if (cleanAccent in NRAFT_ACCENT_COLORS) {
-    matchedAccent = cleanAccent as NraftAccentHue;
-  } else {
-    const entry = Object.entries(NRAFT_ACCENT_COLORS).find(([_, hex]) => hex.toLowerCase() === cleanAccent);
-    if (entry) {
-      matchedAccent = entry[0] as NraftAccentHue;
-    } else if (cleanAccent.includes('green') || cleanAccent === '#2eb88a') {
-      matchedAccent = 'green';
-    } else if (cleanAccent.includes('pink') || cleanAccent.includes('rose') || cleanAccent === '#e11d48') {
-      matchedAccent = 'pink';
-    } else if (cleanAccent.includes('purple')) {
-      matchedAccent = 'purple';
-    } else if (cleanAccent.includes('yellow') || cleanAccent.includes('amber')) {
-      matchedAccent = 'yellow';
-    } else if (cleanAccent.includes('gray') || cleanAccent.includes('grey')) {
-      matchedAccent = 'gray';
-    }
+  // 同步 <meta name="color-scheme">（system 模式為 'light dark'，顯式模式為 resolvedTheme）
+  let colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (!colorSchemeMeta && document.head) {
+    colorSchemeMeta = document.createElement('meta');
+    colorSchemeMeta.setAttribute('name', 'color-scheme');
+    document.head.appendChild(colorSchemeMeta);
+  }
+  if (colorSchemeMeta) {
+    colorSchemeMeta.setAttribute(
+      'content',
+      normalizedTheme === 'system' ? 'light dark' : resolvedTheme
+    );
   }
 
-  root.setAttribute('data-accent', matchedAccent);
-  root.style.setProperty('--nui-accent', accent);
-  root.style.setProperty('--nui-accent-color', accent);
-  root.style.setProperty('--accent-color', accent);
+  // 命中 6 組預設強調色時清除 inline 覆寫，讓 CSS [data-accent][data-resolved-theme="dark"] 雙態色票正常生效
+  const matchedAccent = mapAccentColorToName(accent);
+  if (matchedAccent) {
+    root.setAttribute('data-accent', matchedAccent);
+    clearInlineAccentProperties(root);
+    return;
+  }
+
+  // 非預設自訂色：嚴格驗證 hex 格式防止 CSS 注入，套用 custom inline 變數
+  const cleanAccent = typeof accent === 'string' ? accent.trim() : '';
+  if (SAFE_HEX_COLOR_RE.test(cleanAccent)) {
+    root.setAttribute('data-accent', 'custom');
+    clearInlineAccentProperties(root);
+    root.style.setProperty('--gm-primary', cleanAccent);
+    root.style.setProperty('--nui-accent', cleanAccent);
+    root.style.setProperty('--nui-accent-color', cleanAccent);
+    root.style.setProperty('--accent-color', cleanAccent);
+    return;
+  }
+
+  // 非法或空白色碼安全降級回預設 blue
+  root.setAttribute('data-accent', 'blue');
+  clearInlineAccentProperties(root);
 };
+
+// 跨分頁同步 localStorage['nraft_theme'] / ['nraft_accent_color'] / ['nraft_accent']
+const THEME_STORAGE_SYNC_KEY = '__nraft_theme_storage_sync_handler__';
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  const winRecord = window as unknown as Record<string, ((e: StorageEvent) => void) | undefined>;
+  const prevHandler = winRecord[THEME_STORAGE_SYNC_KEY];
+  if (prevHandler) {
+    window.removeEventListener('storage', prevHandler);
+  }
+  const handleThemeStorageSync = (e: StorageEvent) => {
+    if (e.key === null) {
+      appTheme.value = 'light';
+      appAccentColor.value = DEFAULT_ACCENT_COLOR;
+      applyThemeAndAccent(appTheme.value, appAccentColor.value);
+      return;
+    }
+    if (e.key === 'nraft_theme') {
+      const nextTheme = parseStoredTheme(e.newValue);
+      appTheme.value = nextTheme;
+      applyThemeAndAccent(nextTheme, appAccentColor.value);
+      return;
+    }
+    if (e.key === 'nraft_accent_color' || e.key === 'nraft_accent') {
+      const nextAccent = normalizeStoredAccent(e.newValue);
+      appAccentColor.value = nextAccent;
+      applyThemeAndAccent(appTheme.value, nextAccent);
+    }
+  };
+  winRecord[THEME_STORAGE_SYNC_KEY] = handleThemeStorageSync;
+  window.addEventListener('storage', handleThemeStorageSync);
+}
 
 // 全域收藏文件響應式狀態 (雙向同步 localStorage['nraft_starred_docs']，驅動右鍵選單 / 卡片星標 / 側邊欄 / 手機首頁)
 export const STARRED_STORAGE_KEY = 'nraft_starred_docs';

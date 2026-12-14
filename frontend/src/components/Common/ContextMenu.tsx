@@ -4,6 +4,23 @@ import { contextMenuState, ContextMenuState, starredDocsMap } from '../../state/
 import { Folder } from '../../types';
 import { FOLDER_COLOR_PRESETS, FOLDER_ICON_PRESETS, collectDescendantFolderIds } from '../../utils/folderUtils';
 import { FolderIcon } from './FolderIcon';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
+  EditIcon,
+  FileTextIcon,
+  GlobeIcon,
+  LinkIcon,
+  MaximizeIcon,
+  PaletteIcon,
+  PlusIcon,
+  StarIcon,
+  TrashIcon,
+} from './LineIcons';
 
 interface ContextMenuProps {
   state: ContextMenuState | null;
@@ -67,25 +84,56 @@ export function ContextMenu({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         if (panelMode === 'appearance') {
           setPanelMode('main');
         } else {
           contextMenuState.value = null;
         }
+        return;
+      }
+
+      if (!menuRef.current || panelMode !== 'main') return;
+      const items = Array.from(
+        menuRef.current.querySelectorAll<HTMLElement>('.nraft-context-menu__item')
+      );
+      if (items.length === 0) return;
+
+      const activeEl = document.activeElement as HTMLElement | null;
+      const currentIdx = activeEl ? items.indexOf(activeEl) : -1;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+        items[nextIdx]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx = currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+        items[prevIdx]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if ((e.key === 'Enter' || e.key === ' ') && currentIdx >= 0) {
+        e.preventDefault();
+        items[currentIdx]?.click();
       }
     };
 
-    // 延遲註冊避免觸發點擊時立即被關閉
+    window.addEventListener('keydown', handleKeyDown);
+
+    // 延遲註冊外部點擊避免觸發當下立即被關閉
     const timer = setTimeout(() => {
       window.addEventListener('click', handleOutsideClick);
-      window.addEventListener('keydown', handleKeyDown);
       window.addEventListener('scroll', handleOutsideClick, true);
     }, 50);
 
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('click', handleOutsideClick);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('click', handleOutsideClick);
       window.removeEventListener('scroll', handleOutsideClick, true);
     };
   }, [state, panelMode]);
@@ -185,7 +233,7 @@ export function ContextMenu({
                 title="返回"
                 aria-label="返回"
               >
-                ‹
+                <ChevronLeftIcon size={15} />
               </button>
               <span class="nraft-context-menu__title">圖示與顏色</span>
             </div>
@@ -210,7 +258,9 @@ export function ContextMenu({
                       }}
                     >
                       {isActive && (
-                        <span class="color-check" aria-hidden="true">✓</span>
+                        <span class="color-check" aria-hidden="true">
+                          <CheckIcon size={12} strokeWidth={2.5} />
+                        </span>
                       )}
                     </button>
                   );
@@ -268,22 +318,32 @@ export function ContextMenu({
               <Fragment>
                 <div
                   class="nraft-context-menu__item"
+                  role="menuitem"
+                  tabIndex={-1}
                   onClick={() => {
                     onOpenInNewTab(state);
                     closeMenu();
                   }}
                 >
-                  <span>在新標籤頁中開啟</span>
+                  <span class="nraft-context-menu__item-main">
+                    <MaximizeIcon size={15} class="nraft-context-menu__item-icon" />
+                    <span>在新標籤頁中開啟</span>
+                  </span>
                 </div>
 
                 <div
                   class="nraft-context-menu__item"
+                  role="menuitem"
+                  tabIndex={-1}
                   onClick={() => {
                     onCopyLink(state);
                     closeMenu();
                   }}
                 >
-                  <span>複製連結</span>
+                  <span class="nraft-context-menu__item-main">
+                    <LinkIcon size={15} class="nraft-context-menu__item-icon" />
+                    <span>複製連結</span>
+                  </span>
                 </div>
 
                 {onToggleFavorite && (() => {
@@ -291,25 +351,21 @@ export function ContextMenu({
                   return (
                     <div
                       class="nraft-context-menu__item"
+                      role="menuitem"
+                      tabIndex={-1}
                       data-testid="context-menu-toggle-favorite"
                       onClick={() => {
                         onToggleFavorite(state);
                         closeMenu();
                       }}
                     >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill={isStarred ? '#f59e0b' : 'none'}
-                          stroke={isStarred ? '#f59e0b' : 'currentColor'}
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                        </svg>
+                      <span class="nraft-context-menu__item-main">
+                        <StarIcon
+                          size={15}
+                          class={`nraft-context-menu__item-icon ${
+                            isStarred ? 'nraft-context-menu__item-icon--starred' : ''
+                          }`}
+                        />
                         <span>{isStarred ? '取消收藏' : '加入收藏'}</span>
                       </span>
                     </div>
@@ -319,17 +375,24 @@ export function ContextMenu({
                 {onDuplicate && (
                   <div
                     class="nraft-context-menu__item"
+                    role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       onDuplicate(state);
                       closeMenu();
                     }}
                   >
-                    <span>複製副本</span>
+                    <span class="nraft-context-menu__item-main">
+                      <CopyIcon size={15} class="nraft-context-menu__item-icon" />
+                      <span>複製副本</span>
+                    </span>
                   </div>
                 )}
 
                 <div
                   class="nraft-context-menu__item"
+                  role="menuitem"
+                  tabIndex={-1}
                   onClick={() => {
                     if (onOpenMoveModal) {
                       onOpenMoveModal(state);
@@ -339,19 +402,29 @@ export function ContextMenu({
                     closeMenu();
                   }}
                 >
-                  <span>移動</span>
+                  <span class="nraft-context-menu__item-main">
+                    <span class="nraft-context-menu__item-icon" aria-hidden="true">
+                      <FolderIcon size={15} />
+                    </span>
+                    <span>移動</span>
+                  </span>
                 </div>
 
                 <div class="nraft-context-menu__divider" />
 
                 <div
                   class="nraft-context-menu__item nraft-context-menu__item--danger"
+                  role="menuitem"
+                  tabIndex={-1}
                   onClick={() => {
                     onDelete(state);
                     closeMenu();
                   }}
                 >
-                  <span>刪除</span>
+                  <span class="nraft-context-menu__item-main">
+                    <TrashIcon size={15} class="nraft-context-menu__item-icon" />
+                    <span>刪除</span>
+                  </span>
                 </div>
               </Fragment>
             )}
@@ -362,39 +435,54 @@ export function ContextMenu({
                 {onOpenFolderInNewTab && (
                   <div
                     class="nraft-context-menu__item"
+                    role="menuitem"
+                    tabIndex={-1}
                     data-testid="folder-ctx-open-new-tab"
                     onClick={() => {
                       onOpenFolderInNewTab(state);
                       closeMenu();
                     }}
                   >
-                    <span>在新分頁中開啟</span>
+                    <span class="nraft-context-menu__item-main">
+                      <MaximizeIcon size={15} class="nraft-context-menu__item-icon" />
+                      <span>在新分頁中開啟</span>
+                    </span>
                   </div>
                 )}
 
                 {onNewDocInFolder && (
                   <div
                     class="nraft-context-menu__item"
+                    role="menuitem"
+                    tabIndex={-1}
                     data-testid="folder-ctx-new-doc"
                     onClick={() => {
                       onNewDocInFolder(isRootFolder ? '' : state.targetId);
                       closeMenu();
                     }}
                   >
-                    <span>在此新增文件</span>
+                    <span class="nraft-context-menu__item-main">
+                      <FileTextIcon size={15} class="nraft-context-menu__item-icon" />
+                      <span>在此新增文件</span>
+                    </span>
                   </div>
                 )}
 
                 {onNewSubfolder && (
                   <div
                     class="nraft-context-menu__item"
+                    role="menuitem"
+                    tabIndex={-1}
                     data-testid="folder-ctx-new-subfolder"
                     onClick={() => {
                       onNewSubfolder(isRootFolder ? '' : state.targetId);
                       closeMenu();
                     }}
                   >
-                    <span>{isRootFolder ? '新增資料夾' : '新增子資料夾'}</span>
+                    <span class="nraft-context-menu__item-main">
+                      <PlusIcon size={15} class="nraft-context-menu__item-icon" />
+                      <span>{isRootFolder ? '新增資料夾' : '新增子資料夾'}</span>
+                    </span>
                   </div>
                 )}
 
@@ -406,13 +494,18 @@ export function ContextMenu({
                     {onRenameFolder && (
                       <div
                         class="nraft-context-menu__item"
+                        role="menuitem"
+                        tabIndex={-1}
                         data-testid="folder-ctx-rename"
                         onClick={() => {
                           onRenameFolder(state);
                           closeMenu();
                         }}
                       >
-                        <span>重新命名</span>
+                        <span class="nraft-context-menu__item-main">
+                          <EditIcon size={15} class="nraft-context-menu__item-icon" />
+                          <span>重新命名</span>
+                        </span>
                         <span class="nraft-context-menu__shortcut">F2</span>
                       </div>
                     )}
@@ -420,24 +513,38 @@ export function ContextMenu({
                     {onOpenMoveFolderModal && (
                       <div
                         class="nraft-context-menu__item"
+                        role="menuitem"
+                        tabIndex={-1}
                         data-testid="folder-ctx-move"
                         onClick={() => {
                           onOpenMoveFolderModal(state);
                           closeMenu();
                         }}
                       >
-                        <span>移動至...</span>
+                        <span class="nraft-context-menu__item-main">
+                          <span class="nraft-context-menu__item-icon" aria-hidden="true">
+                            <FolderIcon size={15} />
+                          </span>
+                          <span>移動至...</span>
+                        </span>
                       </div>
                     )}
 
                     {onUpdateFolderAppearance && (
                       <div
                         class="nraft-context-menu__item"
+                        role="menuitem"
+                        tabIndex={-1}
                         data-testid="folder-ctx-appearance"
                         onClick={() => setPanelMode('appearance')}
                       >
-                        <span>圖示與顏色</span>
-                        <span class="nraft-context-menu__arrow">›</span>
+                        <span class="nraft-context-menu__item-main">
+                          <PaletteIcon size={15} class="nraft-context-menu__item-icon" />
+                          <span>圖示與顏色</span>
+                        </span>
+                        <span class="nraft-context-menu__arrow" aria-hidden="true">
+                          <ChevronRightIcon size={14} />
+                        </span>
                       </div>
                     )}
                   </Fragment>
@@ -450,61 +557,86 @@ export function ContextMenu({
                   <Fragment>
                     <div
                       class="nraft-context-menu__item"
+                      role="menuitem"
+                      tabIndex={-1}
                       data-testid="folder-ctx-expand-all"
                       onClick={() => {
                         onToggleFolderTreeExpand(state.targetId, true);
                         closeMenu();
                       }}
                     >
-                      <span>{isRootFolder ? '展開未分類' : '展開全部子項'}</span>
+                      <span class="nraft-context-menu__item-main">
+                        <ChevronDownIcon size={15} class="nraft-context-menu__item-icon" />
+                        <span>{isRootFolder ? '展開未分類' : '展開全部子項'}</span>
+                      </span>
                     </div>
                     <div
                       class="nraft-context-menu__item"
+                      role="menuitem"
+                      tabIndex={-1}
                       data-testid="folder-ctx-collapse-all"
                       onClick={() => {
                         onToggleFolderTreeExpand(state.targetId, false);
                         closeMenu();
                       }}
                     >
-                      <span>{isRootFolder ? '收合未分類' : '收合全部子項'}</span>
+                      <span class="nraft-context-menu__item-main">
+                        <ChevronRightIcon size={15} class="nraft-context-menu__item-icon" />
+                        <span>{isRootFolder ? '收合未分類' : '收合全部子項'}</span>
+                      </span>
                     </div>
                   </Fragment>
                 )}
 
                 <div
                   class="nraft-context-menu__item"
+                  role="menuitem"
+                  tabIndex={-1}
                   data-testid="folder-ctx-copy-link"
                   onClick={() => {
                     onCopyLink(state);
                     closeMenu();
                   }}
                 >
-                  <span>複製連結</span>
+                  <span class="nraft-context-menu__item-main">
+                    <LinkIcon size={15} class="nraft-context-menu__item-icon" />
+                    <span>複製連結</span>
+                  </span>
                 </div>
 
                 {!isRootFolder && onPublishFolder && (
                   <div
                     class="nraft-context-menu__item"
+                    role="menuitem"
+                    tabIndex={-1}
                     data-testid="folder-ctx-publish"
                     onClick={() => {
                       onPublishFolder(state);
                       closeMenu();
                     }}
                   >
-                    <span>發佈資料夾站點</span>
+                    <span class="nraft-context-menu__item-main">
+                      <GlobeIcon size={15} class="nraft-context-menu__item-icon" />
+                      <span>發佈資料夾站點</span>
+                    </span>
                   </div>
                 )}
 
                 {onExportFolder && (
                   <div
                     class="nraft-context-menu__item"
+                    role="menuitem"
+                    tabIndex={-1}
                     data-testid="folder-ctx-export"
                     onClick={() => {
                       onExportFolder(state);
                       closeMenu();
                     }}
                   >
-                    <span>匯出資料夾 (ZIP)</span>
+                    <span class="nraft-context-menu__item-main">
+                      <DownloadIcon size={15} class="nraft-context-menu__item-icon" />
+                      <span>匯出資料夾 (ZIP)</span>
+                    </span>
                   </div>
                 )}
 
@@ -514,13 +646,18 @@ export function ContextMenu({
                     <div class="nraft-context-menu__divider" />
                     <div
                       class="nraft-context-menu__item nraft-context-menu__item--danger"
+                      role="menuitem"
+                      tabIndex={-1}
                       data-testid="folder-ctx-delete"
                       onClick={() => {
                         onDelete(state);
                         closeMenu();
                       }}
                     >
-                      <span>刪除</span>
+                      <span class="nraft-context-menu__item-main">
+                        <TrashIcon size={15} class="nraft-context-menu__item-icon" />
+                        <span>刪除</span>
+                      </span>
                     </div>
                   </Fragment>
                 )}

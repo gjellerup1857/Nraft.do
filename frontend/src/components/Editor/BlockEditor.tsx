@@ -130,7 +130,8 @@ import {
   normalizeFolderId,
   bumpDocContentMutationSeq,
 } from '../../state/docs';
-import { breakpoint, isMobile, isTablet } from '../../state/responsive';
+import { breakpoint, isMobile, isTablet, isDesktop } from '../../state/responsive';
+import { MaximizeIcon, MinimizeIcon } from '../Common/LineIcons';
 import { AppBrandIcon, playUISound } from '../../utils/soundHaptics';
 import { registerDocumentPrintLifecycle } from '../../utils/docExport';
 
@@ -520,8 +521,8 @@ export function BlockEditor({
     }
   }, []);
 
-  // 當 Slash 選單開啟時，若點擊選單外部或游標移離「/」後位置，立即關閉選單（關閉後自動解除監聽零開銷）
-  useEffect(() => {
+  // 當 Slash 選單開啟時，若點擊選單外部或游標移離「/」後位置，立即關閉選單（採 useLayoutEffect 同步掛載，消除 RAF 16ms 空窗）
+  useLayoutEffect(() => {
     if (!slashState.visible) return;
 
     const handleOutsideMouseDown = (ev: MouseEvent) => {
@@ -840,7 +841,8 @@ export function BlockEditor({
     }
   }, [document.id]);
 
-  useEffect(() => {
+  // 初次掛載與切換 document.id 時採 useLayoutEffect 同步重置狀態，防止非同步 RAF useEffect 延遲執行並倒蓋掛載初期使用者插入/輸入的區塊
+  useLayoutEffect(() => {
     isDrillingDownRef.current = false;
     undoStackRef.current = [];
     redoStackRef.current = [];
@@ -2430,9 +2432,7 @@ export function BlockEditor({
   const openImageFormatInspector = () => {
     setInspectorTab('format');
     if (!isReadOnly && !isMobile.value) {
-      editorRightSidebarMode.value = 'inspector';
-      showFormatPanel.value = true;
-      setActiveRightPanel('inspector');
+      openInspectorDrawer('format');
     }
   };
 
@@ -4663,7 +4663,7 @@ export function BlockEditor({
         label: item.aiSkillLabel || item.title,
         prompt: item.aiSkillPrompt || '',
       };
-      showAISidebar.value = true;
+      openAIDrawer();
       setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
       return;
     }
@@ -4690,13 +4690,13 @@ export function BlockEditor({
     }
 
     if (item.action === 'ai') {
-      showAISidebar.value = true;
+      openAIDrawer();
       setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
       return;
     }
 
     if (item.action === 'history') {
-      showHistoryPanel.value = true;
+      openHistoryDrawer();
       setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
       return;
     }
@@ -5541,6 +5541,90 @@ export function BlockEditor({
     a.remove();
   }, [activeLightboxImage]);
 
+  // 右側編輯器抽屜互斥協調輔助函式（不於 signal setter 硬阻斷，保護測試直接寫入 signal）
+  const closeAiDrawerIfCompactViewport = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1680) {
+      showAISidebar.value = false;
+    }
+  }, []);
+
+  const openInspectorDrawer = useCallback(
+    (tab?: InspectorTab) => {
+      showHistoryPanel.value = false;
+      closeAiDrawerIfCompactViewport();
+      editorRightSidebarMode.value = 'inspector';
+      showFormatPanel.value = true;
+      setActiveRightPanel('inspector');
+      if (tab) {
+        setInspectorTab(tab);
+      }
+    },
+    [closeAiDrawerIfCompactViewport]
+  );
+
+  const openCommentsDrawer = useCallback(() => {
+    showHistoryPanel.value = false;
+    closeAiDrawerIfCompactViewport();
+    setActiveRightPanel(null);
+    openRightCommentsSidebar();
+  }, [closeAiDrawerIfCompactViewport]);
+
+  const openHistoryDrawer = useCallback(() => {
+    setActiveRightPanel(null);
+    showFormatPanel.value = false;
+    closeAiDrawerIfCompactViewport();
+    showHistoryPanel.value = true;
+  }, [closeAiDrawerIfCompactViewport]);
+
+  const openAIDrawer = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1680) {
+      setActiveRightPanel(null);
+      showFormatPanel.value = false;
+      showHistoryPanel.value = false;
+    }
+    showAISidebar.value = true;
+  }, []);
+
+  const toggleAIDrawer = useCallback(() => {
+    if (showAISidebar.value) {
+      showAISidebar.value = false;
+    } else {
+      openAIDrawer();
+    }
+  }, [openAIDrawer]);
+
+  // 視口寬度 < 1680px 時，無論由哪個入口（含右下角浮動「助理」按鈕）開啟 AI 抽屜，皆同步收合右側檢查器與歷史面板
+  useEffect(() => {
+    if (showAISidebar.value && typeof window !== 'undefined' && window.innerWidth < 1680) {
+      setActiveRightPanel((prev) => (prev === 'inspector' ? null : prev));
+      showFormatPanel.value = false;
+      showHistoryPanel.value = false;
+    }
+  }, [showAISidebar.value]);
+
+  // 桌面端收合左側欄時的左緣極簡細線大綱軌項目（獨立 class，絕不複用 .nraft-outline-item）
+  const minimapHeadings = useMemo(() => {
+    const items: Array<{ id: string; level: 1 | 2 | 3; text: string }> = [];
+    for (const blk of displayBlocks) {
+      const t = blk.type as string;
+      const isHeading = t === 'heading' || t === 'h1' || t === 'h2' || t === 'h3';
+      if (!isHeading) continue;
+      const text = stripInlineMarkdown(blk.content || '').trim();
+      if (!text) continue;
+      const rawLevel =
+        t === 'h1' ? 1 : t === 'h2' ? 2 : t === 'h3' ? 3 : Number(blk.meta?.level || 1);
+      const level = (rawLevel <= 1 ? 1 : rawLevel === 2 ? 2 : 3) as 1 | 2 | 3;
+      items.push({ id: blk.id, level, text });
+    }
+    return items;
+  }, [displayBlocks]);
+
+  const handleMinimapJump = useCallback((blockId: string) => {
+    if (typeof window === 'undefined') return;
+    const el = window.document.getElementById(`block-${blockId}`);
+    el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, []);
+
   const isRightCommentsOpen =
     showFormatPanel.value &&
     (isReadOnly || isSharedDocView.value || editorRightSidebarMode.value === 'comments');
@@ -5643,8 +5727,11 @@ export function BlockEditor({
                 title={isRightCommentsOpen ? '收起評論側邊欄' : '展開評論側邊欄'}
                 aria-label={isRightCommentsOpen ? '收起評論側邊欄' : '展開評論側邊欄'}
                 onClick={() => {
-                  editorRightSidebarMode.value = 'comments';
-                  showFormatPanel.value = !isRightCommentsOpen;
+                  if (isRightCommentsOpen) {
+                    showFormatPanel.value = false;
+                  } else {
+                    openCommentsDrawer();
+                  }
                 }}
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -5785,6 +5872,23 @@ export function BlockEditor({
               ...(docTextColor ? { color: docTextColor } : {}),
             } as any}
           >
+            {/* 頁首微工具列：一鍵切換標準閱讀寬（780px）與寬版模式（1180px） */}
+            {!isReadOnly && !isSharedDocView.value && !previewSnapshot.value && (
+              <div class="nui-doc-header-meta-bar">
+                <button
+                  type="button"
+                  class={`nui-editor-width-toggle-btn ${docFullWidth ? 'is-fullwidth' : ''}`}
+                  data-testid="editor-width-toggle-btn"
+                  aria-pressed={docFullWidth}
+                  title={docFullWidth ? '切換為標準閱讀寬（780px）' : '切換為寬版閱讀模式（1180px）'}
+                  onClick={() => handleApplyDocStyle({ fullWidth: !docFullWidth })}
+                >
+                  {docFullWidth ? <MinimizeIcon size={13} /> : <MaximizeIcon size={13} />}
+                  <span>{docFullWidth ? '標準寬' : '寬版'}</span>
+                </button>
+              </div>
+            )}
+
             {/* 封面圖片 (Hero Cover) */}
             {docCover && isSafeMediaUrl(docCover) && (
               <div class="nui-document-cover">
@@ -5792,15 +5896,14 @@ export function BlockEditor({
                 {!isReadOnly && (
                   <div class="cover-actions">
                     <button
+                      type="button"
                       class="cover-btn"
-                      onClick={() => {
-                        setActiveRightPanel('inspector');
-                        setInspectorTab('style');
-                      }}
+                      onClick={() => openInspectorDrawer('style')}
                     >
                       更換封面
                     </button>
                     <button
+                      type="button"
                       class="cover-btn"
                       onClick={() => handleApplyDocStyle({ docCover: '' })}
                     >
@@ -6622,17 +6725,47 @@ export function BlockEditor({
         </div>
 
 
-        {/* 右側極簡縱向浮動工具條 (統一 16x16 單色線段 SVG，分享閱讀視圖下隱藏) */}
-        {!isSharedDocView.value && !isReadOnly && !isRightInspectorOpen && !isRightCommentsOpen && (
+        {/* 桌面端收合左側欄時：左緣極簡細線大綱軌（Hover 展開毛玻璃目錄浮卡） */}
+        {sidebarCollapsed.value && isDesktop.value && !isSharedDocView.value && minimapHeadings.length > 0 && (
+          <nav
+            class="nraft-outline-minimap-rail"
+            data-testid="editor-outline-minimap-rail"
+            aria-label="文件章節快速導航"
+          >
+            <div class="nraft-outline-minimap-bars" aria-hidden="true">
+              {minimapHeadings.slice(0, 24).map((item) => (
+                <span
+                  key={`bar-${item.id}`}
+                  class={`nraft-outline-minimap-bar nraft-outline-minimap-bar--h${item.level}`}
+                />
+              ))}
+            </div>
+            <div class="nraft-outline-minimap-popover">
+              <div class="nraft-outline-minimap-header">章節導覽</div>
+              <div class="nraft-outline-minimap-list">
+                {minimapHeadings.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    class={`nraft-outline-minimap-item nraft-outline-minimap-item--h${item.level}`}
+                    onClick={() => handleMinimapJump(item.id)}
+                    title={item.text}
+                  >
+                    <span class="nraft-outline-minimap-item__text">{item.text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </nav>
+        )}
+
+        {/* 右側極簡縱向浮動工具條 (統一 16x16 單色線段 SVG，分享閱讀視圖與抽屜展開時隱藏) */}
+        {!isSharedDocView.value && !isReadOnly && !isRightInspectorOpen && !isRightCommentsOpen && !showHistoryPanel.value && (
           <div class="nui-inspector-collapsed-strip">
             <button
+              type="button"
               class="strip-icon-btn"
-              onClick={() => {
-                editorRightSidebarMode.value = 'inspector';
-                showFormatPanel.value = true;
-                setActiveRightPanel('inspector');
-                setInspectorTab('insert');
-              }}
+              onClick={() => openInspectorDrawer('insert')}
               title="插入區塊"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -6641,13 +6774,9 @@ export function BlockEditor({
               </svg>
             </button>
             <button
+              type="button"
               class="strip-icon-btn"
-              onClick={() => {
-                editorRightSidebarMode.value = 'inspector';
-                showFormatPanel.value = true;
-                setActiveRightPanel('inspector');
-                setInspectorTab('format');
-              }}
+              onClick={() => openInspectorDrawer('format')}
               title="文字與段落格式"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -6658,13 +6787,9 @@ export function BlockEditor({
               </svg>
             </button>
             <button
+              type="button"
               class="strip-icon-btn"
-              onClick={() => {
-                editorRightSidebarMode.value = 'inspector';
-                showFormatPanel.value = true;
-                setActiveRightPanel('inspector');
-                setInspectorTab('style');
-              }}
+              onClick={() => openInspectorDrawer('style')}
               title="文檔樣式與風格"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -6673,13 +6798,9 @@ export function BlockEditor({
               </svg>
             </button>
             <button
+              type="button"
               class="strip-icon-btn"
-              onClick={() => {
-                editorRightSidebarMode.value = 'inspector';
-                showFormatPanel.value = true;
-                setActiveRightPanel('inspector');
-                setInspectorTab('info');
-              }}
+              onClick={() => openInspectorDrawer('info')}
               title="文檔資訊"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -6689,12 +6810,10 @@ export function BlockEditor({
               </svg>
             </button>
             <button
+              type="button"
               class="strip-icon-btn"
               data-testid="collapsed-strip-comments-btn"
-              onClick={() => {
-                setActiveRightPanel(null);
-                openRightCommentsSidebar();
-              }}
+              onClick={openCommentsDrawer}
               title="展開評論側邊欄"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -6766,7 +6885,7 @@ export function BlockEditor({
           onApplyDocStyle={handleApplyDocStyle}
           onJumpToBlock={(idx) => handleFocusBlock(idx, true)}
           onRemoveComment={handleRemoveInlineComment}
-          onOpenAI={() => (showAISidebar.value = !showAISidebar.value)}
+          onOpenAI={toggleAIDrawer}
           onClose={() => {
             setActiveRightPanel(null);
             showFormatPanel.value = false;

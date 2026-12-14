@@ -97,10 +97,10 @@ describe('編輯器頂欄麵包屑對齊、16x16 圖示規範與文件寬度拉�
     await waitNextTick();
     expect(nav.style.getPropertyValue('--nraft-doc-right-offset')).toBe('12px');
 
-    // 收起左側邊欄後，左偏移即時更新為 12px
+    // 收起左側邊欄後（依已核准設計決策 D3：桌面收合為 68px Mini Rail + 6px 間距），左偏移即時更新為 74px
     sidebarCollapsed.value = true;
     await waitNextTick();
-    expect(nav.style.getPropertyValue('--nraft-doc-left-offset')).toBe('12px');
+    expect(nav.style.getPropertyValue('--nraft-doc-left-offset')).toBe('74px');
 
     // 切換為手機端時，麵包屑回到左側流式區域且非絕對置中
     breakpoint.value = 'mobile';
@@ -177,7 +177,7 @@ describe('編輯器頂欄麵包屑對齊、16x16 圖示規範與文件寬度拉�
     }
   });
 
-  it('需求 4: 文件內容區塊（標籤 4）寬度已在桌面與分頁模式拉寬至 1040px 且不與 _rwd_editor.scss 衝突', () => {
+  it('需求 4: 依已核准設計決策 D4，文件內容區塊在桌面升級為 780px 黃金閱讀寬（平板 720px、寬版 1180px）且不與 _rwd_editor.scss 衝突', () => {
     const mainScss = fs.readFileSync(
       path.resolve(process.cwd(), 'src/styles/main.scss'),
       'utf8'
@@ -186,12 +186,20 @@ describe('編輯器頂欄麵包屑對齊、16x16 圖示規範與文件寬度拉�
       path.resolve(process.cwd(), 'src/styles/_rwd_editor.scss'),
       'utf8'
     );
+    const geminiEditorScss = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/styles/_editor_canvas_gemini.scss'),
+      'utf8'
+    );
 
-    expect(mainScss).toMatch(/\.nraft-editor\s*\{[^}]*max-width:\s*1040px;/);
-    expect(mainScss).toMatch(/\.nraft-editor--paginated\s*\{[^}]*max-width:\s*1040px;/);
+    // 依已核准設計決策 D4：main.scss 已接入 _editor_canvas_gemini.scss 並收斂為 780px 黃金閱讀寬
+    expect(mainScss).toMatch(/\.nraft-editor\s*\{[^}]*max-width:\s*780px;/);
+    expect(mainScss).toMatch(/\.nraft-editor--paginated\s*\{[^}]*max-width:\s*780px;/);
     expect(mainScss).toMatch(/\.nraft-tabbar__right\s+\.nui-right-sidebar-toggle-btn\s+svg\s*\{[^}]*width:\s*16px\s*!important;/);
     expect(mainScss).toMatch(/\.nraft-breadcrumb-nav[\s\S]*?&--centered\s*\{[\s\S]*?--nraft-doc-left-offset/);
-    expect(rwdEditorScss).toMatch(/@include\s+desktop\s*\{\s*max-width:\s*1040px;/);
-    expect(rwdEditorScss).toMatch(/@include\s+tablet\s*\{\s*max-width:\s*880px;/);
+    expect(rwdEditorScss).toMatch(/@include\s+desktop\s*\{\s*max-width:\s*780px;/);
+    expect(rwdEditorScss).toMatch(/@include\s+tablet\s*\{\s*max-width:\s*720px;/);
+    expect(rwdEditorScss).toMatch(/&--fullwidth\s*\{[^}]*max-width:\s*min\(1180px,\s*100%\)/);
+    expect(geminiEditorScss).toMatch(/\.nraft-editor\s*\{[^}]*max-width:\s*780px;/);
+    expect(geminiEditorScss).toMatch(/max-width:\s*min\(1180px,\s*100%\)/);
   });
 });

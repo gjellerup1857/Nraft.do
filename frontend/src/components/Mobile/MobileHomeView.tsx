@@ -13,6 +13,14 @@ import { currentWorkspaceId } from '../../state/auth';
 import { ApiService } from '../../services/api';
 import { getActiveTopLevelDocs } from '../../utils/docFilter';
 import { FolderIcon } from '../Common/FolderIcon';
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  MoreHorizontalIcon,
+  StarIcon,
+  UsersIcon,
+} from '../Common/LineIcons';
 
 interface MobileHomeViewProps {
   folders: Folder[];
@@ -141,73 +149,14 @@ export function MobileHomeView({
       .slice(0, 4);
   }, [docsList]);
 
-  // 渲染資料夾專屬圖示 (100% 像素級還原圖 1)
-  const renderFolderIcon = (name: string) => {
-    const n = name.toLowerCase();
-    if (n.includes('gaszoos') || n.includes('安全') || n.includes('shield')) {
-      return (
-        <span class="nui-mobile-folder-icon nui-mobile-folder-icon--shield">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            <polyline points="9 12 11 14 15 10" />
-          </svg>
-        </span>
-      );
-    }
-    if (n.includes('104') || n.includes('speed') || n.includes('計時')) {
-      return (
-        <span class="nui-mobile-folder-icon nui-mobile-folder-icon--timer">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <polyline points="12 6 12 12 16 14" />
-          </svg>
-        </span>
-      );
-    }
-    if (n.includes('tripbaa') || n.includes('ai') || n.includes('智能')) {
-      return (
-        <span class="nui-mobile-folder-icon nui-mobile-folder-icon--ai">
-          <span style={{ fontSize: '13px', fontWeight: 800, color: '#38bdf8', letterSpacing: '-0.5px' }}>Ai</span>
-        </span>
-      );
-    }
-    if (n.includes('未分類') || n.includes('inbox') || n.includes('box')) {
-      return (
-        <span class="nui-mobile-folder-icon nui-mobile-folder-icon--inbox">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
-            <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-          </svg>
-        </span>
-      );
-    }
-    if (n.includes('捷徑') || n.includes('產品') || n.includes('tag')) {
-      return (
-        <span class="nui-mobile-folder-icon nui-mobile-folder-icon--tag">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="#ef4444" stroke="#ef4444" stroke-width="2">
-            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
-          </svg>
-        </span>
-      );
-    }
-    // 預設資料夾 (經典黃色)
-    return (
-      <span class="nui-mobile-folder-icon nui-mobile-folder-icon--default">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#eab308" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-        </svg>
-      </span>
-    );
-  };
-
   return (
     <div class="nui-mobile-home-container" data-testid="nui-mobile-home">
-      {/* 1. 頁面大標題「首頁」 (對標圖 1) */}
+      {/* 1. 頁面大標題「首頁」 */}
       <div class="nui-mobile-home-header">
         <h1 class="nui-mobile-home-title">首頁</h1>
       </div>
 
-      {/* 2. 主要導航清單項目 (所有文件、與我共享) */}
+      {/* 2. 主要導航清單項目（嚴格維持 2 項：所有文件、與我共享） */}
       <div class="nui-mobile-nav-group">
         {/* 所有文件 */}
         <div
@@ -217,10 +166,7 @@ export function MobileHomeView({
         >
           <div class="nav-item-left">
             <span class="nav-item-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
+              <FileTextIcon size={20} />
             </span>
             <span class="nav-item-label">所有文件</span>
           </div>
@@ -234,12 +180,7 @@ export function MobileHomeView({
         >
           <div class="nav-item-left">
             <span class="nav-item-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
+              <UsersIcon size={20} />
             </span>
             <span class="nav-item-label">與我共享</span>
           </div>
@@ -255,13 +196,13 @@ export function MobileHomeView({
             <div class="section-actions">
               <button
                 type="button"
-                class="section-icon-btn"
+                class="section-icon-btn section-icon-btn--text"
                 title="檢視所有文件"
                 aria-label="檢視所有文件"
                 onClick={onOpenAllDocs}
-                style={{ fontSize: '12px', fontWeight: 600 }}
               >
-                全部 ›
+                <span>全部</span>
+                <ChevronRightIcon size={13} />
               </button>
             </div>
           </div>
@@ -273,10 +214,7 @@ export function MobileHomeView({
                 onClick={() => onSelectDoc(doc.id)}
               >
                 <div class="recent-card-icon">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                  </svg>
+                  <FileTextIcon size={15} />
                 </div>
                 <div class="recent-card-title">{doc.title || '未命名頁面'}</div>
               </div>
@@ -297,7 +235,7 @@ export function MobileHomeView({
               aria-label="收藏更多選項"
               onClick={() => setStarredExpanded(!starredExpanded)}
             >
-              ···
+              <MoreHorizontalIcon size={16} />
             </button>
             <button
               type="button"
@@ -306,9 +244,7 @@ export function MobileHomeView({
               aria-label={starredExpanded ? '收合收藏' : '展開收藏'}
               onClick={() => setStarredExpanded(!starredExpanded)}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
+              <ChevronDownIcon size={14} />
             </button>
           </div>
         </div>
@@ -323,10 +259,8 @@ export function MobileHomeView({
                   onClick={() => onSelectDoc(doc.id)}
                 >
                   <div class="list-item-left">
-                    <span class="list-item-icon">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" stroke-width="1.5">
-                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                      </svg>
+                    <span class="list-item-icon list-item-icon--star">
+                      <StarIcon size={16} />
                     </span>
                     <span class="list-item-title">{doc.title || '未命名頁面'}</span>
                   </div>
@@ -339,7 +273,7 @@ export function MobileHomeView({
         )}
       </div>
 
-      {/* 4. 分組區塊：資料夾 (100% 像素級還原圖 1) */}
+      {/* 4. 分組區塊：資料夾 */}
       <div class="nui-mobile-section">
         <div class="nui-mobile-section-header">
           <span class="section-title">資料夾</span>
@@ -351,7 +285,7 @@ export function MobileHomeView({
               aria-label="資料夾更多選項"
               onClick={() => onNewDoc()}
             >
-              ···
+              <MoreHorizontalIcon size={16} />
             </button>
             <button
               type="button"
@@ -360,9 +294,7 @@ export function MobileHomeView({
               aria-label={foldersExpanded ? '收合資料夾' : '展開資料夾'}
               onClick={() => setFoldersExpanded(!foldersExpanded)}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
+              <ChevronDownIcon size={14} />
             </button>
           </div>
         </div>
@@ -375,8 +307,6 @@ export function MobileHomeView({
                 const count = folderCounts[folder.id] || 0;
                 const isRoot = folder.id === 'folder-root';
                 const isRenaming = !isRoot && editingFolderId.value === folder.id;
-                const hasCustomAppearance =
-                  (folder.icon && folder.icon.trim() && folder.icon !== 'folder') || Boolean(folder.color);
 
                 return (
                   <div
@@ -389,13 +319,9 @@ export function MobileHomeView({
                     onContextMenu={(e) => openMobileFolderMenu(e, folder)}
                   >
                     <div class="folder-item-left" style={{ minWidth: 0, flex: 1 }}>
-                      {hasCustomAppearance ? (
-                        <span class="nui-mobile-folder-icon">
-                          <FolderIcon icon={folder.icon} color={folder.color} size={18} />
-                        </span>
-                      ) : (
-                        renderFolderIcon(folder.name)
-                      )}
+                      <span class="nui-mobile-folder-icon">
+                        <FolderIcon icon={folder.icon} color={folder.color} size={18} />
+                      </span>
                       {isRenaming ? (
                         <input
                           ref={renameInputRef}
@@ -443,7 +369,7 @@ export function MobileHomeView({
                           aria-label={`${folder.name} 更多操作`}
                           onClick={(e) => openMobileFolderMenu(e, folder)}
                         >
-                          ···
+                          <MoreHorizontalIcon size={16} />
                         </button>
                       )}
                     </div>

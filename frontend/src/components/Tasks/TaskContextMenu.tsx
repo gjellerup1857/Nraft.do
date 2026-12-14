@@ -93,19 +93,87 @@ export function TaskContextMenu({
 
   // 若主選單靠視窗右側，二級子選單改向左展開避免裁切
   const openSubmenuLeft = posX + menuWidth + submenuWidth > window.innerWidth;
-  const submenuClass = `nui-task-context-submenu${openSubmenuLeft ? ' nui-task-context-submenu--left' : ''}`;
+  const submenuClass = `nui-task-context-submenu ws-popover-menu${openSubmenuLeft ? ' nui-task-context-submenu--left' : ''}`;
   const submenuSide = openSubmenuLeft ? 'left' : 'right';
+
+  const handleMenuKeyDown = (e: KeyboardEvent) => {
+    const root = menuRef.current;
+    if (!root) return;
+    const active = document.activeElement as HTMLElement | null;
+    const inSubmenu = active?.closest('.nui-task-context-submenu');
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const selector = inSubmenu
+        ? '.nui-task-context-submenu__item[tabindex="0"]'
+        : ':scope > .nui-task-context-menu__item[tabindex="0"]';
+      const scopeEl = inSubmenu || root;
+      const items = Array.from(scopeEl.querySelectorAll(selector)) as HTMLElement[];
+      if (items.length === 0) return;
+      const curIdx = active ? items.indexOf(active) : -1;
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
+      items[nextIdx]?.focus();
+      return;
+    }
+
+    if (e.key === 'ArrowLeft' && inSubmenu) {
+      e.preventDefault();
+      const parentItem = inSubmenu.parentElement as HTMLElement | null;
+      setActiveSubMenu(null);
+      parentItem?.focus();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (activeSubMenu) {
+        setActiveSubMenu(null);
+      } else {
+        onClose();
+      }
+    }
+  };
+
+  const handleSubTriggerKeyDown = (
+    e: KeyboardEvent,
+    subKey: 'schedule' | 'duedate' | 'reminder' | 'move'
+  ) => {
+    const openKey = openSubmenuLeft ? 'ArrowLeft' : 'ArrowRight';
+    if (e.key === openKey || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveSubMenu(subKey);
+      setTimeout(() => {
+        const firstSub = menuRef.current?.querySelector(
+          '.nui-task-context-submenu .nui-task-context-submenu__item[tabindex="0"]'
+        ) as HTMLElement | null;
+        firstSub?.focus();
+      }, 0);
+    }
+  };
+
+  const handleActionKeyDown = (e: KeyboardEvent, action: () => void) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    }
+  };
 
   return (
     <div
       ref={menuRef}
-      class="nui-task-context-menu"
+      class="nui-task-context-menu ws-popover-menu"
+      role="menu"
+      aria-label="任務動作選單"
       style={{
         position: 'fixed',
         left: `${posX}px`,
         top: `${posY}px`,
         zIndex: 30000,
       }}
+      onKeyDown={handleMenuKeyDown}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -114,8 +182,13 @@ export function TaskContextMenu({
     >
       {/* 1. 變更排程... */}
       <div
+        role="menuitem"
+        tabIndex={0}
+        aria-haspopup="menu"
+        aria-expanded={activeSubMenu === 'schedule'}
         class={`nui-task-context-menu__item ${activeSubMenu === 'schedule' ? 'is-active' : ''}`}
         onMouseEnter={() => setActiveSubMenu('schedule')}
+        onKeyDown={(e) => handleSubTriggerKeyDown(e, 'schedule')}
         onClick={() => {
           if (activeSubMenu === 'schedule') {
             setActiveSubMenu(null);
@@ -141,9 +214,12 @@ export function TaskContextMenu({
 
         {/* 排程二級子選單 */}
         {activeSubMenu === 'schedule' && (
-          <div class={submenuClass} data-submenu-side={submenuSide}>
+          <div class={submenuClass} data-submenu-side={submenuSide} role="menu" aria-label="排程選項">
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeSchedule(task, '今天'); onClose(); })}
               onClick={() => {
                 onChangeSchedule(task, '今天');
                 onClose();
@@ -153,7 +229,10 @@ export function TaskContextMenu({
               {task.schedule === '今天' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeSchedule(task, '明天'); onClose(); })}
               onClick={() => {
                 onChangeSchedule(task, '明天');
                 onClose();
@@ -163,7 +242,10 @@ export function TaskContextMenu({
               {task.schedule === '明天' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeSchedule(task, '本週末'); onClose(); })}
               onClick={() => {
                 onChangeSchedule(task, '本週末');
                 onClose();
@@ -173,7 +255,10 @@ export function TaskContextMenu({
               {task.schedule === '本週末' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeSchedule(task, '下週一'); onClose(); })}
               onClick={() => {
                 onChangeSchedule(task, '下週一');
                 onClose();
@@ -183,7 +268,10 @@ export function TaskContextMenu({
               {task.schedule === '下週一' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeSchedule(task, '星期四'); onClose(); })}
               onClick={() => {
                 onChangeSchedule(task, '星期四');
                 onClose();
@@ -194,9 +282,12 @@ export function TaskContextMenu({
             </div>
             {task.schedule && (
               <>
-                <div class="nui-task-context-menu__divider" />
+                <div class="nui-task-context-menu__divider" role="separator" />
                 <div
+                  role="menuitem"
+                  tabIndex={0}
                   class="nui-task-context-submenu__item nui-task-context-submenu__item--danger"
+                  onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeSchedule(task, undefined); onClose(); })}
                   onClick={() => {
                     onChangeSchedule(task, undefined);
                     onClose();
@@ -212,8 +303,13 @@ export function TaskContextMenu({
 
       {/* 2. 變更截止日期... */}
       <div
+        role="menuitem"
+        tabIndex={0}
+        aria-haspopup="menu"
+        aria-expanded={activeSubMenu === 'duedate'}
         class={`nui-task-context-menu__item ${activeSubMenu === 'duedate' ? 'is-active' : ''}`}
         onMouseEnter={() => setActiveSubMenu('duedate')}
+        onKeyDown={(e) => handleSubTriggerKeyDown(e, 'duedate')}
         onClick={() => {
           if (activeSubMenu === 'duedate') {
             setActiveSubMenu(null);
@@ -237,9 +333,12 @@ export function TaskContextMenu({
 
         {/* 截止日期二級子選單 */}
         {activeSubMenu === 'duedate' && (
-          <div class={submenuClass} data-submenu-side={submenuSide}>
+          <div class={submenuClass} data-submenu-side={submenuSide} role="menu" aria-label="截止日期選項">
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeDueDate(task, '今天結束前', false); onClose(); })}
               onClick={() => {
                 onChangeDueDate(task, '今天結束前', false);
                 onClose();
@@ -249,7 +348,10 @@ export function TaskContextMenu({
               {task.dueDate === '今天結束前' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeDueDate(task, '明天', false); onClose(); })}
               onClick={() => {
                 onChangeDueDate(task, '明天', false);
                 onClose();
@@ -259,7 +361,10 @@ export function TaskContextMenu({
               {task.dueDate === '明天' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeDueDate(task, '本週五', false); onClose(); })}
               onClick={() => {
                 onChangeDueDate(task, '本週五', false);
                 onClose();
@@ -269,7 +374,10 @@ export function TaskContextMenu({
               {task.dueDate === '本週五' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeDueDate(task, '下週五', false); onClose(); })}
               onClick={() => {
                 onChangeDueDate(task, '下週五', false);
                 onClose();
@@ -278,9 +386,12 @@ export function TaskContextMenu({
               <span>下週五</span>
               {task.dueDate === '下週五' && <span class="check-mark">✓</span>}
             </div>
-            <div class="nui-task-context-menu__divider" />
+            <div class="nui-task-context-menu__divider" role="separator" />
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeDueDate(task, task.dueDate, !task.flag); onClose(); })}
               onClick={() => {
                 onChangeDueDate(task, task.dueDate, !task.flag);
                 onClose();
@@ -290,7 +401,10 @@ export function TaskContextMenu({
             </div>
             {task.dueDate && (
               <div
+                role="menuitem"
+                tabIndex={0}
                 class="nui-task-context-submenu__item nui-task-context-submenu__item--danger"
+                onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeDueDate(task, undefined, task.flag); onClose(); })}
                 onClick={() => {
                   onChangeDueDate(task, undefined, task.flag);
                   onClose();
@@ -305,8 +419,13 @@ export function TaskContextMenu({
 
       {/* 3. 提醒我 > */}
       <div
+        role="menuitem"
+        tabIndex={0}
+        aria-haspopup="menu"
+        aria-expanded={activeSubMenu === 'reminder'}
         class={`nui-task-context-menu__item ${activeSubMenu === 'reminder' ? 'is-active' : ''}`}
         onMouseEnter={() => setActiveSubMenu('reminder')}
+        onKeyDown={(e) => handleSubTriggerKeyDown(e, 'reminder')}
         onClick={() => {
           if (activeSubMenu === 'reminder') {
             setActiveSubMenu(null);
@@ -334,9 +453,12 @@ export function TaskContextMenu({
 
         {/* 提醒二級子選單 */}
         {activeSubMenu === 'reminder' && (
-          <div class={submenuClass} data-submenu-side={submenuSide}>
+          <div class={submenuClass} data-submenu-side={submenuSide} role="menu" aria-label="提醒選項">
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeReminder(task, '準時 (09:00)'); onClose(); })}
               onClick={() => {
                 onChangeReminder(task, '準時 (09:00)');
                 onClose();
@@ -346,7 +468,10 @@ export function TaskContextMenu({
               {task.reminder === '準時 (09:00)' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeReminder(task, '前 1 小時'); onClose(); })}
               onClick={() => {
                 onChangeReminder(task, '前 1 小時');
                 onClose();
@@ -356,7 +481,10 @@ export function TaskContextMenu({
               {task.reminder === '前 1 小時' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeReminder(task, '前一天 09:00'); onClose(); })}
               onClick={() => {
                 onChangeReminder(task, '前一天 09:00');
                 onClose();
@@ -367,9 +495,12 @@ export function TaskContextMenu({
             </div>
             {task.reminder && (
               <>
-                <div class="nui-task-context-menu__divider" />
+                <div class="nui-task-context-menu__divider" role="separator" />
                 <div
+                  role="menuitem"
+                  tabIndex={0}
                   class="nui-task-context-submenu__item nui-task-context-submenu__item--danger"
+                  onKeyDown={(e) => handleActionKeyDown(e, () => { onChangeReminder(task, undefined); onClose(); })}
                   onClick={() => {
                     onChangeReminder(task, undefined);
                     onClose();
@@ -383,11 +514,14 @@ export function TaskContextMenu({
         )}
       </div>
 
-      <div class="nui-task-context-menu__divider" />
+      <div class="nui-task-context-menu__divider" role="separator" />
 
       {/* 4. 標記為完成 / 標記為未完成 */}
       <div
+        role="menuitem"
+        tabIndex={0}
         class="nui-task-context-menu__item"
+        onKeyDown={(e) => handleActionKeyDown(e, () => { onToggleComplete(task); onClose(); })}
         onClick={() => {
           onToggleComplete(task);
           onClose();
@@ -396,12 +530,12 @@ export function TaskContextMenu({
         <span class="menu-icon">
           {task.checked ? (
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              <circle cx="12" cy="12" r="9" />
             </svg>
           ) : (
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="9 11 12 14 22 4" />
-              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
             </svg>
           )}
         </span>
@@ -410,7 +544,10 @@ export function TaskContextMenu({
 
       {/* 5. 標記為已取消 / 恢復任務 */}
       <div
+        role="menuitem"
+        tabIndex={0}
         class="nui-task-context-menu__item"
+        onKeyDown={(e) => handleActionKeyDown(e, () => { onToggleCancel(task); onClose(); })}
         onClick={() => {
           onToggleCancel(task);
           onClose();
@@ -418,7 +555,7 @@ export function TaskContextMenu({
       >
         <span class="menu-icon">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+            <circle cx="12" cy="12" r="9" />
             <line x1="9" y1="9" x2="15" y2="15" />
             <line x1="15" y1="9" x2="9" y2="15" />
           </svg>
@@ -426,11 +563,14 @@ export function TaskContextMenu({
         <span class="menu-text">{task.canceled ? '恢復為進行中' : '標記為已取消'}</span>
       </div>
 
-      <div class="nui-task-context-menu__divider" />
+      <div class="nui-task-context-menu__divider" role="separator" />
 
       {/* 6. 開啟 (進入詳細頁面) */}
       <div
+        role="menuitem"
+        tabIndex={0}
         class="nui-task-context-menu__item"
+        onKeyDown={(e) => handleActionKeyDown(e, () => { onOpenTask(task); onClose(); })}
         onClick={() => {
           onOpenTask(task);
           onClose();
@@ -447,8 +587,13 @@ export function TaskContextMenu({
 
       {/* 7. 移動至... */}
       <div
+        role="menuitem"
+        tabIndex={0}
+        aria-haspopup="menu"
+        aria-expanded={activeSubMenu === 'move'}
         class={`nui-task-context-menu__item ${activeSubMenu === 'move' ? 'is-active' : ''}`}
         onMouseEnter={() => setActiveSubMenu('move')}
+        onKeyDown={(e) => handleSubTriggerKeyDown(e, 'move')}
         onClick={() => {
           if (activeSubMenu === 'move') {
             setActiveSubMenu(null);
@@ -471,9 +616,12 @@ export function TaskContextMenu({
 
         {/* 移動分類二級子選單 */}
         {activeSubMenu === 'move' && (
-          <div class={submenuClass} data-submenu-side={submenuSide}>
+          <div class={submenuClass} data-submenu-side={submenuSide} role="menu" aria-label="移動分類選項">
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onMoveCategory(task, '收件匣'); onClose(); })}
               onClick={() => {
                 onMoveCategory(task, '收件匣');
                 onClose();
@@ -483,7 +631,10 @@ export function TaskContextMenu({
               {task.category === '收件匣' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onMoveCategory(task, '工作專案'); onClose(); })}
               onClick={() => {
                 onMoveCategory(task, '工作專案');
                 onClose();
@@ -493,7 +644,10 @@ export function TaskContextMenu({
               {task.category === '工作專案' && <span class="check-mark">✓</span>}
             </div>
             <div
+              role="menuitem"
+              tabIndex={0}
               class="nui-task-context-submenu__item"
+              onKeyDown={(e) => handleActionKeyDown(e, () => { onMoveCategory(task, '個人待辦'); onClose(); })}
               onClick={() => {
                 onMoveCategory(task, '個人待辦');
                 onClose();
@@ -505,12 +659,15 @@ export function TaskContextMenu({
 
             {folders.length > 0 && (
               <>
-                <div class="nui-task-context-menu__divider" />
+                <div class="nui-task-context-menu__divider" role="separator" />
                 <div class="nui-task-context-submenu__header">資料夾</div>
                 {folders.map((f) => (
                   <div
                     key={f.id}
+                    role="menuitem"
+                    tabIndex={0}
                     class="nui-task-context-submenu__item"
+                    onKeyDown={(e) => handleActionKeyDown(e, () => { onMoveCategory(task, f.name, f.id); onClose(); })}
                     onClick={() => {
                       onMoveCategory(task, f.name, f.id);
                       onClose();
@@ -525,11 +682,14 @@ export function TaskContextMenu({
         )}
       </div>
 
-      <div class="nui-task-context-menu__divider" />
+      <div class="nui-task-context-menu__divider" role="separator" />
 
       {/* 8. 刪除 (危險紅字) */}
       <div
+        role="menuitem"
+        tabIndex={0}
         class="nui-task-context-menu__item nui-task-context-menu__item--danger"
+        onKeyDown={(e) => handleActionKeyDown(e, () => { onDeleteTask(task); onClose(); })}
         onClick={() => {
           onDeleteTask(task);
           onClose();

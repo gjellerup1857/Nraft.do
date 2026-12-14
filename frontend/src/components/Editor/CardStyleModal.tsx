@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
+import { ChevronLeftIcon, ChevronRightIcon } from '../Common/LineIcons';
 
 export interface CardStyleConfig {
   style: 'top-cover' | 'center-icon' | 'split' | 'full-bg' | 'minimal' | 'plain' | 'paper';
@@ -179,36 +180,25 @@ export function CardStyleModal({
               class="nui-card-style-modal__nav-arrow nui-card-style-modal__nav-arrow--left"
               onClick={handlePrev}
               title="上一個樣式"
+              aria-label="上一個樣式"
             >
-              ‹
+              <ChevronLeftIcon size={16} />
             </button>
 
             {/* 卡片大畫布容器 */}
             <div class="nui-card-style-modal__card-canvas">
               {selectedStyleId === 'paper' ? (
-                <div class="nui-modal-preview-card nui-modal-preview-card--paper" style={{ padding: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  <div style={{
-                    transform: 'scale(0.43)',
-                    transformOrigin: 'top center',
-                    width: 'calc(100% / 0.43)',
-                    height: '240px',
-                    aspectRatio: '3 / 4',
-                    background: '#ffffff',
-                    borderRadius: '6px',
-                    boxShadow: '0 4px 14px rgba(0,0,0,0.1)',
-                    padding: '24px',
-                    boxSizing: 'border-box',
-                    border: '1px solid rgba(0,0,0,0.06)',
-                  }}>
-                    <div style={{ fontSize: '20px', fontWeight: 700, color: '#111827', marginBottom: '12px' }}>{initialTitle}</div>
-                    <div style={{ fontSize: '13px', color: '#4b5563', lineHeight: 1.6 }}>Nraft 0.43 經典微縮迷你紙片排版預覽</div>
+                <div class="nui-modal-preview-card nui-modal-preview-card--paper">
+                  <div class="nui-modal-paper-sheet">
+                    <div class="nui-modal-paper-title">{initialTitle}</div>
+                    <div class="nui-modal-paper-body">Nraft 0.43 經典微縮迷你紙片排版預覽</div>
                   </div>
-                  <div style={{ marginTop: '8px', fontSize: '14px', fontWeight: 600, color: '#111827' }}>{initialTitle}</div>
+                  <div class="nui-modal-paper-caption">{initialTitle}</div>
                 </div>
               ) : selectedStyleId === 'center-icon' ? (
                 <div class="nui-modal-preview-card nui-modal-preview-card--center">
-                  <div class="nui-modal-preview-card__icon-circle" style={{ background: currentBg, color: '#fff' }}>
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <div class="nui-modal-preview-card__icon-circle" style={{ background: currentBg }}>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                       <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
                       <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
                     </svg>
@@ -234,7 +224,7 @@ export function CardStyleModal({
                   style={{ background: currentBg }}
                 >
                   <div class="nui-modal-preview-card__icon-badge">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
                       <rect x="3" y="3" width="18" height="18" rx="2" />
                     </svg>
                   </div>
@@ -252,7 +242,7 @@ export function CardStyleModal({
                 </div>
               ) : selectedStyleId === 'plain' ? (
                 <div class="nui-modal-preview-card nui-modal-preview-card--plain">
-                  <div class="nui-modal-preview-card__title" style={{ fontSize: '15px' }}>{initialTitle}</div>
+                  <div class="nui-modal-preview-card__title nui-modal-preview-card__title--plain">{initialTitle}</div>
                 </div>
               ) : (
                 /* 預設: top-cover */
@@ -262,7 +252,7 @@ export function CardStyleModal({
                     style={{ background: currentBg }}
                   >
                     <div class="nui-modal-preview-card__icon-badge">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
                         <rect x="3" y="3" width="18" height="18" rx="2" />
                       </svg>
                     </div>
@@ -282,8 +272,9 @@ export function CardStyleModal({
               class="nui-card-style-modal__nav-arrow nui-card-style-modal__nav-arrow--right"
               onClick={handleNext}
               title="下一個樣式"
+              aria-label="下一個樣式"
             >
-              ›
+              <ChevronRightIcon size={16} />
             </button>
 
             {/* 輪播分頁點 (Dots) */}

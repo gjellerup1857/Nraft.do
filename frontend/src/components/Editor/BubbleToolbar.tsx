@@ -488,8 +488,8 @@ export function BubbleToolbar({
                       fill="none"
                       aria-hidden="true"
                     >
-                      <circle cx="12" cy="12" r="9.5" stroke="#cbd5e1" stroke-width="1.5" fill="#ffffff" />
-                      <line x1="6" y1="18" x2="18" y2="6" stroke="#ef4444" stroke-width="1.8" stroke-linecap="round" />
+                      <circle cx="12" cy="12" r="9.5" stroke="var(--gm-outline, #cbd5e1)" stroke-width="1.5" fill="var(--gm-surface-elevated, #ffffff)" />
+                      <line x1="6" y1="18" x2="18" y2="6" stroke="var(--gm-danger, #b3261e)" stroke-width="1.8" stroke-linecap="round" />
                     </svg>
                   ) : (
                     <span
@@ -730,7 +730,7 @@ export function BubbleToolbar({
       {activePopover === 'tex' && (
         <div class="nui-bubble-popover nui-tex-popover" onClick={(e) => e.stopPropagation()}>
           <div class="popover-header-title">行內 TeX 數學公式</div>
-          <div class="nui-tex-quick-chips" style={{ display: 'flex', gap: '4px', margin: '4px 0 8px 0', flexWrap: 'wrap' }}>
+          <div class="nui-tex-quick-chips">
             {[
               { label: '分數', tex: '\\frac{a}{b}' },
               { label: '根號', tex: '\\sqrt{x}' },

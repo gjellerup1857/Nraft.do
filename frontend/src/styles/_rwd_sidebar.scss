@@ -1,6 +1,6 @@
 // ==============================================================================
 // Nraft.do RWD 左右側邊欄抽屜化與手勢遮罩系統 (_rwd_sidebar.scss)
-// Worker 3: 負責手機端 (<768px)、平板 (768px~1023px) 抽屜化與手勢遮罩，及桌面端適配
+// 支援手機端 (<768px)、平板 (768px~1023px) 抽屜化與手勢遮罩，並全面對齊 Gemini Token
 // ==============================================================================
 @use './breakpoints' as *;
 
@@ -27,7 +27,7 @@
     cursor: pointer;
     touch-action: none;
     opacity: 1;
-    animation: nraftDrawerFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: nraftDrawerFadeIn 0.22s var(--gm-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)) forwards;
   }
 }
 
@@ -50,9 +50,13 @@
     height: 100vh !important;
     height: 100dvh !important;
     z-index: 6010 !important;
-    background: #ffffff !important;
-    box-shadow: 6px 0 28px rgba(0, 0, 0, 0.18) !important;
-    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease !important;
+    background: var(--gm-surface-shell) !important;
+    border-radius: 0 var(--gm-radius-panel, 24px) var(--gm-radius-panel, 24px) 0 !important;
+    border-right: 1px solid var(--gm-outline-variant) !important;
+    box-shadow: var(--gm-elevation-3) !important;
+    transition:
+      transform 0.28s var(--gm-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow 0.28s ease !important;
     display: flex !important;
     flex-direction: column !important;
     transform: none !important;
@@ -92,14 +96,15 @@
   }
 }
 
-// 暗色主題下左側側邊欄抽屜
+// 暗色主題下左側側邊欄抽屜（統一補齊 [data-resolved-theme="dark"]）
 html[data-theme="dark"] .nraft-app__sidebar,
 body.dark-theme .nraft-app__sidebar,
-html[data-resolved-theme="dark"] .nraft-app__sidebar {
+html[data-resolved-theme="dark"] .nraft-app__sidebar,
+[data-resolved-theme="dark"] .nraft-app__sidebar {
   @include tablet-down {
-    background: #18181b !important;
-    border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
-    box-shadow: 6px 0 32px rgba(0, 0, 0, 0.5) !important;
+    background: var(--gm-surface-shell) !important;
+    border-right: 1px solid var(--gm-outline-variant) !important;
+    box-shadow: var(--gm-elevation-3) !important;
   }
 }
 
@@ -121,7 +126,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   }
 }
 
-// 側邊欄行動端頂部 Header 與關閉「✕」按鈕
+// 側邊欄行動端頂部 Header 與關閉按鈕
 .nraft-sidebar-mobile-header {
   display: none; // 桌面端隱藏
 
@@ -130,19 +135,21 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
     align-items: center;
     justify-content: space-between;
     padding: 12px 14px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-    background: rgba(0, 0, 0, 0.02);
+    border-bottom: 1px solid var(--gm-outline-variant);
+    background: transparent;
 
     html[data-theme="dark"] &,
-    body.dark-theme & {
-      border-bottom-color: rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.03);
+    body.dark-theme &,
+    html[data-resolved-theme="dark"] &,
+    [data-resolved-theme="dark"] & {
+      border-bottom-color: var(--gm-outline-variant);
+      background: transparent;
     }
 
     .nraft-sidebar-mobile-title {
       font-size: 14px;
       font-weight: 600;
-      color: var(--color-ink-primary, #18181b);
+      color: var(--gm-on-surface);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -151,32 +158,34 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
     .nraft-sidebar-close-btn {
       width: 34px;
       height: 34px;
-      border-radius: 8px;
+      border-radius: var(--gm-radius-pill, 9999px);
       border: none;
-      background: rgba(0, 0, 0, 0.05);
-      color: #71717a;
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface-variant);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease;
+      transition: background-color 0.15s ease, color 0.15s ease;
       touch-action: manipulation;
 
       &:hover,
       &:active {
-        background: rgba(0, 0, 0, 0.1);
-        color: #18181b;
+        background: var(--gm-surface-container-highest);
+        color: var(--gm-on-surface);
       }
 
       html[data-theme="dark"] &,
-      body.dark-theme & {
-        background: rgba(255, 255, 255, 0.08);
-        color: #a1a1aa;
+      body.dark-theme &,
+      html[data-resolved-theme="dark"] &,
+      [data-resolved-theme="dark"] & {
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface-variant);
 
         &:hover,
         &:active {
-          background: rgba(255, 255, 255, 0.15);
-          color: #ffffff;
+          background: var(--gm-surface-container-highest);
+          color: var(--gm-on-surface);
         }
       }
     }
@@ -227,9 +236,11 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
     height: 100vh !important;
     height: 100dvh !important;
     z-index: 6010 !important;
-    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.22) !important;
-    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease !important;
-    animation: nraftAiSlideInMobile 0.28s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    box-shadow: var(--gm-elevation-3) !important;
+    transition:
+      transform 0.28s var(--gm-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow 0.28s ease !important;
+    animation: nraftAiSlideInMobile 0.28s var(--gm-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)) !important;
 
     // 禁用拖曳寬度手把
     .nraft-sidebar-resizer {
@@ -243,7 +254,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
       max-width: 360px !important;
     }
 
-    // 手機尺寸 (< 768px) - 佔滿寬度或 92vw
+    // 手機尺寸 (< 768px) - 佔滿寬度
     @include mobile {
       width: 100vw !important;
       min-width: 100vw !important;
@@ -263,7 +274,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
       min-height: 36px !important;
     }
 
-    // 底部輸入區適配 safe-area（手機端無右下角 FAB，釋放垂直空間大幅提升對話可視高度）
+    // 底部輸入區適配 safe-area
     &__composer {
       padding: 10px 14px max(12px, env(safe-area-inset-bottom, 12px)) !important;
     }
@@ -311,7 +322,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
 }
 
 // ==============================================================================
-// 6. 原廠大綱搜尋與取代 (Find & Replace - 圖 2、圖 3、圖 4 像素級規格)
+// 6. 大綱搜尋與取代 (Find & Replace — 全面轉為 --gm-* 雙主題 Token)
 // ==============================================================================
 .nraft-outline-search-view {
   display: flex;
@@ -319,6 +330,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   gap: 8px;
   padding: 4px 0;
   width: 100%;
+  color: var(--gm-on-surface);
 }
 
 .nui-search-toolbar-row {
@@ -339,22 +351,22 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   border: none;
   font-size: 13px;
   font-weight: 500;
-  color: #1e293b;
+  color: var(--gm-on-surface);
   display: inline-flex;
   align-items: center;
   gap: 3px;
   cursor: pointer;
-  padding: 3px 6px;
-  border-radius: 6px;
-  transition: background 0.15s ease;
+  padding: 4px 8px;
+  border-radius: var(--gm-radius-sm, 8px);
+  transition: background-color 0.15s ease;
 
   &:hover {
-    background: rgba(0, 0, 0, 0.05);
+    background: var(--gm-surface-container-high);
   }
 
   .mode-arrow {
     font-size: 10px;
-    color: #64748b;
+    color: var(--gm-on-surface-muted);
     margin-left: 2px;
   }
 }
@@ -362,33 +374,33 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
 .nui-search-options-btn {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--gm-on-surface-variant);
   width: 28px;
   height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--gm-radius-pill, 9999px);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 
   &:hover,
   &.active {
-    background: rgba(0, 0, 0, 0.05);
-    color: #1e293b;
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
   }
 }
 
-// 下拉菜單 (圖 3 原廠選單)
+// 下拉選單
 .nui-search-menu-popover {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   z-index: 120;
-  background: #ffffff;
-  border-radius: 8px;
-  box-shadow: 0 10px 25px -4px rgba(0, 0, 0, 0.12), 0 4px 10px -2px rgba(0, 0, 0, 0.04);
-  border: 1px solid #e2e8f0;
+  background: var(--gm-surface-elevated);
+  border-radius: var(--gm-radius-md, 12px);
+  box-shadow: var(--gm-elevation-3);
+  border: 1px solid var(--gm-outline-variant);
   padding: 4px;
   min-width: 140px;
   display: flex;
@@ -410,23 +422,25 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   justify-content: space-between;
   padding: 6px 10px;
   font-size: 12.5px;
-  color: #1e293b;
-  border-radius: 5px;
+  color: var(--gm-on-surface);
+  border-radius: var(--gm-radius-sm, 8px);
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease;
 
   &:hover {
-    background: #f1f5f9;
+    background: var(--gm-surface-container-high);
   }
 
   &.active {
-    font-weight: 500;
+    font-weight: 600;
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
   }
 
   .check-icon {
     font-size: 13px;
-    color: #10b981;
+    color: var(--gm-primary);
     font-weight: 600;
     margin-left: 8px;
   }
@@ -434,11 +448,11 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
 
 .nui-search-menu-divider {
   height: 1px;
-  background: #e2e8f0;
+  background: var(--gm-outline-variant);
   margin: 3px 0;
 }
 
-// 搜尋輸入框 (圖 2、圖 3)
+// 搜尋輸入框
 .nui-search-inputs-area {
   display: flex;
   flex-direction: column;
@@ -449,24 +463,20 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  background: var(--gm-surface-canvas);
+  border: 1px solid var(--gm-outline);
+  border-radius: var(--gm-radius-md, 12px);
   padding: 6px 10px;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 
   &:focus-within {
-    border-color: #8b5cf6 !important;
-    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.18) !important;
+    border-color: var(--gm-primary) !important;
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 20%, transparent) !important;
   }
 
-  .search-lens {
-    color: #94a3b8;
-    flex-shrink: 0;
-  }
-
+  .search-lens,
   .replace-arrow {
-    color: #94a3b8;
+    color: var(--gm-on-surface-muted);
     flex-shrink: 0;
   }
 
@@ -475,31 +485,31 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
     outline: none;
     background: transparent;
     font-size: 13px;
-    color: #1e293b;
+    color: var(--gm-on-surface);
     flex: 1;
     min-width: 0;
 
     &::placeholder {
-      color: #94a3b8;
+      color: var(--gm-on-surface-muted);
     }
   }
 
   .nui-search-clear-inline {
     background: none;
     border: none;
-    color: #94a3b8;
+    color: var(--gm-on-surface-muted);
     font-size: 12px;
     cursor: pointer;
     padding: 0 2px;
     line-height: 1;
 
     &:hover {
-      color: #475569;
+      color: var(--gm-on-surface);
     }
   }
 }
 
-// 取代區域 (圖 4)
+// 取代區域
 .nui-replace-block {
   display: flex;
   flex-direction: column;
@@ -514,21 +524,21 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
 }
 
 .nui-replace-btn {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  background: var(--gm-surface-container-low);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-pill, 9999px);
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 500;
-  color: #334155;
+  color: var(--gm-on-surface);
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-  transition: all 0.15s ease;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 
   &:hover:not(:disabled) {
-    background: #f8fafc;
-    border-color: #cbd5e1;
-    color: #0f172a;
+    background: var(--gm-surface-container-high);
+    border-color: var(--gm-outline);
+    color: var(--gm-on-surface);
   }
 
   &:disabled {
@@ -537,21 +547,20 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   }
 }
 
-// 狀態列 (圖 2、圖 3、圖 4)
+// 狀態列
 .nui-search-status-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 2px;
+  padding: 4px 2px 8px;
   font-size: 12px;
-  color: #64748b;
-  border-bottom: 1px solid #f1f5f9;
-  padding-bottom: 8px;
+  color: var(--gm-on-surface-muted);
+  border-bottom: 1px solid var(--gm-outline-variant);
 }
 
 .nui-search-status-label {
   font-size: 12px;
-  color: #64748b;
+  color: var(--gm-on-surface-muted);
   user-select: none;
 }
 
@@ -564,19 +573,19 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
 .nui-search-arrow-btn {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--gm-on-surface-variant);
   width: 24px;
   height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--gm-radius-pill, 9999px);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 
   &:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.06);
-    color: #1e293b;
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
   }
 
   &:disabled {
@@ -600,33 +609,38 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
   flex-direction: column;
   gap: 3px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--gm-radius-md, 12px);
   cursor: pointer;
-  background: #ffffff;
-  border: 1px solid #f1f5f9;
-  transition: all 0.15s ease;
+  background: var(--gm-surface-container-low);
+  border: 1px solid var(--gm-outline-variant);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 
   &:hover {
-    background: #f8fafc;
-    border-color: #e2e8f0;
+    background: var(--gm-surface-container-high);
+    border-color: var(--gm-outline);
   }
 
   &.active {
-    border-color: #8b5cf6;
-    background: #faf5ff;
+    border-color: var(--gm-primary);
+    background: var(--gm-primary-container);
+
+    .result-type-badge,
+    .result-content-snippet {
+      color: var(--gm-on-primary-container);
+    }
   }
 
   .result-type-badge {
     font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
-    color: #8b5cf6;
+    color: var(--gm-primary);
     letter-spacing: 0.5px;
   }
 
   .result-content-snippet {
     font-size: 12.5px;
-    color: #334155;
+    color: var(--gm-on-surface);
     line-height: 1.4;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -637,9 +651,8 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar {
 }
 
 .nui-search-highlight {
-  background-color: #fef08a;
-  color: #854d0e;
+  background-color: var(--gm-warning-container);
+  color: var(--gm-on-warning-container);
   padding: 0 2px;
-  border-radius: 2px;
+  border-radius: 3px;
 }
-

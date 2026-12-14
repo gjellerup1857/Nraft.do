@@ -5,7 +5,6 @@ import {
   inspectorSidebarWidth,
   DEFAULT_INSPECTOR_WIDTH,
   startSidebarResize,
-  showAISidebar,
   toastMessage,
   openRightCommentsSidebar,
 } from '../../state/ui';
@@ -18,7 +17,7 @@ import {
   toggleInlineFormatSelection,
   ToggleableInlineFormat,
 } from '../../utils/inlineMarkdown';
-import { SparklesIcon, PlayIcon } from '../Common/LineIcons';
+import { SparklesIcon, PlayIcon, ChevronRightIcon } from '../Common/LineIcons';
 
 export type InspectorTab = 'insert' | 'format' | 'style' | 'info';
 
@@ -606,7 +605,7 @@ export function InspectorPanel({
   return (
     <aside
       data-inspector-panel="true"
-      class="nraft-nui-inspector-panel nui-inspector-drawer nraft-inspector-panel"
+      class="nraft-nui-inspector-panel nui-inspector-drawer nraft-inspector-panel nraft-right-drawer"
       style={{
         position: 'relative',
         width: `${inspectorSidebarWidth.value}px`,
@@ -1142,7 +1141,7 @@ export function InspectorPanel({
                   onClick={() => handleGroup('page')}
                   title="轉換為子頁面"
                 >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style={{ marginRight: '6px' }}>
+                  <svg class="capsule-btn__icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                     <polyline points="14 2 14 8 20 8" />
                   </svg>
@@ -1154,7 +1153,7 @@ export function InspectorPanel({
                   onClick={() => handleGroup('card')}
                   title="轉換為卡片"
                 >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style={{ marginRight: '6px' }}>
+                  <svg class="capsule-btn__icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="2" y="4" width="20" height="16" rx="3" />
                     <line x1="2" y1="10" x2="22" y2="10" />
                   </svg>
@@ -1296,7 +1295,7 @@ export function InspectorPanel({
                   onClick={() => handleDecoration('focus')}
                   title="左側高光飾條"
                 >
-                  <span style={{ fontWeight: 'bold', marginRight: '4px' }}>▎</span>
+                  <span class="capsule-btn__deco-bar" aria-hidden="true" />
                   <span>焦點</span>
                 </button>
                 <button
@@ -1305,7 +1304,7 @@ export function InspectorPanel({
                   onClick={() => handleDecoration('block')}
                   title="區塊圓角襯底"
                 >
-                  <span style={{ marginRight: '4px' }}>⬚</span>
+                  <span class="capsule-btn__deco-box" aria-hidden="true" />
                   <span>區塊</span>
                 </button>
               </div>
@@ -1409,8 +1408,8 @@ export function InspectorPanel({
                 onClick={() => setShowPresetsMenu(!showPresetsMenu)}
                 title="瀏覽預設風格樣板"
               >
-                <span class="icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <span class="icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="7" height="7" rx="1" />
                     <rect x="14" y="3" width="7" height="7" rx="1" />
                     <rect x="14" y="14" width="7" height="7" rx="1" />
@@ -1429,7 +1428,7 @@ export function InspectorPanel({
                 }}
                 title="隨機切換量身訂製風格"
               >
-                <span class="icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <span class="icon">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M15 4V2" /><path d="M15 16v-2" /><path d="M8 9h2" /><path d="M20 9h2" />
                     <path d="M17.8 11.8 19 13" /><path d="M15 9h0" /><path d="M17.8 6.2 19 5" />
@@ -1625,8 +1624,8 @@ export function InspectorPanel({
                   </div>
 
                   {doc.coverUrl && (
-                    <button class="remove-cover-btn" onClick={handleRemoveCover} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <button type="button" class="remove-cover-btn" onClick={handleRemoveCover}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="3 6 5 6 21 6" />
                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                       </svg>
@@ -1754,7 +1753,7 @@ export function InspectorPanel({
             </div>
 
             {/* 智慧審閱與簡報展示快捷操作區 */}
-            <div class="nui-info-actions-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '12px 0' }}>
+            <div class="nui-info-actions-group">
               <button
                 type="button"
                 class="nui-info-ai-review-btn"
@@ -1765,41 +1764,16 @@ export function InspectorPanel({
                     `AI 文檔審閱完成：共 ${totalParagraphs} 個段落（含 ${headingsCount} 個章節標題、${todosCount} 項待辦），結構清晰，預估閱讀時間 ${readTimeMin} 分鐘。`
                   );
                 }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(139, 92, 246, 0.3)',
-                  background: 'rgba(139, 92, 246, 0.08)',
-                  color: '#7c3aed',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
                 title="執行 AI 文檔結構與品質審閱"
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <span class="nui-info-btn-inner">
                   <SparklesIcon size={14} />
                   <span>AI 文檔審閱</span>
                 </span>
               </button>
 
               {aiReviewText && (
-                <div
-                  class="nui-info-ai-review-result"
-                  style={{
-                    fontSize: '12px',
-                    lineHeight: 1.5,
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    background: 'rgba(139, 92, 246, 0.06)',
-                    color: 'var(--text-primary, #18181b)',
-                  }}
-                >
+                <div class="nui-info-ai-review-result">
                   {aiReviewText}
                 </div>
               )}
@@ -1811,24 +1785,9 @@ export function InspectorPanel({
                   setPresentSlideIdx(0);
                   setShowPresentMode(true);
                 }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(32, 128, 240, 0.3)',
-                  background: 'rgba(32, 128, 240, 0.08)',
-                  color: '#2080f0',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
                 title="進入全螢幕簡報展示模式 (Present Mode)"
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <span class="nui-info-btn-inner">
                   <PlayIcon size={14} />
                   <span>簡報展示模式 (Present Mode)</span>
                 </span>
@@ -1858,28 +1817,18 @@ export function InspectorPanel({
               const allComments = (doc.blocks || []).flatMap((blk) => blk.meta?.comments || []);
               if (allComments.length === 0) return null;
               return (
-                <div class="nui-info-comments-section" style={{ marginTop: '14px' }}>
+                <div class="nui-info-comments-section">
                   <button
                     type="button"
+                    class="nui-info-comments-btn"
                     data-testid="inspector-open-comments-notif-btn"
                     onClick={() => openRightCommentsSidebar()}
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid rgba(124, 58, 237, 0.24)',
-                      background: 'rgba(124, 58, 237, 0.06)',
-                      color: 'var(--text-primary, #18181b)',
-                      fontSize: '12.5px',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      cursor: 'pointer',
-                    }}
                   >
                     <span>評論 ({allComments.length})</span>
-                    <span style={{ fontSize: '11.5px', color: '#7c3aed' }}>開啟右側評論面板 ›</span>
+                    <span class="nui-info-comments-cta">
+                      <span>開啟右側評論面板</span>
+                      <ChevronRightIcon size={13} />
+                    </span>
                   </button>
                 </div>
               );
@@ -1889,25 +1838,21 @@ export function InspectorPanel({
               <div
                 class="nui-present-mode-overlay"
                 data-testid="nui-present-mode-overlay"
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  background: doc.docBg || '#18181b',
-                  color: doc.docTextColor || '#ffffff',
-                  zIndex: 15000,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '48px',
-                }}
+                style={
+                  doc.docBg || doc.docTextColor
+                    ? ({
+                        ...(doc.docBg ? { '--present-bg': doc.docBg } : {}),
+                        ...(doc.docTextColor ? { '--present-fg': doc.docTextColor } : {}),
+                      } as any)
+                    : undefined
+                }
               >
-                <div style={{ maxWidth: '760px', width: '100%', textAlign: 'center' }}>
-                  <h1 style={{ fontSize: '36px', fontWeight: 700, marginBottom: '24px' }}>
+                <div class="nui-present-mode-stage">
+                  <h1 class="nui-present-mode-title">
                     {doc.title || '無標題文件'}
                   </h1>
                   <div
-                    style={{ fontSize: '20px', lineHeight: 1.7 }}
+                    class="nui-present-mode-body"
                     dangerouslySetInnerHTML={{
                       __html: doc.blocks[presentSlideIdx]?.content
                         ? renderInlineMarkdown(doc.blocks[presentSlideIdx].content)
@@ -1915,33 +1860,30 @@ export function InspectorPanel({
                     }}
                   />
                 </div>
-                <div style={{ marginTop: '40px', display: 'flex', gap: '12px', alignItems: 'center' }}>
+                <div class="nui-present-mode-controls">
                   <button
                     type="button"
-                    class="present-prev-btn"
+                    class="present-prev-btn nui-present-mode-btn"
                     disabled={presentSlideIdx <= 0}
                     onClick={() => setPresentSlideIdx(Math.max(0, presentSlideIdx - 1))}
-                    style={{ padding: '6px 14px', borderRadius: '8px', cursor: 'pointer' }}
                   >
                     上一頁
                   </button>
-                  <span style={{ fontSize: '13px', opacity: 0.75 }}>
+                  <span class="nui-present-mode-counter">
                     {presentSlideIdx + 1} / {Math.max(1, doc.blocks.length)}
                   </span>
                   <button
                     type="button"
-                    class="present-next-btn"
+                    class="present-next-btn nui-present-mode-btn"
                     disabled={presentSlideIdx >= doc.blocks.length - 1}
                     onClick={() => setPresentSlideIdx(Math.min(doc.blocks.length - 1, presentSlideIdx + 1))}
-                    style={{ padding: '6px 14px', borderRadius: '8px', cursor: 'pointer' }}
                   >
                     下一頁
                   </button>
                   <button
                     type="button"
-                    class="present-exit-btn"
+                    class="present-exit-btn nui-present-mode-btn nui-present-mode-btn--exit"
                     onClick={() => setShowPresentMode(false)}
-                    style={{ padding: '6px 14px', borderRadius: '8px', cursor: 'pointer', marginLeft: '12px' }}
                   >
                     結束簡報 (ESC)
                   </button>
@@ -1951,24 +1893,6 @@ export function InspectorPanel({
           </div>
         )}
       </div>
-
-      {/* 右下角常駐浮動按鈕：助理（助理面板展開時自動隱藏） */}
-      {!showAISidebar.value && (
-        <div class="nui-floating-ai-assistant-wrap">
-          <button
-            class="nui-floating-ai-assistant-btn"
-            onClick={() => {
-              if (onOpenAI) onOpenAI();
-            }}
-            title="開啟助理"
-          >
-            <span class="ai-circle-icon">
-              <span class="ai-inner-dot" />
-            </span>
-            <span class="ai-label">助理</span>
-          </button>
-        </div>
-      )}
     </aside>
   );
 }

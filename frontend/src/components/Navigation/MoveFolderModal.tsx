@@ -4,6 +4,7 @@ import { Folder } from '../../types';
 import { normalizeFolderId } from '../../state/docs';
 import { buildFolderHierarchy, collectDescendantFolderIds } from '../../utils/folderUtils';
 import { FolderIcon } from '../Common/FolderIcon';
+import { CloseIcon } from '../Common/LineIcons';
 
 export interface MoveFolderModalProps {
   isOpen: boolean;
@@ -148,7 +149,7 @@ export function MoveFolderModal({
         <div class="nui-modal-sheet-handle" aria-hidden="true" />
 
         <div class="nui-move-modal__header">
-          <div class="nui-move-modal__title-box" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div class="nui-move-modal__title-box">
             <FolderIcon icon={folder.icon} color={folder.color} size={16} />
             <h3 class="nui-move-modal__title">移動「{folder.name}」至...</h3>
           </div>
@@ -157,9 +158,10 @@ export function MoveFolderModal({
             class="nui-move-modal__close-btn"
             onClick={() => !submitting && onClose()}
             title="關閉"
+            aria-label="關閉"
             disabled={submitting}
           >
-            ✕
+            <CloseIcon size={15} />
           </button>
         </div>
 

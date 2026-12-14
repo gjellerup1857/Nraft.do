@@ -57,29 +57,25 @@ export function SSOPopup() {
 
   return (
     <div class="nui-sso-guide-window" data-testid="sso-popup-guide" data-provider={provider}>
-      <div class="nui-sso-guide-card" style={{ padding: '24px', maxWidth: '420px', margin: '32px auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+      <div class="nui-sso-guide-card">
+        <div class="nui-sso-guide-brand">
           <img
             src="/logo.png"
             alt="Nraft.do"
             width="28"
             height="28"
-            style={{ objectFit: 'contain', display: 'block' }}
+            class="nui-sso-guide-logo"
           />
-          <strong style={{ fontSize: '16px' }}>Nraft.do 帳號安全登入</strong>
+          <strong class="nui-sso-guide-brand-name">Nraft.do 帳號安全登入</strong>
         </div>
 
-        <h1 style={{ fontSize: '20px', margin: '0 0 8px' }}>
+        <h1 class="nui-sso-guide-title">
           {isOAuthConfigured
             ? `請於主登入頁完成 ${providerLabel} 官方 OAuth 登入`
             : `尚未啟用 ${providerLabel} OAuth 單一登入`}
         </h1>
 
-        <div
-          class="g-error-notice"
-          role="alert"
-          style={{ marginBottom: '16px', lineHeight: 1.6 }}
-        >
+        <div class="g-error-notice nui-sso-guide-notice" role="alert">
           {isOAuthConfigured ? (
             <span>
               為確保帳號與工作區安全，此輔助視窗不支援無 OAuth 憑證的降級登入。
@@ -93,8 +89,8 @@ export function SSOPopup() {
           )}
         </div>
 
-        <form onSubmit={handleUsePasswordLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <label for="sso-fallback-email" style={{ fontSize: '13px', fontWeight: 500 }}>
+        <form onSubmit={handleUsePasswordLogin} class="nui-sso-guide-form">
+          <label for="sso-fallback-email" class="nui-sso-guide-label">
             電子郵件（選填，將自動帶回主登入頁）
           </label>
           <input
@@ -103,20 +99,20 @@ export function SSOPopup() {
             placeholder="name@work-email.com"
             value={email}
             onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-            class="g-material-input"
+            class="g-material-input nui-sso-guide-input"
           />
 
-          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '8px' }}>
+          <div class="nui-sso-guide-actions">
             <button
               type="button"
-              class="g-btn-text"
+              class="g-btn-text nui-sso-guide-btn-ghost"
               onClick={() => window.close()}
             >
               關閉視窗
             </button>
             <button
               type="submit"
-              class="g-btn-primary"
+              class="g-btn-primary nui-sso-guide-btn-primary"
               data-testid="sso-switch-password-btn"
             >
               改用 Email 與密碼登入

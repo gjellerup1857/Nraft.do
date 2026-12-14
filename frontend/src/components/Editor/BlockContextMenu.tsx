@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Block } from '../../types';
+import { ChevronRightIcon } from '../Common/LineIcons';
 
 export interface BlockContextMenuProps {
   x: number;
@@ -279,7 +280,7 @@ export function BlockContextMenu({
           </svg>
         </span>
         <span class="nui-block-context-menu__label">表情回應</span>
-        <span class="nui-block-context-menu__arrow">›</span>
+        <span class="nui-block-context-menu__arrow"><ChevronRightIcon size={13} /></span>
 
         {showReactionSub && (
           <div
@@ -332,7 +333,7 @@ export function BlockContextMenu({
           </svg>
         </span>
         <span class="nui-block-context-menu__label">提醒我...</span>
-        <span class="nui-block-context-menu__arrow">›</span>
+        <span class="nui-block-context-menu__arrow"><ChevronRightIcon size={13} /></span>
 
         {showReminderSub && (
           <div

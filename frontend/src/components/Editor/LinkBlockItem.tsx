@@ -4,6 +4,7 @@ import type { Block, LinkCardLayout } from '../../types';
 import { formatLinkDisplayUrl, deriveFallbackLinkMeta } from '../../utils/linkCardHelper';
 import { isSafeInlineUrl, isSafeMediaUrl } from '../../utils/inlineMarkdown';
 import { BlockSocialFooter } from './BlockSocialFooter';
+import { CloseIcon } from '../Common/LineIcons';
 
 export interface LinkBlockItemProps {
   block: Block;
@@ -218,7 +219,7 @@ export function LinkBlockItem({
           aria-label="清除提醒"
           onClick={() => onClearReminder?.(index)}
         >
-          ×
+          <CloseIcon size={11} />
         </button>
       )}
     </span>

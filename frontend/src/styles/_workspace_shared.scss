@@ -1,0 +1,660 @@
+// ==============================================================================
+// Nraft.do — Workspace Shared Gemini UI Primitives (_workspace_shared.scss)
+// 100% 消費 --gm-* 雙主題 Token，零硬編碼色值，涵蓋 8 大跨工作區共用抽象元件
+// ==============================================================================
+@use './breakpoints' as *;
+
+// ------------------------------------------------------------------------------
+// 1. .ws-view-header — 統一工作區頁首（標題群組 + 操作控制群組）
+// ------------------------------------------------------------------------------
+.ws-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 28px 14px;
+  color: var(--gm-on-surface);
+  background: transparent;
+  flex-shrink: 0;
+
+  @include tablet {
+    padding: 16px 20px 12px;
+    gap: 10px;
+  }
+
+  @include mobile {
+    padding: 14px 14px 10px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  &__left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    color: var(--gm-on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    @include tablet {
+      font-size: 22px;
+    }
+
+    @include mobile {
+      font-size: 20px;
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 2. .ws-count-pill — 數字計數膠囊
+// ------------------------------------------------------------------------------
+.ws-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--gm-radius-pill);
+  background: var(--gm-surface-container-high);
+  color: var(--gm-on-surface-variant);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  transition:
+    background var(--gm-duration-fast) var(--gm-motion-emphasized),
+    color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+  &--primary {
+    background: var(--gm-primary-container);
+    color: var(--gm-on-primary-container);
+  }
+
+  &--success {
+    background: var(--gm-success-container);
+    color: var(--gm-on-success-container);
+  }
+
+  &--warning {
+    background: var(--gm-warning-container);
+    color: var(--gm-on-warning-container);
+  }
+
+  &--danger {
+    background: var(--gm-danger-container);
+    color: var(--gm-on-danger-container);
+  }
+
+  &--lavender {
+    background: var(--gm-lavender-container);
+    color: var(--gm-on-lavender-container);
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 3. .ws-filter-pill — Material 3 / Gemini 風格篩選膠囊
+// ------------------------------------------------------------------------------
+.ws-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--gm-radius-pill);
+  border: 1px solid var(--gm-outline-variant);
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface-variant);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  flex-shrink: 0;
+  transition:
+    background var(--gm-duration-fast) var(--gm-motion-emphasized),
+    border-color var(--gm-duration-fast) var(--gm-motion-emphasized),
+    color var(--gm-duration-fast) var(--gm-motion-emphasized),
+    transform var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+  svg {
+    flex-shrink: 0;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--gm-surface-container);
+    border-color: var(--gm-outline);
+    color: var(--gm-on-surface);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gm-primary);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  &.is-active,
+  &.active {
+    background: var(--gm-primary-container);
+    border-color: transparent;
+    color: var(--gm-on-primary-container);
+    font-weight: 600;
+
+    &:hover:not(:disabled) {
+      background: color-mix(in oklab, var(--gm-primary-container) 88%, var(--gm-on-primary-container) 12%);
+    }
+
+    .ws-count-pill {
+      background: color-mix(in oklab, var(--gm-on-primary-container) 14%, transparent);
+      color: var(--gm-on-primary-container);
+    }
+  }
+
+  &--success.is-active,
+  &--success.active {
+    background: var(--gm-success-container);
+    border-color: transparent;
+    color: var(--gm-on-success-container);
+
+    &:hover:not(:disabled) {
+      background: color-mix(in oklab, var(--gm-success-container) 88%, var(--gm-on-success-container) 12%);
+    }
+  }
+
+  &--lavender.is-active,
+  &--lavender.active {
+    background: var(--gm-lavender-container);
+    border-color: transparent;
+    color: var(--gm-on-lavender-container);
+
+    &:hover:not(:disabled) {
+      background: color-mix(in oklab, var(--gm-lavender-container) 88%, var(--gm-on-lavender-container) 12%);
+    }
+  }
+
+  &--warning.is-active,
+  &--warning.active {
+    background: var(--gm-warning-container);
+    border-color: transparent;
+    color: var(--gm-on-warning-container);
+  }
+
+  &--danger.is-active,
+  &--danger.active {
+    background: var(--gm-danger-container);
+    border-color: transparent;
+    color: var(--gm-on-danger-container);
+  }
+
+  @include mobile {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 4. .ws-segmented-pill — 膠囊型分段控制器
+// ------------------------------------------------------------------------------
+.ws-segmented-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--gm-radius-pill);
+  background: var(--gm-surface-container);
+  border: 1px solid var(--gm-panel-ring);
+  flex-shrink: 0;
+
+  &__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    min-width: 34px;
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--gm-radius-pill);
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized),
+      box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover:not(.is-active):not(.active) {
+      color: var(--gm-on-surface);
+      background: color-mix(in oklab, var(--gm-on-surface) 6%, transparent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: -2px;
+    }
+
+    &.is-active,
+    &.active {
+      background: var(--gm-surface-elevated);
+      color: var(--gm-on-surface);
+      font-weight: 600;
+      box-shadow: var(--gm-elevation-1);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 5. .ws-search-capsule — 膠囊型即時搜尋列
+// ------------------------------------------------------------------------------
+.ws-search-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--gm-radius-pill);
+  background: var(--gm-surface-container);
+  border: 1px solid transparent;
+  color: var(--gm-on-surface);
+  transition:
+    background var(--gm-duration-fast) var(--gm-motion-emphasized),
+    border-color var(--gm-duration-fast) var(--gm-motion-emphasized),
+    box-shadow var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+  &:hover {
+    background: var(--gm-surface-container-high);
+  }
+
+  &:focus-within {
+    background: var(--gm-surface-canvas);
+    border-color: var(--gm-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--gm-primary) 16%, transparent);
+  }
+
+  &__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--gm-on-surface-muted);
+    flex-shrink: 0;
+  }
+
+  &__input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--gm-on-surface);
+    font-size: 13.5px;
+    outline: none;
+
+    &::placeholder {
+      color: var(--gm-on-surface-muted);
+    }
+  }
+
+  &__clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: var(--gm-radius-pill);
+    background: transparent;
+    color: var(--gm-on-surface-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 6. .ws-empty-state — 無框 Tonal 空狀態卡片
+// ------------------------------------------------------------------------------
+.ws-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 52px 24px;
+  border-radius: var(--gm-radius-xl);
+  background: var(--gm-surface-container-low);
+  border: 1px solid var(--gm-panel-ring);
+  color: var(--gm-on-surface);
+  gap: 8px;
+  transition: background var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+  @include mobile {
+    padding: 36px 16px;
+    border-radius: var(--gm-radius-lg);
+  }
+
+  &__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--gm-radius-lg);
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface-variant);
+    margin-bottom: 6px;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--gm-on-surface);
+  }
+
+  &__subtitle {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--gm-on-surface-muted);
+    max-width: 340px;
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 7. .ws-floating-bar — 底部升起毛玻璃懸浮批次操作列
+// ------------------------------------------------------------------------------
+@keyframes wsFloatingBarIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.ws-floating-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 420;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  padding: 8px 12px 8px 16px;
+  border-radius: var(--gm-radius-pill);
+  background: var(--gm-surface-glass);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--gm-outline-variant);
+  box-shadow: var(--gm-elevation-3);
+  color: var(--gm-on-surface);
+  animation: wsFloatingBarIn var(--gm-duration-medium) var(--gm-motion-emphasized);
+
+  @include mobile {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 10px;
+    border-radius: var(--gm-radius-xl);
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  &__count {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--gm-on-surface);
+    white-space: nowrap;
+    padding-right: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__divider {
+    width: 1px;
+    height: 18px;
+    background: var(--gm-outline-variant);
+    flex-shrink: 0;
+
+    @include mobile {
+      display: none;
+    }
+  }
+
+  &__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  &__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--gm-radius-pill);
+    background: var(--gm-surface-container);
+    color: var(--gm-on-surface);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized),
+      transform var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover:not(:disabled) {
+      background: var(--gm-surface-container-high);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &--primary {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+
+      &:hover:not(:disabled) {
+        background: color-mix(in oklab, var(--gm-primary-container) 86%, var(--gm-on-primary-container) 14%);
+      }
+    }
+
+    &--success {
+      background: var(--gm-success-container);
+      color: var(--gm-on-success-container);
+
+      &:hover:not(:disabled) {
+        background: color-mix(in oklab, var(--gm-success-container) 86%, var(--gm-on-success-container) 14%);
+      }
+    }
+
+    &--danger {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+
+      &:hover:not(:disabled) {
+        background: var(--gm-danger);
+        color: var(--gm-on-danger);
+      }
+    }
+
+    &--ghost {
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+
+      &:hover:not(:disabled) {
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface);
+      }
+    }
+  }
+
+  &__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: var(--gm-radius-pill);
+    background: transparent;
+    color: var(--gm-on-surface-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container);
+      color: var(--gm-on-surface);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// 8. .ws-popover-menu — 統一毛玻璃浮層選單
+// ------------------------------------------------------------------------------
+.ws-popover-menu {
+  background: var(--gm-surface-glass);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid var(--gm-outline-variant);
+  border-radius: var(--gm-radius-lg);
+  box-shadow: var(--gm-elevation-3);
+  padding: 6px;
+  color: var(--gm-on-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  &__group-label {
+    padding: 6px 10px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--gm-on-surface-muted);
+    user-select: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: var(--gm-radius-sm);
+    background: transparent;
+    color: var(--gm-on-surface);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+      background var(--gm-duration-fast) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast) var(--gm-motion-emphasized);
+
+    &:hover,
+    &:focus-visible,
+    &.is-active {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+      outline: none;
+    }
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1.5px var(--gm-primary);
+    }
+
+    &--danger {
+      color: var(--gm-danger);
+
+      &:hover,
+      &:focus-visible {
+        background: var(--gm-danger-container);
+        color: var(--gm-on-danger-container);
+      }
+    }
+  }
+
+  &__divider {
+    height: 1px;
+    background: var(--gm-outline-variant);
+    margin: 4px 6px;
+  }
+}
