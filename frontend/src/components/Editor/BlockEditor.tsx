@@ -489,6 +489,7 @@ export function BlockEditor({
   );
   const [docTags, setDocTags] = useState<string[]>(document.tags || []);
   const [dailyTasksCollapsed, setDailyTasksCollapsed] = useState<boolean>(false);
+  const dailyActionBusyRef = useRef<boolean>(false);
 
   // @、[[ 與 # 標籤提及彈窗狀態
   const [mentionState, setMentionState] = useState<{
@@ -5977,146 +5978,212 @@ export function BlockEditor({
               }}
             />
 
-            {/* 每日筆記專屬頂部導航列與當日任務卡片 (1:1 對標圖 media_1793699849983_4a8a70df.png) */}
-            {/^\d+月\d+日/.test(displayTitle) && (
-              <div class="nui-daily-note-header-area">
-                <div class="daily-date-nav-row">
-                  <button
-                    type="button"
-                    class="daily-cal-icon-btn"
-                    onClick={() => {
-                      sidebarCollapsed.value = false;
-                      activeView.value = 'calendar';
-                    }}
-                    title="返回月曆視圖"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                      <line x1="16" y1="2" x2="16" y2="6" />
-                      <line x1="8" y1="2" x2="8" y2="6" />
-                      <line x1="3" y1="10" x2="21" y2="10" />
-                    </svg>
-                  </button>
-                  <div class="daily-date-stepper-pill">
-                    <button
-                      type="button"
-                      class="stepper-arrow"
-                      onClick={async () => {
-                        const baseYear = document.createdAt ? new Date(document.createdAt).getFullYear() : undefined;
-                        const shifted = shiftDailyNoteTitle(displayTitle, -1, baseYear);
-                        if (shifted) {
-                          const prefixRe = new RegExp(`^${shifted.month}月${shifted.day}日(?:\\D|$)`);
-                          const existing = allDocs.find((d) => prefixRe.test(d.title || ''));
-                          if (existing) {
-                            onDocLinkClick(existing.id);
-                          } else {
-                            const created = await onQuickCreateDoc(shifted.fullTitle);
-                            onDocLinkClick(created.id);
-                          }
-                        }
-                      }}
-                      title="前一天"
-                    >
-                      ‹
-                    </button>
-                    <span class="stepper-date-text">{displayTitle}</span>
-                    <button
-                      type="button"
-                      class="stepper-arrow"
-                      onClick={async () => {
-                        const baseYear = document.createdAt ? new Date(document.createdAt).getFullYear() : undefined;
-                        const shifted = shiftDailyNoteTitle(displayTitle, 1, baseYear);
-                        if (shifted) {
-                          const prefixRe = new RegExp(`^${shifted.month}月${shifted.day}日(?:\\D|$)`);
-                          const existing = allDocs.find((d) => prefixRe.test(d.title || ''));
-                          if (existing) {
-                            onDocLinkClick(existing.id);
-                          } else {
-                            const created = await onQuickCreateDoc(shifted.fullTitle);
-                            onDocLinkClick(created.id);
-                          }
-                        }
-                      }}
-                      title="後一天"
-                    >
-                      ›
-                    </button>
-                  </div>
-                </div>
+            {/* 每日筆記專屬頂部導航列與當日任務卡片 */}
+            {/^\d+月\d+日/.test(displayTitle) && (() => {
+              const baseYear = document.createdAt ? new Date(document.createdAt).getFullYear() : undefined;
+              const currentDayInfo = shiftDailyNoteTitle(displayTitle, 0, baseYear);
+              const datePrefix = currentDayInfo?.datePrefix || displayTitle.match(/^\d+月\d+日/)?.[0] || '';
+              const dailyTasks = allDocs.filter((d) => {
+                if (!d.isTask || d.deletedAt) return false;
+                return (
+                  (currentDayInfo?.isoDate &&
+                    (d.taskScheduledIso === currentDayInfo.isoDate || d.taskSchedule === currentDayInfo.isoDate)) ||
+                  (datePrefix && (d.taskSchedule || '').includes(datePrefix)) ||
+                  d.taskSchedule === displayTitle
+                );
+              });
 
-                {/* 每日筆記內嵌「任務」卡片區塊 */}
-                <div class="daily-note-tasks-card">
-                  <div class="daily-tasks-card-header">
-                    <div
-                      class="header-left"
-                      onClick={() => setDailyTasksCollapsed(!dailyTasksCollapsed)}
+              const handleStepDailyNote = async (deltaDays: number) => {
+                if (dailyActionBusyRef.current) return;
+                const shifted = shiftDailyNoteTitle(displayTitle, deltaDays, baseYear);
+                if (!shifted) return;
+                const prefixRe = new RegExp(`^${shifted.month}月${shifted.day}日(?:\\D|$)`);
+                const existing = allDocs.find(
+                  (d) => !d.isTask && !d.deletedAt && (d.dailyDate === shifted.isoDate || prefixRe.test(d.title || ''))
+                );
+                if (existing) {
+                  onDocLinkClick(existing.id);
+                  return;
+                }
+                dailyActionBusyRef.current = true;
+                try {
+                  const created = await onQuickCreateDoc(shifted.fullTitle);
+                  if (!created?.id) return;
+                  const updatedDaily: Document = {
+                    ...created,
+                    title: shifted.fullTitle,
+                    dailyDate: shifted.isoDate,
+                  };
+                  await onSave?.(updatedDaily);
+                  onDocLinkClick(created.id);
+                } catch (err: any) {
+                  toastMessage.value = { text: `切換每日筆記失敗：${err?.message || '請稍後再試'}` };
+                } finally {
+                  dailyActionBusyRef.current = false;
+                }
+              };
+
+              return (
+                <div class="nui-daily-note-header-area">
+                  <div class="daily-date-nav-row">
+                    <button
+                      type="button"
+                      class="daily-cal-icon-btn"
+                      onClick={() => {
+                        sidebarCollapsed.value = false;
+                        activeView.value = 'calendar';
+                      }}
+                      title="返回月曆視圖"
+                      aria-label="返回月曆視圖"
                     >
-                      <span class="chevron">{dailyTasksCollapsed ? '›' : '⌄'}</span>
-                      <span class="title">任務</span>
-                      <span class="more">···</span>
-                    </div>
-                    {!isReadOnly && (
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                        <line x1="16" y1="2" x2="16" y2="6" />
+                        <line x1="8" y1="2" x2="8" y2="6" />
+                        <line x1="3" y1="10" x2="21" y2="10" />
+                      </svg>
+                    </button>
+                    <div class="daily-date-stepper-pill">
                       <button
                         type="button"
-                        class="add-daily-task-btn"
-                        onClick={async () => {
-                          const baseYear = document.createdAt ? new Date(document.createdAt).getFullYear() : undefined;
-                          const currentDayInfo = shiftDailyNoteTitle(displayTitle, 0, baseYear);
-                          const datePrefix = currentDayInfo?.datePrefix || displayTitle.match(/^\d+月\d+日/)?.[0] || displayTitle;
-                          const newTaskDoc = await onQuickCreateDoc('');
-                          const updatedTask: Document = {
-                            ...newTaskDoc,
-                            isTask: true,
-                            taskCategory: '收件匣',
-                            taskSchedule: currentDayInfo?.isoDate || displayTitle,
-                            blocks: [{ id: 'blk-1', type: 'paragraph', content: '' }],
-                          };
-                          onSave?.(updatedTask);
-                          toastMessage.value = { text: `已為 ${datePrefix} 新增任務` };
-                        }}
-                        title="在此日期新增任務"
+                        class="stepper-arrow"
+                        onClick={() => handleStepDailyNote(-1)}
+                        title="前一天"
+                        aria-label="前一天"
                       >
-                        ⊕
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <polyline points="15 18 9 12 15 6" />
+                        </svg>
                       </button>
-                    )}
+                      <span class="stepper-date-text">{displayTitle}</span>
+                      <button
+                        type="button"
+                        class="stepper-arrow"
+                        onClick={() => handleStepDailyNote(1)}
+                        title="後一天"
+                        aria-label="後一天"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <polyline points="9 18 15 12 9 6" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
 
-                  {!dailyTasksCollapsed && (
-                    <div class="daily-tasks-card-body">
-                      {allDocs
-                        .filter((d) => {
-                          if (!d.isTask) return false;
-                          const baseYear = document.createdAt ? new Date(document.createdAt).getFullYear() : undefined;
-                          const currentDayInfo = shiftDailyNoteTitle(displayTitle, 0, baseYear);
-                          const datePrefix = currentDayInfo?.datePrefix || displayTitle.match(/^\d+月\d+日/)?.[0] || '';
-                          return (
-                            (currentDayInfo?.isoDate && d.taskSchedule === currentDayInfo.isoDate) ||
-                            (datePrefix && (d.taskSchedule || '').includes(datePrefix)) ||
-                            d.taskSchedule === displayTitle
-                          );
-                        })
-                        .map((taskDoc) => (
-                          <div
-                            key={taskDoc.id}
-                            class="daily-task-item-row"
-                            onClick={() => {
-                              activeTaskInboxDocId.value = taskDoc.id;
-                              activeView.value = 'tasks';
-                            }}
-                            title="點擊進入任務收件匣頁面"
-                          >
-                            <span class={`task-sq-check ${taskDoc.taskChecked ? 'checked' : ''}`}>
-                              {taskDoc.taskChecked ? '✓' : ''}
-                            </span>
-                            <span class="task-name">{taskDoc.title || '新任務'}</span>
-                            <span class="task-inbox-badge">{taskDoc.taskCategory || '收件匣'}</span>
-                          </div>
-                        ))}
+                  {/* 每日筆記內嵌「任務」卡片區塊 */}
+                  <div class="daily-note-tasks-card">
+                    <div class="daily-tasks-card-header">
+                      <button
+                        type="button"
+                        class={`header-left ${dailyTasksCollapsed ? 'is-collapsed' : ''}`}
+                        onClick={() => setDailyTasksCollapsed(!dailyTasksCollapsed)}
+                        aria-expanded={!dailyTasksCollapsed}
+                      >
+                        <span class="chevron" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9" />
+                          </svg>
+                        </span>
+                        <span class="title">今日任務</span>
+                        {dailyTasks.length > 0 && (
+                          <span class="daily-tasks-count">{dailyTasks.length}</span>
+                        )}
+                      </button>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          class="add-daily-task-btn"
+                          onClick={async () => {
+                            if (dailyActionBusyRef.current) return;
+                            dailyActionBusyRef.current = true;
+                            try {
+                              const defaultTaskTitle = '新任務';
+                              const scheduleLabel = datePrefix || displayTitle;
+                              const isoDate = currentDayInfo?.isoDate;
+                              const taskScheduleValue = isoDate || displayTitle;
+                              const newTaskDoc = await onQuickCreateDoc(defaultTaskTitle);
+                              if (!newTaskDoc?.id) return;
+                              const taskBlockId = 'blk-task-' + Math.random().toString(36).substring(2, 9);
+                              const updatedTask: Document = {
+                                ...newTaskDoc,
+                                title: defaultTaskTitle,
+                                isTask: true,
+                                taskStatus: 'todo',
+                                taskChecked: false,
+                                taskCategory: '收件匣',
+                                taskSchedule: taskScheduleValue,
+                                taskScheduledIso: isoDate,
+                                blocks: [
+                                  {
+                                    id: taskBlockId,
+                                    type: 'todo',
+                                    content: defaultTaskTitle,
+                                    meta: {
+                                      checked: false,
+                                      taskStatus: 'todo',
+                                      schedule: taskScheduleValue,
+                                      scheduledIso: isoDate,
+                                      category: '收件匣',
+                                    },
+                                  },
+                                ],
+                              };
+                              await onSave?.(updatedTask);
+                              toastMessage.value = { text: `已為 ${scheduleLabel} 新增任務` };
+                            } catch (err: any) {
+                              toastMessage.value = { text: `新增任務失敗：${err?.message || '請稍後再試'}` };
+                            } finally {
+                              dailyActionBusyRef.current = false;
+                            }
+                          }}
+                          title="在此日期新增任務"
+                          aria-label="在此日期新增任務"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19" />
+                            <line x1="5" y1="12" x2="19" y2="12" />
+                          </svg>
+                        </button>
+                      )}
                     </div>
-                  )}
+
+                    {!dailyTasksCollapsed && (
+                      <div class="daily-tasks-card-body">
+                        {dailyTasks.length === 0 ? (
+                          <div class="daily-tasks-empty">今日尚無排程任務</div>
+                        ) : (
+                          dailyTasks.map((taskDoc) => (
+                            <button
+                              key={taskDoc.id}
+                              type="button"
+                              class={`daily-task-item-row ${taskDoc.taskChecked ? 'is-checked' : ''}`}
+                              onClick={() => {
+                                activeTaskInboxDocId.value = taskDoc.id;
+                                activeView.value = 'tasks';
+                              }}
+                              title="點擊進入任務收件匣頁面"
+                            >
+                              <span
+                                class={`task-sq-check ${taskDoc.taskChecked ? 'checked' : ''}`}
+                                aria-hidden="true"
+                              >
+                                {taskDoc.taskChecked ? (
+                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                  </svg>
+                                ) : null}
+                              </span>
+                              <span class="task-name">{taskDoc.title || '新任務'}</span>
+                              <span class="task-inbox-badge">{taskDoc.taskCategory || '收件匣'}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* 任務元資料標籤條 */}
             {isTask && (

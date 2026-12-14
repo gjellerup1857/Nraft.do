@@ -200,6 +200,417 @@
   }
 }
 
+// ------------------------------------------------------------------------------
+// 1.5 每日筆記頂部導航列、當日任務卡片與任務元資料列（雙主題 --gm-* SSOT）
+// ------------------------------------------------------------------------------
+.nui-daily-note-header-area {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+  margin-bottom: 24px;
+
+  .daily-date-nav-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .daily-cal-icon-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-container-low);
+    color: var(--gm-on-surface-variant);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-primary);
+      border-color: var(--gm-outline);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @media (pointer: coarse) {
+      width: 36px;
+      height: 36px;
+    }
+  }
+
+  .daily-date-stepper-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 2px 4px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    border: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-container-low);
+    color: var(--gm-on-surface);
+
+    @media (pointer: coarse) {
+      min-height: 36px;
+    }
+  }
+
+  .stepper-arrow {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @media (pointer: coarse) {
+      width: 32px;
+      height: 32px;
+    }
+  }
+
+  .stepper-date-text {
+    padding: 0 8px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--gm-on-surface);
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  .daily-note-tasks-card {
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px;
+    border-radius: var(--gm-radius-lg, 16px);
+    border: 1px solid var(--gm-outline-variant);
+    background: var(--gm-surface-container-low);
+    transition: border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      border-color: var(--gm-outline);
+    }
+  }
+
+  .daily-tasks-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+
+    .header-left {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 2px 6px 2px 2px;
+      border: none;
+      border-radius: var(--gm-radius-sm, 8px);
+      background: transparent;
+      color: var(--gm-on-surface);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+
+      .chevron {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        color: var(--gm-on-surface-muted);
+        transition: transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+      }
+
+      &.is-collapsed .chevron {
+        transform: rotate(-90deg);
+      }
+
+      .title {
+        color: var(--gm-on-surface);
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .daily-tasks-count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-surface-container-high);
+        color: var(--gm-on-surface-variant);
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+
+    .add-daily-task-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: transparent;
+      color: var(--gm-on-surface-variant);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover {
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--gm-primary);
+        outline-offset: 2px;
+      }
+
+      @media (pointer: coarse) {
+        width: 36px;
+        height: 36px;
+      }
+    }
+  }
+
+  .daily-tasks-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--gm-outline-variant);
+  }
+
+  .daily-tasks-empty {
+    padding: 4px 6px;
+    font-size: 12.5px;
+    color: var(--gm-on-surface-muted);
+    user-select: none;
+  }
+
+  .daily-task-item-row {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--gm-radius-md, 12px);
+    background: transparent;
+    color: var(--gm-on-surface);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    .task-sq-check {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      border: 1.5px solid var(--gm-outline);
+      background: var(--gm-surface-canvas);
+      color: var(--gm-on-success);
+      flex-shrink: 0;
+      transition:
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &.checked {
+        background: var(--gm-success);
+        border-color: var(--gm-success);
+      }
+    }
+
+    .task-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--gm-on-surface);
+    }
+
+    &.is-checked .task-name {
+      color: var(--gm-on-surface-muted);
+      text-decoration: line-through;
+    }
+
+    .task-inbox-badge {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      padding: 2px 9px;
+      border-radius: var(--gm-radius-pill, 9999px);
+      border: 1px solid var(--gm-outline-variant);
+      background: var(--gm-surface-container);
+      color: var(--gm-on-surface-variant);
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+  }
+}
+
+.nui-task-meta-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  margin-bottom: 16px;
+  position: relative;
+
+  .meta-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 4px 12px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--gm-on-surface-variant);
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      border-color: var(--gm-outline);
+      color: var(--gm-on-surface);
+    }
+
+    &.active {
+      background: var(--gm-primary-container);
+      color: var(--gm-on-primary-container);
+      border-color: transparent;
+    }
+
+    &.active-flag {
+      background: var(--gm-danger-container);
+      color: var(--gm-on-danger-container);
+      border-color: transparent;
+    }
+
+    .chevron {
+      color: var(--gm-on-surface-muted);
+    }
+  }
+
+  .nui-category-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    background: var(--gm-surface-elevated);
+    border: 1px solid var(--gm-outline-variant);
+    border-radius: var(--gm-radius-md, 12px);
+    box-shadow: var(--gm-elevation-2);
+    padding: 4px;
+    z-index: 50;
+    min-width: 148px;
+
+    .dropdown-item {
+      padding: 7px 12px;
+      font-size: 12.5px;
+      color: var(--gm-on-surface);
+      border-radius: var(--gm-radius-sm, 8px);
+      cursor: pointer;
+
+      &:hover {
+        background: var(--gm-surface-container-high);
+      }
+
+      &.selected {
+        font-weight: 600;
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+      }
+    }
+  }
+}
+
 // ==============================================================================
 // 2. 左緣極簡細線大綱軌（桌面收合態專屬獨立 Class，絕不複用 .nraft-outline-item）
 // ==============================================================================
@@ -2937,7 +3348,8 @@
 // ==============================================================================
 @media print {
   .nraft-outline-minimap-rail,
-  .nui-doc-header-meta-bar {
+  .nui-doc-header-meta-bar,
+  .nui-daily-note-header-area .daily-tasks-empty {
     display: none !important;
   }
 }

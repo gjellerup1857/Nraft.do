@@ -39,7 +39,7 @@
 .nui-editor-global-header,
 .nui-shared-global-header {
   height: 48px !important;
-  background: $bg-sidebar !important;
+  background: var(--gm-surface-shell, #{$bg-sidebar}) !important;
   border-bottom: none !important;
   transition: padding 0.2s ease, height 0.2s ease;
 
