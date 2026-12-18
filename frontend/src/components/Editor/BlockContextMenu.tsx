@@ -1,7 +1,7 @@
-import { h } from 'preact';
+import { h, Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Block } from '../../types';
-import { ChevronRightIcon } from '../Common/LineIcons';
+import { CheckIcon, ChevronRightIcon, SparklesIcon } from '../Common/LineIcons';
 
 export interface BlockContextMenuProps {
   x: number;
@@ -20,6 +20,8 @@ export interface BlockContextMenuProps {
   onInsertBelow?: (index: number) => void;
   onCopyLink?: (block: Block) => void;
   onDelete?: (index: number) => void;
+  activeMarkPlugins?: Array<{ id: string; name: string; label: string }>;
+  onTogglePluginMark?: (blockId: string, pluginId: string) => void;
 }
 
 const QUICK_REACTIONS = ['😄', '👍', '❤️', '🎉', '💡', '🔥', '👀', '🚀'];
@@ -47,6 +49,8 @@ export function BlockContextMenu({
   onInsertBelow,
   onCopyLink,
   onDelete,
+  activeMarkPlugins,
+  onTogglePluginMark,
 }: BlockContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const subCloseTimerRef = useRef<number | null>(null);
@@ -359,6 +363,37 @@ export function BlockContextMenu({
           </div>
         )}
       </div>
+
+      {/* 5.5 已啟用區塊標記插件協議動作（N-5） */}
+      {Array.isArray(activeMarkPlugins) && activeMarkPlugins.length > 0 && onTogglePluginMark && (
+        <Fragment>
+          <div class="nui-block-context-menu__divider" />
+          {activeMarkPlugins.map((plugin) => {
+            const isMarked = Boolean(block.meta?.pluginMarks?.[plugin.id]);
+            const displayLabel = plugin.label || plugin.name;
+            return (
+              <div
+                key={plugin.id}
+                class="nui-block-context-menu__item"
+                data-testid={`block-context-plugin-mark-${plugin.id}`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                  onTogglePluginMark(block.id, plugin.id);
+                }}
+              >
+                <span class="nui-block-context-menu__icon">
+                  {isMarked ? <CheckIcon size={15} /> : <SparklesIcon size={15} />}
+                </span>
+                <span class="nui-block-context-menu__label">
+                  {isMarked ? `取消 ${displayLabel} 標記` : `標記至 ${displayLabel}`}
+                </span>
+              </div>
+            );
+          })}
+        </Fragment>
+      )}
 
       <div class="nui-block-context-menu__divider" />
 

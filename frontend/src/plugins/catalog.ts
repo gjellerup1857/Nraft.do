@@ -100,6 +100,23 @@ export const BUILTIN_PLUGIN_CATALOG: PluginCatalogItem[] = [
   // 2. AI 助理技能類 (AI Assistant Skills)
   // ============================================================================
   {
+    id: 'career-asset-vault',
+    name: '職涯資產庫',
+    version: '1.0.0',
+    author: 'Nraft Official',
+    category: 'ai',
+    icon: 'sparkles',
+    badge: 'Pro 插件',
+    description:
+      '透過 /+職涯資產庫 標記日常工作筆記與數據截圖，以雙軌 AI 結構化提煉為可版本化、可溯源的職涯資產庫，一鍵編譯零幻覺 ATS PDF、104/1111 欄位與 JSON Resume。',
+    mountLocationHint: '掛載於：左欄「插件」工作台分頁、/ 斜線標記與區塊右鍵',
+    defaultEnabled: false,
+    surfaceKind: 'workspace_app',
+    requiresEntitlement: true,
+    supportsBlockMark: true,
+    blockMarkLabel: '職涯資產庫',
+  },
+  {
     id: 'ai-meeting-to-tasks',
     name: '會議記錄自動轉待辦任務',
     version: '1.3.0',

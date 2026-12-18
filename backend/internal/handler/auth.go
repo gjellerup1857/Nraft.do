@@ -315,11 +315,12 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	userID := "usr-" + uuid.New().String()[:8]
 	workspaceID := "ws-" + uuid.New().String()[:8]
 	newUser := model.User{
-		ID:           userID,
-		Email:        req.Email,
-		PasswordHash: string(hash),
-		Workspaces:   []string{workspaceID},
-		CreatedAt:    time.Now().UnixMilli(),
+		ID:                 userID,
+		Email:              req.Email,
+		PasswordHash:       string(hash),
+		Workspaces:         []string{workspaceID},
+		DefaultWorkspaceID: workspaceID,
+		CreatedAt:          time.Now().UnixMilli(),
 	}
 
 	err = updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
@@ -390,9 +391,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wsID := "default"
-	if len(user.Workspaces) > 0 {
-		wsID = user.Workspaces[0]
+	wsID := resolveUserDefaultWorkspaceID(h.DataDir, &user, req.Email)
+	if wsID == "" {
+		wsID = "default"
 	}
 
 	token, err := auth.GenerateTokenWithVersion(user.ID, wsID, user.TokenVersion)
@@ -889,9 +890,12 @@ func (h *AuthHandler) completeVerifiedOAuthLogin(w http.ResponseWriter, r *http.
 			}
 
 			user.Workspaces = h.mergeExistingWorkspaces(user.Workspaces, existingWS)
-			wsID := "default"
-			if len(user.Workspaces) > 0 {
-				wsID = user.Workspaces[0]
+			wsID := resolveUserDefaultWorkspaceID(h.DataDir, &user, email)
+			if wsID == "" {
+				wsID = "default"
+			}
+			if user.DefaultWorkspaceID == "" && wsID != "default" {
+				user.DefaultWorkspaceID = wsID
 			}
 			user.DisplayName = displayName
 			if avatarURL != "" {
@@ -917,14 +921,15 @@ func (h *AuthHandler) completeVerifiedOAuthLogin(w http.ResponseWriter, r *http.
 		}
 
 		newUser := model.User{
-			ID:           userID,
-			Email:        email,
-			PasswordHash: provider + "-oauth2-" + sub,
-			Workspaces:   workspaces,
-			CreatedAt:    time.Now().UnixMilli(),
-			Provider:     provider,
-			DisplayName:  displayName,
-			AvatarURL:    avatarURL,
+			ID:                 userID,
+			Email:              email,
+			PasswordHash:       provider + "-oauth2-" + sub,
+			Workspaces:         workspaces,
+			DefaultWorkspaceID: workspaceID,
+			CreatedAt:          time.Now().UnixMilli(),
+			Provider:           provider,
+			DisplayName:        displayName,
+			AvatarURL:          avatarURL,
 		}
 		users[email] = newUser
 		finalUser = newUser
@@ -1075,14 +1080,15 @@ func (h *AuthHandler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 	userID := "usr-" + uuid.New().String()[:8]
 	workspaceID := "ws-" + uuid.New().String()[:8]
 	newUser := model.User{
-		ID:           userID,
-		Email:        req.Email,
-		PasswordHash: "sso-oauth-" + req.Provider,
-		Workspaces:   []string{workspaceID},
-		CreatedAt:    time.Now().UnixMilli(),
-		Provider:     req.Provider,
-		DisplayName:  req.DisplayName,
-		AvatarURL:    req.AvatarURL,
+		ID:                 userID,
+		Email:              req.Email,
+		PasswordHash:       "sso-oauth-" + req.Provider,
+		Workspaces:         []string{workspaceID},
+		DefaultWorkspaceID: workspaceID,
+		CreatedAt:          time.Now().UnixMilli(),
+		Provider:           req.Provider,
+		DisplayName:        req.DisplayName,
+		AvatarURL:          req.AvatarURL,
 	}
 
 	err := updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
@@ -1142,6 +1148,7 @@ func (h *AuthHandler) RevokeSessions(w http.ResponseWriter, r *http.Request) {
 
 	var newVersion int64
 	var updatedUser model.User
+	var updatedEmail string
 	err := updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
 		for emailKey, u := range users {
 			if u.ID == userID {
@@ -1149,6 +1156,7 @@ func (h *AuthHandler) RevokeSessions(w http.ResponseWriter, r *http.Request) {
 				users[emailKey] = u
 				newVersion = u.TokenVersion
 				updatedUser = u
+				updatedEmail = emailKey
 				return true, nil
 			}
 		}
@@ -1170,8 +1178,8 @@ func (h *AuthHandler) RevokeSessions(w http.ResponseWriter, r *http.Request) {
 
 	if req.KeepCurrentSession {
 		wsID := strings.TrimSpace(auth.GetWorkspaceID(r))
-		if wsID == "" && len(updatedUser.Workspaces) > 0 {
-			wsID = updatedUser.Workspaces[0]
+		if wsID == "" {
+			wsID = resolveUserDefaultWorkspaceID(h.DataDir, &updatedUser, updatedEmail)
 		}
 		if wsID == "" {
 			wsID = "default"

@@ -1,23 +1,46 @@
 import { h } from 'preact';
 import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
-import { DocSummary, Folder } from '../../types';
+import { DocSummary, Folder, PluginCatalogItem } from '../../types';
 import {
+  activeFolderId,
+  activePluginId,
+  activeTabId,
+  activeTag,
+  activeView,
+  addWorkspaceTag,
+  AppTab,
   contextMenuState,
+  customWorkspaceTags,
   editingFolderId,
+  mobileExplorerView,
+  openTabs,
+  settingsTargetMenu,
+  showWorkspaceSettingsModal,
   starredDocsMap,
   syncStarredDocsFromStorage,
   toastMessage,
 } from '../../state/ui';
+import {
+  customPlugins,
+  getActiveSidebarPlugins,
+  installedPlugins,
+} from '../../state/plugins';
 import { knownSubDocIds, sharedDocsCache, applyLocalFolderUpdate } from '../../state/docs';
 import { currentWorkspaceId } from '../../state/auth';
 import { ApiService } from '../../services/api';
 import { getActiveTopLevelDocs } from '../../utils/docFilter';
+import { collectWorkspaceTags, normalizeInlineTag } from '../../utils/inlineTags';
+import { playUISound } from '../../utils/soundHaptics';
 import { FolderIcon } from '../Common/FolderIcon';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  CloseIcon,
   FileTextIcon,
+  LineIcon,
   MoreHorizontalIcon,
+  PlusIcon,
+  SearchIcon,
   StarIcon,
   UsersIcon,
 } from '../Common/LineIcons';
@@ -29,6 +52,8 @@ interface MobileHomeViewProps {
   onSelectDoc: (id: string) => void;
   onOpenAllDocs: () => void;
   onSelectFolder: (folderId: string) => void;
+  onSelectTag?: (tag: string) => void;
+  onOpenPluginApp?: (pluginId: string, pluginName?: string) => void;
   onOpenShared: () => void;
   onNewDoc: (folderId?: string) => void;
   onRenameFolder?: (folderId: string, nextName: string) => Promise<void> | void;
@@ -41,15 +66,23 @@ export function MobileHomeView({
   onSelectDoc,
   onOpenAllDocs,
   onSelectFolder,
+  onSelectTag,
+  onOpenPluginApp,
   onOpenShared,
   onNewDoc,
   onRenameFolder,
 }: MobileHomeViewProps) {
   const [starredExpanded, setStarredExpanded] = useState<boolean>(true);
+  const [pluginsExpanded, setPluginsExpanded] = useState<boolean>(true);
   const [foldersExpanded, setFoldersExpanded] = useState<boolean>(true);
+  const [tagsExpanded, setTagsExpanded] = useState<boolean>(true);
+  const [showTagSearch, setShowTagSearch] = useState<boolean>(false);
+  const [tagSearchQuery, setTagSearchQuery] = useState<string>('');
   const [renameDraft, setRenameDraft] = useState<string>('');
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const tagSearchInputRef = useRef<HTMLInputElement | null>(null);
   const isComposingRef = useRef<boolean>(false);
+  const isTagComposingRef = useRef<boolean>(false);
   const cancelRenameRef = useRef<boolean>(false);
   const committedRenameRef = useRef<boolean>(false);
 
@@ -148,6 +181,129 @@ export function MobileHomeView({
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
       .slice(0, 4);
   }, [docsList]);
+
+  // 訂閱目前工作區真實已啟用插件清單（零靜態 import 插件本體，停用即卸載零殘留）
+  void installedPlugins.value;
+  void customPlugins.value;
+  const activePlugins = getActiveSidebarPlugins();
+
+  // 動態聚合 customWorkspaceTags 與活躍頂層文件之標籤與引用數
+  const currentCustomTags = customWorkspaceTags.value;
+  const workspaceTags = useMemo(
+    () => collectWorkspaceTags(currentCustomTags, docsList),
+    [currentCustomTags, docsList]
+  );
+
+  const normalizedTagQuery = normalizeInlineTag(tagSearchQuery);
+  const filteredWorkspaceTags = useMemo(() => {
+    if (!showTagSearch || !normalizedTagQuery) return workspaceTags;
+    const q = normalizedTagQuery.toLowerCase();
+    return workspaceTags.filter((item) => item.tag.toLowerCase().includes(q));
+  }, [workspaceTags, showTagSearch, normalizedTagQuery]);
+
+  const hasExactTagMatch = useMemo(() => {
+    if (!normalizedTagQuery) return false;
+    const lower = normalizedTagQuery.toLowerCase();
+    return workspaceTags.some((item) => item.tag.toLowerCase() === lower);
+  }, [workspaceTags, normalizedTagQuery]);
+
+  useEffect(() => {
+    if (!showTagSearch) return;
+    isTagComposingRef.current = false;
+    const timer = setTimeout(() => {
+      tagSearchInputRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [showTagSearch]);
+
+  // 開啟「工作區設定 ＞ 整合與插件市場」（與 Sidebar.tsx 一致使用 'integrations'）
+  const handleOpenPluginsMarketplace = () => {
+    settingsTargetMenu.value = 'integrations';
+    showWorkspaceSettingsModal.value = true;
+    playUISound('click');
+  };
+
+  // 點擊手機首頁插件項：應用型開啟獨立插件工作台，工具型比照 Sidebar.tsx 開啟插件市場設定
+  const handleClickPlugin = (plugin: PluginCatalogItem) => {
+    if (plugin.surfaceKind === 'workspace_app') {
+      playUISound('click');
+      if (onOpenPluginApp) {
+        onOpenPluginApp(plugin.id, plugin.name);
+      } else {
+        const tabId = `tab-plugin-${plugin.id}`;
+        const existing = openTabs.value.find(
+          (t) => t.id === tabId || (t.type === 'plugin' && t.pluginId === plugin.id)
+        );
+        if (existing) {
+          activeTabId.value = existing.id;
+        } else {
+          const newTab: AppTab = {
+            id: tabId,
+            title: plugin.name,
+            type: 'plugin',
+            pluginId: plugin.id,
+            closable: true,
+          };
+          openTabs.value = [...openTabs.value, newTab];
+          activeTabId.value = newTab.id;
+        }
+        activePluginId.value = plugin.id;
+        activeView.value = 'plugin';
+      }
+      return;
+    }
+    handleOpenPluginsMarketplace();
+  };
+
+  const openTagSearch = () => {
+    setTagsExpanded(true);
+    setShowTagSearch(true);
+  };
+
+  const handleToggleTagSearch = () => {
+    if (!tagsExpanded) {
+      setTagsExpanded(true);
+      setShowTagSearch(true);
+      return;
+    }
+    setShowTagSearch((prev) => {
+      const next = !prev;
+      if (!next) setTagSearchQuery('');
+      return next;
+    });
+  };
+
+  const handleSelectWorkspaceTag = (rawTag: string) => {
+    const cleaned = normalizeInlineTag(rawTag);
+    if (!cleaned) return;
+    setTagSearchQuery('');
+    setShowTagSearch(false);
+    playUISound('click');
+    if (onSelectTag) {
+      onSelectTag(cleaned);
+      return;
+    }
+    activeTag.value = cleaned;
+    activeFolderId.value = `tag:${cleaned}`;
+    activeView.value = 'explorer';
+    mobileExplorerView.value = 'folder';
+    onSelectFolder(`tag:${cleaned}`);
+  };
+
+  const handleCreateOrSelectTag = (rawQuery: string) => {
+    const cleaned = normalizeInlineTag(rawQuery);
+    if (!cleaned) return;
+    const existing = workspaceTags.find(
+      (item) => item.tag.toLowerCase() === cleaned.toLowerCase()
+    );
+    if (existing) {
+      // 嚴禁把既有內文 #標籤寫入 customWorkspaceTags，直接跳轉篩選
+      handleSelectWorkspaceTag(existing.tag);
+      return;
+    }
+    addWorkspaceTag(cleaned);
+    handleSelectWorkspaceTag(cleaned);
+  };
 
   return (
     <div class="nui-mobile-home-container" data-testid="nui-mobile-home">
@@ -273,7 +429,104 @@ export function MobileHomeView({
         )}
       </div>
 
-      {/* 4. 分組區塊：資料夾 */}
+      {/* 4. 分組區塊：插件 */}
+      <div
+        class="nui-mobile-section nui-mobile-plugins-section"
+        data-testid="mobile-plugins-section"
+      >
+        <div class="nui-mobile-section-header">
+          <div class="section-title-group">
+            <span class="section-title">插件</span>
+            {activePlugins.length > 0 && (
+              <span class="section-count-badge" data-testid="mobile-plugins-count">
+                {activePlugins.length}
+              </span>
+            )}
+          </div>
+          <div class="section-actions">
+            <button
+              type="button"
+              class="section-icon-btn section-icon-btn--text"
+              data-testid="mobile-plugins-manage-btn"
+              title="開啟整合與插件市場"
+              aria-label="開啟整合與插件市場"
+              onClick={handleOpenPluginsMarketplace}
+            >
+              <span>插件市場</span>
+            </button>
+            <button
+              type="button"
+              class={`section-toggle-btn ${pluginsExpanded ? 'expanded' : ''}`}
+              data-testid="mobile-plugins-toggle"
+              aria-expanded={pluginsExpanded}
+              title={pluginsExpanded ? '收合插件' : '展開插件'}
+              aria-label={pluginsExpanded ? '收合插件' : '展開插件'}
+              onClick={() => setPluginsExpanded((prev) => !prev)}
+            >
+              <ChevronDownIcon size={14} />
+            </button>
+          </div>
+        </div>
+
+        {pluginsExpanded && (
+          activePlugins.length > 0 ? (
+            <div class="nui-mobile-plugins-list" data-testid="mobile-plugins-list">
+              {activePlugins.map((plugin) => {
+                const isActiveWorkspaceApp =
+                  plugin.surfaceKind === 'workspace_app' &&
+                  activeView.value === 'plugin' &&
+                  activePluginId.value === plugin.id;
+                return (
+                  <button
+                    key={plugin.id}
+                    type="button"
+                    class={`nui-mobile-plugin-item ${isActiveWorkspaceApp ? 'is-active' : ''}`}
+                    data-testid={`mobile-plugin-item-${plugin.id}`}
+                    data-plugin-id={plugin.id}
+                    onClick={() => handleClickPlugin(plugin)}
+                    title={
+                      plugin.mountLocationHint
+                        ? `${plugin.name}（${plugin.mountLocationHint}）`
+                        : plugin.name
+                    }
+                  >
+                    <div class="plugin-item-left">
+                      <span class="plugin-item-icon" aria-hidden="true">
+                        <LineIcon value={plugin.icon} size={16} />
+                      </span>
+                      <span class="plugin-item-name">{plugin.name}</span>
+                    </div>
+                    <div class="plugin-item-right">
+                      {plugin.isCustom && (
+                        <span class="plugin-item-badge">自訂</span>
+                      )}
+                      {plugin.surfaceKind === 'workspace_app' && (
+                        <span class="plugin-item-chevron" aria-hidden="true">
+                          <ChevronRightIcon size={14} />
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div class="nui-mobile-plugins-empty" data-testid="mobile-plugins-empty">
+              <span class="nui-mobile-empty-hint">尚未啟用插件</span>
+              <button
+                type="button"
+                class="nui-mobile-plugins-empty-btn"
+                data-testid="mobile-plugins-empty-marketplace-btn"
+                onClick={handleOpenPluginsMarketplace}
+              >
+                開啟插件市場
+              </button>
+            </div>
+          )
+        )}
+      </div>
+
+      {/* 5. 分組區塊：資料夾 */}
       <div class="nui-mobile-section">
         <div class="nui-mobile-section-header">
           <span class="section-title">資料夾</span>
@@ -376,6 +629,153 @@ export function MobileHomeView({
                   </div>
                 );
               })}
+          </div>
+        )}
+      </div>
+
+      {/* 6. 分組區塊：標籤 */}
+      <div
+        class="nui-mobile-section nui-mobile-tags-section"
+        data-testid="mobile-tags-section"
+      >
+        <div class="nui-mobile-section-header">
+          <div class="section-title-group">
+            <span class="section-title">標籤</span>
+            {workspaceTags.length > 0 && (
+              <span class="section-count-badge" data-testid="mobile-tags-count">
+                {workspaceTags.length}
+              </span>
+            )}
+          </div>
+          <div class="section-actions">
+            <button
+              type="button"
+              class={`section-icon-btn ${showTagSearch ? 'is-active' : ''}`}
+              data-testid="mobile-tags-add-btn"
+              title="搜尋或新增標籤"
+              aria-label="搜尋或新增標籤"
+              aria-expanded={showTagSearch}
+              onClick={handleToggleTagSearch}
+            >
+              <PlusIcon size={16} />
+            </button>
+            <button
+              type="button"
+              class={`section-toggle-btn ${tagsExpanded ? 'expanded' : ''}`}
+              data-testid="mobile-tags-toggle"
+              aria-expanded={tagsExpanded}
+              title={tagsExpanded ? '收合標籤' : '展開標籤'}
+              aria-label={tagsExpanded ? '收合標籤' : '展開標籤'}
+              onClick={() => setTagsExpanded((prev) => !prev)}
+            >
+              <ChevronDownIcon size={14} />
+            </button>
+          </div>
+        </div>
+
+        {tagsExpanded && (
+          <div class="nui-mobile-tags-body">
+            {showTagSearch && (
+              <div class="nui-mobile-tag-search-panel" data-testid="mobile-tag-search-panel">
+                <div class="nui-mobile-tag-search-box">
+                  <span class="tag-search-icon" aria-hidden="true">
+                    <SearchIcon size={15} />
+                  </span>
+                  <input
+                    ref={tagSearchInputRef}
+                    type="text"
+                    class="nui-mobile-tag-search-input"
+                    data-testid="mobile-tag-search-input"
+                    placeholder="搜尋或建立標籤..."
+                    aria-label="搜尋或建立標籤"
+                    value={tagSearchQuery}
+                    onCompositionStart={() => {
+                      isTagComposingRef.current = true;
+                    }}
+                    onCompositionEnd={() => {
+                      isTagComposingRef.current = false;
+                    }}
+                    onInput={(e) => setTagSearchQuery((e.target as HTMLInputElement).value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        if (isTagComposingRef.current || (e as any).isComposing || e.keyCode === 229) {
+                          return;
+                        }
+                        e.preventDefault();
+                        handleCreateOrSelectTag(tagSearchQuery);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setShowTagSearch(false);
+                        setTagSearchQuery('');
+                      }
+                    }}
+                  />
+                  {tagSearchQuery && (
+                    <button
+                      type="button"
+                      class="nui-mobile-tag-search-clear"
+                      title="清除搜尋"
+                      aria-label="清除搜尋"
+                      onClick={() => {
+                        setTagSearchQuery('');
+                        tagSearchInputRef.current?.focus();
+                      }}
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  )}
+                </div>
+
+                {normalizedTagQuery && !hasExactTagMatch && (
+                  <button
+                    type="button"
+                    class="nui-mobile-tag-create-btn"
+                    data-testid="mobile-tag-create-btn"
+                    onClick={() => handleCreateOrSelectTag(normalizedTagQuery)}
+                  >
+                    <PlusIcon size={14} />
+                    <span>建立 #{normalizedTagQuery}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {filteredWorkspaceTags.length > 0 ? (
+              <div class="nui-mobile-tags-list" data-testid="mobile-tags-list">
+                {filteredWorkspaceTags.map((entry) => {
+                  const isTagActive =
+                    activeView.value === 'explorer' &&
+                    (activeFolderId.value === `tag:${entry.tag}` || activeTag.value === entry.tag);
+                  return (
+                    <button
+                      key={entry.tag}
+                      type="button"
+                      class={`nui-mobile-tag-item ${isTagActive ? 'is-active' : ''}`}
+                      data-testid={`mobile-tag-item-${entry.tag}`}
+                      onClick={() => handleSelectWorkspaceTag(entry.tag)}
+                      title={`檢視所有套用 #${entry.tag} 標籤的文件`}
+                    >
+                      <div class="tag-item-left">
+                        <span class="tag-hash-icon" aria-hidden="true">#</span>
+                        <span class="tag-item-name">{entry.tag}</span>
+                      </div>
+                      {entry.count > 0 && (
+                        <span class="tag-item-count">{entry.count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : !normalizedTagQuery ? (
+              <button
+                type="button"
+                class="nui-mobile-empty-hint nui-mobile-empty-hint--clickable"
+                data-testid="mobile-tags-empty-hint"
+                onClick={openTagSearch}
+              >
+                訂選或新增標籤以便快速存取
+              </button>
+            ) : null}
           </div>
         )}
       </div>

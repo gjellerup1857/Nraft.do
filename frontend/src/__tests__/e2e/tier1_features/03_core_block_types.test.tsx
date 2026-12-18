@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { h } from 'preact';
+import fs from 'node:fs';
+import path from 'node:path';
 import { BlockItem } from '../../../components/Editor/BlockItem';
 import {
   mountTestComponent,
@@ -194,5 +196,60 @@ describe('Tier 1 - F3: Core Block Types (核心區塊類型支援)', () => {
     unmountFn = unmount;
 
     expect(container.querySelector('.nraft-block-item__divider') || container.querySelector('hr')).toBeTruthy();
+  });
+
+  it('TC-T1-F3-06: 分頁符號 (page_break) 渲染、選中態與雙頁樣式契約（零色差／零錯位／無漸層色塊）', () => {
+    const onDeleteBlock = vi.fn();
+    const onEnter = vi.fn();
+    const pageBreakBlock = createMockBlock({ type: 'page_break', content: '' });
+
+    const { container, unmount } = mountTestComponent(
+      h(BlockItem, {
+        block: pageBreakBlock,
+        index: 2,
+        isMultiSelected: true,
+        onUpdate: vi.fn(),
+        onEnter,
+        onBackspace: vi.fn(),
+        onDeleteBlock,
+        onKeyUp: vi.fn(),
+        onDocLinkClick: vi.fn(),
+        onDrillDown: vi.fn(),
+      })
+    );
+    unmountFn = unmount;
+
+    const host = container.querySelector('[data-testid="page-break-block"]') as HTMLElement;
+    expect(host).toBeTruthy();
+    expect(host.classList.contains('nraft-block-item__page-break--selected')).toBe(true);
+    expect(host.getAttribute('data-selected')).toBe('true');
+    expect(container.querySelector('.nraft-block-item__page-break-mask')).toBeTruthy();
+    expect(container.querySelector('.nraft-block-item__page-break-top-edge')).toBeTruthy();
+    expect(container.querySelector('.nraft-block-item__page-break-gap')).toBeTruthy();
+    expect(container.querySelector('.nraft-block-item__page-break-bottom-edge')).toBeTruthy();
+
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    expect(onDeleteBlock).toHaveBeenCalledWith(2);
+
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(onEnter).toHaveBeenCalledWith(2);
+
+    // 樣式契約防線：防止外部畫布背景覆寫、寬版/RWD padding 與 --nraft-page-pad-x 脫節或殘留漸層底圖色塊
+    const stylesDir = path.resolve(__dirname, '../../../styles');
+    const geminiCanvasScss = fs.readFileSync(path.join(stylesDir, '_editor_canvas_gemini.scss'), 'utf8');
+    const rwdEditorScss = fs.readFileSync(path.join(stylesDir, '_rwd_editor.scss'), 'utf8');
+    const mainScss = fs.readFileSync(path.join(stylesDir, 'main.scss'), 'utf8');
+
+    expect(geminiCanvasScss).toContain('.nraft-editor-scroll.nraft-editor-scroll--paginated');
+    expect(geminiCanvasScss).toContain('--nraft-page-canvas-bg: var(--gm-surface-shell)');
+    expect(geminiCanvasScss).toContain('padding-left: var(--nraft-page-pad-x) !important');
+    expect(geminiCanvasScss).toContain('padding-right: var(--nraft-page-pad-x) !important');
+    expect(rwdEditorScss).toContain('.nraft-editor.nraft-editor--fullwidth:not(.nraft-editor--paginated)');
+    expect(rwdEditorScss).toContain('&:not(.nraft-block-row--page-break)');
+    expect(mainScss).not.toContain('color-mix(in srgb, var(--nui-accent, #2080f0) 18%, transparent)');
+    // 分享連結閱讀視圖契約：外層 workspace 零額外內距、文件卡片置中且左右內距不歸零
+    expect(geminiCanvasScss).toContain('.nraft-editor-container--shared');
+    expect(geminiCanvasScss).toContain('.nraft-editor.nraft-editor--paginated.nraft-editor--shared-view');
+    expect(mainScss).not.toMatch(/\.nraft-editor\.nraft-editor--shared-view\s*\{[^}]*padding-left:\s*0\s*!important/);
   });
 });

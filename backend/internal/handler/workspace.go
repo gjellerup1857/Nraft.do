@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -62,6 +64,83 @@ func (h *WorkspaceHandler) findUserByID(userID string) (*model.User, string, err
 	return u, email, nil
 }
 
+func writeWorkspaceErrorJSON(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"error": msg,
+	})
+}
+
+// resolveUserDefaultWorkspaceID 權威解析帳號「登入默認根工作區」ID，供 Auth、ListWorkspaces 與 DeleteWorkspace 單一來源共用。
+// 全程僅唯讀檢視 user 與原子寫入之 meta.json（不加工作區鎖），可安全於鎖內或鎖外呼叫，絕不發生死鎖。
+func resolveUserDefaultWorkspaceID(dataDir string, user *model.User, userEmail string) string {
+	if user == nil {
+		return ""
+	}
+	normEmail := strings.ToLower(strings.TrimSpace(userEmail))
+	if normEmail == "" {
+		normEmail = strings.ToLower(strings.TrimSpace(user.Email))
+	}
+
+	// 步驟 1：若 user.DefaultWorkspaceID 合法且存在於 user.Workspaces 或磁碟上具成員/擁有者資格，直接回傳
+	candDefault := strings.TrimSpace(user.DefaultWorkspaceID)
+	if candDefault != "" && isSafeDocID(candDefault) {
+		for _, w := range user.Workspaces {
+			if w == candDefault {
+				return candDefault
+			}
+		}
+		metaPath := filepath.Join(dataDir, "workspaces", candDefault, "meta.json")
+		var meta model.WorkspaceMeta
+		if storage.ReadJSON(metaPath, &meta) == nil && normEmail != "" {
+			if strings.EqualFold(strings.TrimSpace(meta.OwnerEmail), normEmail) {
+				return candDefault
+			}
+			for _, m := range meta.Members {
+				if strings.EqualFold(strings.TrimSpace(m.Email), normEmail) {
+					return candDefault
+				}
+			}
+		}
+	}
+
+	// 步驟 2：遍歷 user.Workspaces，優先尋找第一個合法 ID 且使用者為 owner（或尚未建立 meta.json）的工作區
+	firstValid := ""
+	for _, rawWs := range user.Workspaces {
+		wsID := strings.TrimSpace(rawWs)
+		if wsID == "" || !isSafeDocID(wsID) {
+			continue
+		}
+		if firstValid == "" {
+			firstValid = wsID
+		}
+		metaPath := filepath.Join(dataDir, "workspaces", wsID, "meta.json")
+		var meta model.WorkspaceMeta
+		if err := storage.ReadJSON(metaPath, &meta); err != nil {
+			// 目錄尚未建立 meta.json 時，視為該使用者自身清單中的工作區
+			return wsID
+		}
+		ownerLower := strings.ToLower(strings.TrimSpace(meta.OwnerEmail))
+		if ownerLower == "" || isOrphanLocalEmail(ownerLower) {
+			return wsID
+		}
+		if normEmail != "" && strings.EqualFold(ownerLower, normEmail) {
+			return wsID
+		}
+		if normEmail != "" {
+			for _, m := range meta.Members {
+				if m.Role == "owner" && strings.EqualFold(strings.TrimSpace(m.Email), normEmail) {
+					return wsID
+				}
+			}
+		}
+	}
+
+	// 步驟 3：若遍歷完沒有自己是 owner 的空間（例如純受邀建立帳號），退回第一個合法工作區 ID
+	return firstValid
+}
+
 // ListWorkspaces 列出當前登入使用者所屬或具備存取權限的所有工作區空間
 func (h *WorkspaceHandler) ListWorkspaces(w http.ResponseWriter, r *http.Request) {
 	userID := auth.GetUserID(r)
@@ -76,6 +155,7 @@ func (h *WorkspaceHandler) ListWorkspaces(w http.ResponseWriter, r *http.Request
 		return
 	}
 	userEmail = strings.ToLower(strings.TrimSpace(userEmail))
+	defaultWsID := resolveUserDefaultWorkspaceID(h.DataDir, user, userEmail)
 
 	// 收集候選工作區 ID (包含 user.Workspaces 以及所有受邀的工作區)
 	candidateIDs := make([]string, 0, len(user.Workspaces))
@@ -173,12 +253,18 @@ func (h *WorkspaceHandler) ListWorkspaces(w http.ResponseWriter, r *http.Request
 			itemMemberCount = 0
 		}
 
+		itemName := strings.TrimSpace(meta.Name)
+		if itemName == "" {
+			itemName = "個人空間"
+		}
+
 		items = append(items, model.WorkspaceItem{
-			ID:          meta.WorkspaceID,
-			Name:        meta.Name,
+			ID:          wsID,
+			Name:        itemName,
 			Type:        wsType,
 			OwnerEmail:  meta.OwnerEmail,
 			Role:        wsRole,
+			IsDefault:   wsID == defaultWsID,
 			MemberCount: itemMemberCount,
 			Members:     itemMembers,
 		})
@@ -322,6 +408,7 @@ func (h *WorkspaceHandler) CreateWorkspace(w http.ResponseWriter, r *http.Reques
 
 	// 為新工作區簽發 JWT Token（帶入最新工作階段版本號）
 	token, _ := auth.GenerateTokenWithVersion(userID, newWsID, updatedUser.TokenVersion)
+	defaultWsID := resolveUserDefaultWorkspaceID(h.DataDir, &updatedUser, userEmail)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -333,6 +420,7 @@ func (h *WorkspaceHandler) CreateWorkspace(w http.ResponseWriter, r *http.Reques
 				Type:        wsType,
 				OwnerEmail:  userEmail,
 				Role:        "owner",
+				IsDefault:   newWsID == defaultWsID,
 				MemberCount: 1,
 				Members:     meta.Members,
 			},
@@ -667,6 +755,9 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 			return false, errInviteRequiresAuth
 		}
 
+		if existing.DefaultWorkspaceID == "" {
+			existing.DefaultWorkspaceID = resolveUserDefaultWorkspaceID(h.DataDir, &existing, inviteEmail)
+		}
 		hasWs := false
 		for _, wItem := range existing.Workspaces {
 			if wItem == wsID {
@@ -675,8 +766,8 @@ func (h *WorkspaceHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 		if !hasWs {
-			// 將受邀工作區置頂，讓受邀者一進入就切換進去
-			existing.Workspaces = append([]string{wsID}, existing.Workspaces...)
+			// 將受邀工作區附加在尾端，不覆蓋原預設根工作區順序（AcceptInvite 簽發的 JWT 已指向受邀的 wsID）
+			existing.Workspaces = append(existing.Workspaces, wsID)
 		}
 		users[existingKey] = existing
 		user = existing
@@ -957,6 +1048,274 @@ func (h *WorkspaceHandler) SwitchWorkspace(w http.ResponseWriter, r *http.Reques
 			"workspaceId":   req.WorkspaceID,
 			"workspaceName": meta.Name,
 			"role":          wsRole,
+		},
+	})
+}
+
+type publicSlugCandidate struct {
+	docID string
+	slug  string
+}
+
+// DeleteWorkspace 永久刪除指定工作區（嚴格僅限工作區 Owner，且禁止刪除帳號預設根工作區或唯一工作區）
+func (h *WorkspaceHandler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
+	userID := auth.GetUserID(r)
+	if userID == "" {
+		writeWorkspaceErrorJSON(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	wsID := strings.TrimSpace(chi.URLParam(r, "ws"))
+	if !isSafeDocID(wsID) {
+		writeWorkspaceErrorJSON(w, http.StatusBadRequest, "Invalid workspace ID")
+		return
+	}
+
+	user, userEmail, err := h.findUserByID(userID)
+	if err != nil || user == nil {
+		writeWorkspaceErrorJSON(w, http.StatusNotFound, "User not found")
+		return
+	}
+	userEmail = strings.ToLower(strings.TrimSpace(userEmail))
+
+	defaultWsID := resolveUserDefaultWorkspaceID(h.DataDir, user, userEmail)
+	if wsID == defaultWsID {
+		writeWorkspaceErrorJSON(w, http.StatusBadRequest, "無法刪除帳號預設根工作區")
+		return
+	}
+
+	// 嚴格鎖順序：先取工作區寫鎖，完成磁碟/索引/Slug 釋放並釋放工作區鎖，再進入 updateUsersLocked 與 R2 清理
+	wUnlock := lockWorkspace(h.DataDir, wsID)
+
+	metaPath := filepath.Join(h.DataDir, "workspaces", wsID, "meta.json")
+	var meta model.WorkspaceMeta
+	if err := storage.ReadJSON(metaPath, &meta); err != nil {
+		wUnlock()
+		writeWorkspaceErrorJSON(w, http.StatusNotFound, "Workspace not found")
+		return
+	}
+
+	// 雙重權限驗證：必須為該工作區 owner
+	role, _, _ := getWorkspaceUserRoleLocked(h.DataDir, userID, wsID, &meta)
+	if role != "owner" {
+		wUnlock()
+		writeWorkspaceErrorJSON(w, http.StatusForbidden, "Forbidden: 僅限工作區擁有者可刪除工作區")
+		return
+	}
+
+	// 確認該使用者尚有其他可回退工作區
+	hasFallback := defaultWsID != "" && defaultWsID != wsID
+	if !hasFallback {
+		for _, wItem := range user.Workspaces {
+			cand := strings.TrimSpace(wItem)
+			if cand != "" && isSafeDocID(cand) && cand != wsID {
+				hasFallback = true
+				break
+			}
+		}
+	}
+	if !hasFallback {
+		wUnlock()
+		writeWorkspaceErrorJSON(w, http.StatusBadRequest, "無法刪除帳號唯一的工作區")
+		return
+	}
+
+	deletedWsName := strings.TrimSpace(meta.Name)
+	if deletedWsName == "" {
+		deletedWsName = wsID
+	}
+	ownerEmail := strings.ToLower(strings.TrimSpace(meta.OwnerEmail))
+	if ownerEmail == "" {
+		ownerEmail = userEmail
+	}
+
+	// 收集所有已發佈文件之公開 Slug（從 meta.DocMeta 與磁碟 docs/*.json 補漏）
+	var slugCandidates []publicSlugCandidate
+	seenSlugs := make(map[string]bool)
+	addSlugCandidate := func(docID, rawSlug string) {
+		cleanDocID := strings.TrimSpace(docID)
+		cleanRawSlug := strings.TrimSpace(rawSlug)
+		if cleanDocID == "" || cleanRawSlug == "" {
+			return
+		}
+		dedupKey := cleanDocID + "\x00" + publish.SanitizeSlug(cleanRawSlug)
+		if seenSlugs[dedupKey] {
+			return
+		}
+		seenSlugs[dedupKey] = true
+		slugCandidates = append(slugCandidates, publicSlugCandidate{
+			docID: cleanDocID,
+			slug:  cleanRawSlug,
+		})
+	}
+
+	for docID, summary := range meta.DocMeta {
+		if summary.IsPublic || strings.TrimSpace(summary.PublicSlug) != "" {
+			if strings.TrimSpace(summary.PublicSlug) != "" {
+				addSlugCandidate(docID, summary.PublicSlug)
+			}
+			addSlugCandidate(docID, docID)
+		}
+	}
+
+	docsDir := filepath.Join(h.DataDir, "workspaces", wsID, "docs")
+	if entries, readDirErr := os.ReadDir(docsDir); readDirErr == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			fileDocID := strings.TrimSuffix(entry.Name(), ".json")
+			var doc model.Document
+			if storage.ReadJSON(filepath.Join(docsDir, entry.Name()), &doc) != nil {
+				continue
+			}
+			dID := strings.TrimSpace(doc.ID)
+			if dID == "" {
+				dID = fileDocID
+			}
+			if doc.IsPublic || strings.TrimSpace(doc.PublicSlug) != "" {
+				if strings.TrimSpace(doc.PublicSlug) != "" {
+					addSlugCandidate(dID, doc.PublicSlug)
+				}
+				addSlugCandidate(dID, dID)
+			}
+		}
+	}
+
+	// 關閉該工作區 SQLite 索引（避免 WAL/檔案鎖殘留）
+	storage.CloseWorkspaceIndex(h.DataDir, wsID)
+	// 關閉該工作區所有插件獨立儲存連線（避免移除目錄時殘留檔案句柄）
+	CloseWorkspacePluginStores(h.DataDir, wsID)
+
+	// 僅釋放確實歸屬於本工作區與該文件的公開 Slug，並記錄可安全自 R2 刪除的清單
+	var releasableSlugs []publicSlugCandidate
+	for _, cand := range slugCandidates {
+		if releasePublicSlugIfOwned(h.DataDir, wsID, cand.docID, cand.slug) {
+			releasableSlugs = append(releasableSlugs, cand)
+		}
+	}
+
+	// 徹底刪除本地工作區磁碟目錄
+	wsDir := filepath.Join(h.DataDir, "workspaces", wsID)
+	if err := os.RemoveAll(wsDir); err != nil {
+		log.Printf("[DeleteWorkspace Error] 移除本地工作區目錄 %s 失敗: %v", wsDir, err)
+		wUnlock()
+		writeWorkspaceErrorJSON(w, http.StatusInternalServerError, "刪除工作區資料失敗")
+		return
+	}
+
+	// 立即釋放工作區鎖，再進入 users.json 原子更新與背景 R2 清理
+	wUnlock()
+
+	// 原子更新 users.json（含同步 R2 system/users.json）：移除全體成員清單中的 wsID
+	var updatedUser model.User
+	foundCaller := false
+	err = updateUsersLocked(h.DataDir, h.R2Publisher, func(users map[string]model.User) (bool, error) {
+		anyChanged := false
+		for emailKey, u := range users {
+			userChanged := false
+			if len(u.Workspaces) > 0 {
+				filtered := make([]string, 0, len(u.Workspaces))
+				for _, wItem := range u.Workspaces {
+					if wItem == wsID {
+						userChanged = true
+						continue
+					}
+					filtered = append(filtered, wItem)
+				}
+				if userChanged {
+					u.Workspaces = filtered
+				}
+			}
+			if u.DefaultWorkspaceID == wsID {
+				u.DefaultWorkspaceID = ""
+				u.DefaultWorkspaceID = resolveUserDefaultWorkspaceID(h.DataDir, &u, emailKey)
+				userChanged = true
+			}
+			if userChanged {
+				users[emailKey] = u
+				anyChanged = true
+			}
+			if u.ID == userID {
+				updatedUser = u
+				foundCaller = true
+			}
+		}
+		if !foundCaller {
+			return anyChanged, errWorkspaceUserNotFound
+		}
+		return anyChanged, nil
+	})
+	if errors.Is(err, errWorkspaceUserNotFound) {
+		writeWorkspaceErrorJSON(w, http.StatusNotFound, "User not found")
+		return
+	}
+	if err != nil {
+		log.Printf("[DeleteWorkspace Error] 更新 users.json 失敗 (ws=%s): %v", wsID, err)
+		writeWorkspaceErrorJSON(w, http.StatusInternalServerError, "更新使用者工作區清單失敗")
+		return
+	}
+
+	// 決定回退工作區與名稱
+	fallbackWsID := resolveUserDefaultWorkspaceID(h.DataDir, &updatedUser, userEmail)
+	if fallbackWsID == "" && defaultWsID != "" && defaultWsID != wsID {
+		fallbackWsID = defaultWsID
+	}
+	if fallbackWsID == "" && len(updatedUser.Workspaces) > 0 {
+		fallbackWsID = updatedUser.Workspaces[0]
+	}
+
+	fallbackWsName := "個人空間"
+	if fallbackWsID != "" && isSafeDocID(fallbackWsID) {
+		fbMetaPath := filepath.Join(h.DataDir, "workspaces", fallbackWsID, "meta.json")
+		var fbMeta model.WorkspaceMeta
+		fbUnlock := rLockWorkspace(h.DataDir, fallbackWsID)
+		readErr := storage.ReadJSON(fbMetaPath, &fbMeta)
+		fbUnlock()
+		if readErr == nil && strings.TrimSpace(fbMeta.Name) != "" {
+			fallbackWsName = strings.TrimSpace(fbMeta.Name)
+		}
+	}
+
+	// 背景清理 R2 該工作區物件（絕不影響其他工作區與他人 Slug）
+	if h.R2Publisher != nil {
+		r2Pub := h.R2Publisher
+		cleanWsSlug := publish.SanitizeSlug(wsID)
+		ownerEmailCopy := ownerEmail
+		slugsToDelete := append([]publicSlugCandidate(nil), releasableSlugs...)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+
+			if ownerEmailCopy != "" {
+				wsPrefix := fmt.Sprintf("users/%s/workspaces/%s", publish.SanitizeEmailKey(ownerEmailCopy), cleanWsSlug)
+				logR2SyncErr("DeleteKeysByPrefix", wsID, wsPrefix, r2Pub.DeleteKeysByPrefix(ctx, wsPrefix))
+			}
+			sitePrefix := fmt.Sprintf("sites/%s", cleanWsSlug)
+			logR2SyncErr("DeleteKeysByPrefix", wsID, sitePrefix, r2Pub.DeleteKeysByPrefix(ctx, sitePrefix))
+			for _, item := range slugsToDelete {
+				logR2SyncErr("DeleteSingleHTMLForWorkspace", wsID, item.slug, r2Pub.DeleteSingleHTMLForWorkspace(ctx, wsID, item.docID, item.slug))
+			}
+		}()
+	}
+
+	// 簽發回退根工作區新 JWT（攜帶最新 TokenVersion）
+	newToken, err := auth.GenerateTokenWithVersion(userID, fallbackWsID, updatedUser.TokenVersion)
+	if err != nil {
+		writeWorkspaceErrorJSON(w, http.StatusInternalServerError, "Failed to sign fallback token")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"code": 0,
+		"data": map[string]interface{}{
+			"deletedWorkspaceId":    wsID,
+			"deletedWorkspaceName":  deletedWsName,
+			"fallbackWorkspaceId":   fallbackWsID,
+			"fallbackWorkspaceName": fallbackWsName,
+			"token":                 newToken,
+			"user":                  updatedUser.ToPublic(),
 		},
 	})
 }

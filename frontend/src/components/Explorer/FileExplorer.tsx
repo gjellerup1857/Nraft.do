@@ -50,6 +50,45 @@ interface FileExplorerProps {
   onSelectDoc: (id: string) => void;
   onNewDoc: (folderId?: string) => void;
   onSelectFolder: (folderId: string) => void;
+  onOpenPluginApp?: (pluginId: string, pluginName?: string) => void;
+}
+
+/**
+ * 嚴格檢查快取文件是否歸屬當前工作區，防止跨工作區 IDB／記憶體污染（相容無 workspaceId 舊資料）
+ */
+function isSameWorkspaceDoc(doc: Document | null | undefined, activeWsId: string): doc is Document {
+  if (!doc) return false;
+  if (!activeWsId || !doc.workspaceId) return true;
+  return doc.workspaceId === activeWsId;
+}
+
+/**
+ * 於 docPreviews、currentDoc 與 sharedDocsCache 三來源中挑選同工作區、具 blocks 且 updatedAt 最新之完整文件
+ * （同時間戳時優先序：currentDoc > sharedDocsCache > docPreviews）
+ */
+function resolveLatestFullDoc(
+  docId: string,
+  activeWsId: string,
+  docPreviews: Record<string, Document>,
+  activeDoc: Document | null | undefined,
+  sharedCache: Record<string, Document>
+): Document | undefined {
+  const candidates = [
+    activeDoc?.id === docId ? activeDoc : undefined,
+    sharedCache[docId],
+    docPreviews[docId],
+  ];
+  let best: Document | undefined;
+  let bestUpdatedAt = -Infinity;
+  for (const cand of candidates) {
+    if (!isSameWorkspaceDoc(cand, activeWsId) || !Array.isArray(cand.blocks)) continue;
+    const ts = typeof cand.updatedAt === 'number' && Number.isFinite(cand.updatedAt) ? cand.updatedAt : 0;
+    if (!best || ts > bestUpdatedAt) {
+      best = cand;
+      bestUpdatedAt = ts;
+    }
+  }
+  return best;
 }
 
 export function FileExplorer({
@@ -59,6 +98,7 @@ export function FileExplorer({
   onSelectDoc,
   onNewDoc,
   onSelectFolder,
+  onOpenPluginApp,
 }: FileExplorerProps) {
   const [docPreviews, setDocPreviews] = useState<Record<string, Document>>({});
   const [subDocIdSet, setSubDocIdSet] = useState<Set<string>>(new Set());
@@ -495,7 +535,7 @@ export function FileExplorer({
         for (const doc of allCached) {
           if (!doc?.id) continue;
           // 嚴格過濾工作區，防止跨空間快取污染（相容無 workspaceId 之舊快取）
-          if (activeWsId && doc.workspaceId && doc.workspaceId !== activeWsId) continue;
+          if (!isSameWorkspaceDoc(doc, activeWsId)) continue;
           cachedMap.set(doc.id, doc);
           collectSubIds(doc);
         }
@@ -505,15 +545,19 @@ export function FileExplorer({
 
       // 納入記憶體中目前剛編輯的文件，確保返回首頁立即反映最新內容
       const activeMemDoc = currentDoc.value;
-      if (activeMemDoc?.id && (!activeWsId || !activeMemDoc.workspaceId || activeMemDoc.workspaceId === activeWsId)) {
+      if (activeMemDoc?.id && isSameWorkspaceDoc(activeMemDoc, activeWsId)) {
         cachedMap.set(activeMemDoc.id, activeMemDoc);
         collectSubIds(activeMemDoc);
       }
 
       const metaValues = Object.values(docMeta || {});
-      for (const d of metaValues.slice(0, 50)) {
+      const sortedMetaValues = [...metaValues].sort(
+        (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+      );
+      for (const d of sortedMetaValues.slice(0, 50)) {
         try {
-          const cached = cachedMap.get(d.id) || (await LocalDocStore.getDoc(d.id));
+          const rawCached = cachedMap.get(d.id) || (await LocalDocStore.getDoc(d.id));
+          const cached = isSameWorkspaceDoc(rawCached, activeWsId) ? rawCached : undefined;
           if (cached && isMounted) {
             previews[d.id] = cached;
             cachedMap.set(d.id, cached);
@@ -535,7 +579,8 @@ export function FileExplorer({
       }
       for (const subId of previewSubIds) {
         try {
-          const subCached = cachedMap.get(subId) || (await LocalDocStore.getDoc(subId));
+          const rawSubCached = cachedMap.get(subId) || (await LocalDocStore.getDoc(subId));
+          const subCached = isSameWorkspaceDoc(rawSubCached, activeWsId) ? rawSubCached : undefined;
           if (subCached && isMounted) {
             previews[subId] = subCached;
             cachedMap.set(subId, subCached);
@@ -758,6 +803,13 @@ export function FileExplorer({
             onSelectFolder(fId);
             mobileExplorerView.value = 'folder';
           }}
+          onSelectTag={(tag) => {
+            activeTag.value = tag;
+            activeFolderId.value = `tag:${tag}`;
+            mobileExplorerView.value = 'folder';
+            onSelectFolder(`tag:${tag}`);
+          }}
+          onOpenPluginApp={onOpenPluginApp}
           onOpenShared={() => {
             activeView.value = 'shared';
           }}
@@ -1198,7 +1250,14 @@ export function FileExplorer({
 
                       <div class="nui-kanban-column__cards">
                         {colDocs.map((doc) => {
-                          const fullDoc = docPreviews[doc.id];
+                          const activeWsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || '';
+                          const fullDoc = resolveLatestFullDoc(
+                            doc.id,
+                            activeWsId,
+                            docPreviews,
+                            currentDoc.value,
+                            sharedDocsCache.value
+                          );
                           const previewBlocks = (fullDoc?.blocks || [])
                             .filter((b) => b.type !== 'paragraph' || b.content?.trim())
                             .slice(0, 2);
@@ -1293,7 +1352,14 @@ export function FileExplorer({
           ) : (
           <div class={`nui-cards-grid ${viewMode === 'list' ? 'nui-cards-grid--list' : ''} ${selectedDocIds.size > 0 ? 'nui-cards-grid--selecting' : ''}`}>
             {currentDocs.map((doc) => {
-              const fullDoc = docPreviews[doc.id];
+              const activeWsId = currentWorkspaceId.value || workspaceMeta.value?.workspaceId || '';
+              const fullDoc = resolveLatestFullDoc(
+                doc.id,
+                activeWsId,
+                docPreviews,
+                currentDoc.value,
+                sharedDocsCache.value
+              );
               const folderName = getFolderName(doc.folderId);
               const cardBgColor = doc.docCardBg || fullDoc?.docCardBg;
               const isStarred = !!currentStarredMap[doc.id];
@@ -1384,6 +1450,9 @@ export function FileExplorer({
                               e.stopPropagation();
                               activeTag.value = t;
                               activeFolderId.value = `tag:${t}`;
+                              if (isMobile.value) {
+                                mobileExplorerView.value = 'folder';
+                              }
                             }}
                           >
                             #{t}

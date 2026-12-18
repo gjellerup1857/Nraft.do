@@ -20,7 +20,7 @@ export interface SlashMenuItem {
   pluginId?: string;
   pluginName?: string;
   insertBlocks?: Block[];
-  pluginAction?: 'slides' | 'ai_skill';
+  pluginAction?: 'slides' | 'ai_skill' | 'mark_block';
   aiSkillPrompt?: string;
   aiSkillLabel?: string;
 }
@@ -245,9 +245,50 @@ interface SlashMenuProps {
   onClose: () => void;
 }
 
+interface SlashViewportMetrics {
+  hasVisualViewport: boolean;
+  width: number;
+  height: number;
+  offsetTop: number;
+  offsetLeft: number;
+  keyboardBottom: number;
+  mobileMaxHeight: number;
+}
+
+function readSlashViewportMetrics(): SlashViewportMetrics {
+  const winW = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1024;
+  const winH = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 768;
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const hasVisualViewport = Boolean(vv && typeof vv.height === 'number' && vv.height > 0);
+  const vvWidth = hasVisualViewport && vv!.width > 0 ? Math.round(vv!.width) : winW;
+  const vvHeight = hasVisualViewport ? Math.round(vv!.height) : winH;
+  const vvOffsetTop = hasVisualViewport && typeof vv!.offsetTop === 'number' ? Math.round(vv!.offsetTop) : 0;
+  const vvOffsetLeft = hasVisualViewport && typeof vv!.offsetLeft === 'number' ? Math.round(vv!.offsetLeft) : 0;
+  const keyboardBottom = hasVisualViewport
+    ? Math.max(0, Math.round(winH - (vv!.height + vv!.offsetTop)))
+    : 0;
+  const maxAllowedAboveTabBar = Math.max(120, vvHeight - 56);
+  const mobileMaxHeight = Math.min(
+    maxAllowedAboveTabBar,
+    Math.max(180, Math.min(340, vvHeight - 96))
+  );
+
+  return {
+    hasVisualViewport,
+    width: vvWidth,
+    height: vvHeight,
+    offsetTop: vvOffsetTop,
+    offsetLeft: vvOffsetLeft,
+    keyboardBottom,
+    mobileMaxHeight,
+  };
+}
+
 export function SlashMenu({ coords, query, onSelect, onClose }: SlashMenuProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [viewport, setViewport] = useState<SlashViewportMetrics>(() => readSlashViewportMetrics());
   const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const lastTouchTimeRef = useRef<number>(0);
 
   const pluginItems = getActiveSlashPluginItems();
   const normalizedPluginItems: SlashMenuItem[] = pluginItems.map((item) => ({
@@ -258,8 +299,29 @@ export function SlashMenu({ coords, query, onSelect, onClose }: SlashMenuProps) 
 
   const q = query.toLowerCase().trim();
   const groupedSections = useMemo(() => {
+    const isPlusMarkQuery = q.startsWith('+');
+    const plusRemainder = isPlusMarkQuery ? q.slice(1).trim() : '';
     const matched = allItems.filter((item) => {
       if (!q) return true;
+      if (isPlusMarkQuery) {
+        if (item.pluginAction !== 'mark_block') return false;
+        if (!plusRemainder) return true;
+        if (
+          item.title.toLowerCase().includes(plusRemainder) ||
+          item.desc.toLowerCase().includes(plusRemainder) ||
+          (item.pluginId && item.pluginId.toLowerCase().includes(plusRemainder)) ||
+          (item.pluginName && item.pluginName.toLowerCase().includes(plusRemainder))
+        ) {
+          return true;
+        }
+        return Boolean(
+          item.keywords &&
+            item.keywords.some((k) => {
+              const lk = k.toLowerCase();
+              return lk.includes(q) || lk.includes(plusRemainder);
+            })
+        );
+      }
       if (item.title.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q)) return true;
       if (item.keywords && item.keywords.some((k) => k.toLowerCase().includes(q))) return true;
       return false;
@@ -289,6 +351,34 @@ export function SlashMenu({ coords, query, onSelect, onClose }: SlashMenuProps) 
   useEffect(() => {
     setSelectedIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    const syncViewport = () => {
+      const next = readSlashViewportMetrics();
+      setViewport((prev) =>
+        prev.hasVisualViewport === next.hasVisualViewport &&
+        prev.width === next.width &&
+        prev.height === next.height &&
+        prev.offsetTop === next.offsetTop &&
+        prev.offsetLeft === next.offsetLeft &&
+        prev.keyboardBottom === next.keyboardBottom &&
+        prev.mobileMaxHeight === next.mobileMaxHeight
+          ? prev
+          : next
+      );
+    };
+
+    syncViewport();
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    vv?.addEventListener?.('resize', syncViewport);
+    vv?.addEventListener?.('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv?.removeEventListener?.('resize', syncViewport);
+      vv?.removeEventListener?.('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, []);
 
   useEffect(() => {
     const activeEl = itemRefs.current[selectedIndex];
@@ -329,19 +419,35 @@ export function SlashMenu({ coords, query, onSelect, onClose }: SlashMenuProps) 
 
   if (filteredItems.length === 0) return null;
 
-  const safeLeft = Math.max(16, Math.min(coords.x, Math.max(16, (window.innerWidth || 1024) - 320)));
-  const safeTop = Math.max(56, Math.min(coords.y, Math.max(56, (window.innerHeight || 768) - 360)));
+  const menuWidth = 320;
+  const estimatedMenuHeight = Math.min(360, Math.max(200, viewport.height - 80));
+  const minLeft = viewport.offsetLeft + 16;
+  const maxLeft = Math.max(minLeft, viewport.offsetLeft + viewport.width - menuWidth);
+  const safeLeft = Math.max(minLeft, Math.min(coords.x, maxLeft));
+
+  const minTop = viewport.offsetTop + 56;
+  const viewportBottom = viewport.offsetTop + viewport.height - 16;
+  const fitsBelow = coords.y + estimatedMenuHeight <= viewportBottom;
+  const rawTop = fitsBelow ? coords.y : coords.y - estimatedMenuHeight - 28;
+  const maxTop = Math.max(minTop, viewportBottom - estimatedMenuHeight);
+  const safeTop = Math.max(minTop, Math.min(rawTop, maxTop));
+
+  const menuStyle: Record<string, string | number> = {
+    position: 'fixed',
+    left: `${safeLeft}px`,
+    top: `${safeTop}px`,
+    zIndex: 2200,
+  };
+  if (viewport.hasVisualViewport) {
+    menuStyle['--slash-vv-bottom'] = `${viewport.keyboardBottom}px`;
+    menuStyle['--slash-vv-max-height'] = `${viewport.mobileMaxHeight}px`;
+  }
 
   return (
     <div
       class="nraft-slash-menu"
       onMouseDown={(e) => e.preventDefault()}
-      style={{
-        position: 'fixed',
-        left: `${safeLeft}px`,
-        top: `${safeTop}px`,
-        zIndex: 2200,
-      }}
+      style={menuStyle}
     >
       <div class="nraft-slash-menu__header">快速插入區塊</div>
       <div class="nraft-slash-menu__list">
@@ -356,7 +462,30 @@ export function SlashMenu({ coords, query, onSelect, onClose }: SlashMenuProps) 
                 }}
                 class={`nraft-slash-menu__item ${flatIndex === selectedIndex ? 'nraft-slash-menu__item--active' : ''}`}
                 onClick={() => onSelect(item)}
-                onMouseEnter={() => setSelectedIndex(flatIndex)}
+                onPointerDown={(e) => {
+                  if (e.pointerType !== 'mouse') {
+                    lastTouchTimeRef.current = Date.now();
+                  }
+                }}
+                onTouchStart={() => {
+                  lastTouchTimeRef.current = Date.now();
+                }}
+                onPointerMove={(e) => {
+                  if (e.pointerType === 'mouse' && selectedIndex !== flatIndex) {
+                    setSelectedIndex(flatIndex);
+                  }
+                }}
+                onMouseEnter={(e) => {
+                  const isTouchDerived =
+                    Date.now() - lastTouchTimeRef.current < 800 ||
+                    Boolean(
+                      (e as unknown as { sourceCapabilities?: { firesTouchEvents?: boolean } })
+                        .sourceCapabilities?.firesTouchEvents
+                    );
+                  if (!isTouchDerived && selectedIndex !== flatIndex) {
+                    setSelectedIndex(flatIndex);
+                  }
+                }}
               >
                 <div class="slash-item-icon"><LineIcon value={item.icon} size={16} /></div>
                 <div class="slash-item-info">

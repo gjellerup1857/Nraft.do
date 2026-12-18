@@ -196,8 +196,8 @@
   }
 }
 
-// 覆寫舊 main.scss:14157 在寬頁模式下於手機／平板端多扣 128px 左右內距的問題
-.nraft-editor.nraft-editor--fullwidth {
+// 覆寫舊 main.scss:14157 在寬頁模式下於手機／平板端多扣 128px 左右內距的問題（排除分頁模式，由 --nraft-page-pad-x 統一控管）
+.nraft-editor.nraft-editor--fullwidth:not(.nraft-editor--paginated) {
   @include tablet-down {
     padding-left: 0 !important;
     padding-right: 0 !important;
@@ -286,8 +286,10 @@
   min-width: 0;
 
   @include mobile {
-    padding: 2px 2px !important;
-    margin-bottom: 3px !important;
+    &:not(.nraft-block-row--page-break) {
+      padding: 2px 2px !important;
+      margin-bottom: 3px !important;
+    }
   }
 }
 
@@ -326,8 +328,8 @@
 
 .nraft-block-item__page-break-mask {
   @include mobile {
-    left: -14px;
-    right: -14px;
+    left: -13px;
+    right: -13px;
   }
 }
 
@@ -793,7 +795,51 @@ html[data-resolved-theme="dark"] .nui-table-scroll-frame {
   }
 }
 
-.nraft-slash-menu,
+.nraft-slash-menu {
+  @include mobile {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: var(--slash-vv-bottom, 0px) !important;
+    top: auto !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    max-height: var(--slash-vv-max-height, min(65dvh, 460px)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    border-radius: 28px 28px 0 0 !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
+    padding: 0 0 calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    // 遵守 Z-Index 階梯：高於氣泡工具列 (2260)，低於頂部 44px TabBar (5000) 與全螢幕模態 (10000+)
+    z-index: 2400 !important;
+    overscroll-behavior: contain;
+
+    .nraft-slash-menu__header {
+      flex-shrink: 0;
+      padding: 12px 18px 8px;
+    }
+
+    .nraft-slash-menu__list {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      padding: 6px 10px 8px;
+    }
+
+    .nraft-slash-menu__item {
+      min-height: 44px !important;
+      padding: 10px 12px !important;
+      touch-action: manipulation;
+    }
+  }
+}
+
 .nui-block-context-menu {
   @include mobile {
     position: fixed !important;

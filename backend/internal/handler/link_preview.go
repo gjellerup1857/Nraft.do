@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -100,22 +101,30 @@ func (h *LinkPreviewHandler) validatePreviewTargetIP(ip net.IP) error {
 	if ip == nil {
 		return fmt.Errorf("無效的 IP 位址")
 	}
-	if ip.IsUnspecified() {
-		return fmt.Errorf("SSRF 防護：禁止存取未指定位址 (%s)", ip.String())
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return fmt.Errorf("無效的 IP 位址 (%s)", ip.String())
 	}
-	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return fmt.Errorf("SSRF 防護：禁止存取 Link-Local / Cloud Metadata 位址 (%s)", ip.String())
+	addr = addr.Unmap()
+	if h.AllowLoopbackForTest && addr.IsLoopback() {
+		return nil
 	}
-	if ip.IsPrivate() {
-		return fmt.Errorf("SSRF 防護：禁止存取私有內網位址 (%s)", ip.String())
+	if addr.IsUnspecified() {
+		return fmt.Errorf("SSRF 防護：禁止存取未指定位址 (%s)", addr.String())
 	}
-	if ip.IsMulticast() {
-		return fmt.Errorf("SSRF 防護：禁止存取 Multicast 位址 (%s)", ip.String())
+	if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() {
+		return fmt.Errorf("SSRF 防護：禁止存取 Link-Local / Cloud Metadata 位址 (%s)", addr.String())
 	}
-	if !h.AllowLoopbackForTest && ip.IsLoopback() {
-		return fmt.Errorf("SSRF 防護：禁止存取 Loopback 本機位址 (%s)", ip.String())
+	if addr.IsPrivate() {
+		return fmt.Errorf("SSRF 防護：禁止存取私有內網位址 (%s)", addr.String())
 	}
-	// 額外封鎖 CGNAT (100.64.0.0/10) 與保留網段 (0.0.0.0/8)
+	if addr.IsMulticast() || addr.IsInterfaceLocalMulticast() {
+		return fmt.Errorf("SSRF 防護：禁止存取 Multicast 位址 (%s)", addr.String())
+	}
+	if addr.IsLoopback() {
+		return fmt.Errorf("SSRF 防護：禁止存取 Loopback 本機位址 (%s)", addr.String())
+	}
+	// 額外封鎖 CGNAT (100.64.0.0/10)、保留網段 (0.0.0.0/8) 與其餘非公網 IP
 	if ip4 := ip.To4(); ip4 != nil {
 		if ip4[0] == 0 {
 			return fmt.Errorf("SSRF 防護：禁止存取保留位址 (%s)", ip4.String())
@@ -124,7 +133,115 @@ func (h *LinkPreviewHandler) validatePreviewTargetIP(ip net.IP) error {
 			return fmt.Errorf("SSRF 防護：禁止存取共享位址空間 (%s)", ip4.String())
 		}
 	}
+	if isNonPublicIP(ip) {
+		return fmt.Errorf("SSRF 防護：禁止存取非公網保留位址 (%s)", addr.String())
+	}
 	return nil
+}
+
+func (h *LinkPreviewHandler) newSafePreviewClient() (*http.Client, *http.Transport) {
+	dialer := &net.Dialer{
+		Timeout:   4 * time.Second,
+		KeepAlive: 15 * time.Second,
+	}
+	safeTransport := &http.Transport{
+		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+			host, port, splitErr := net.SplitHostPort(addr)
+			if splitErr != nil {
+				return nil, fmt.Errorf("無效的連線目標位址: %v", splitErr)
+			}
+			var ips []net.IP
+			if parsedIP := net.ParseIP(host); parsedIP != nil {
+				ips = []net.IP{parsedIP}
+			} else {
+				resolved, lookupErr := net.DefaultResolver.LookupIP(dialCtx, "ip", host)
+				if lookupErr != nil || len(resolved) == 0 {
+					return nil, fmt.Errorf("無法解析目標主機 IP (%s)", host)
+				}
+				ips = resolved
+			}
+			for _, ip := range ips {
+				if ipErr := h.validatePreviewTargetIP(ip); ipErr != nil {
+					return nil, ipErr
+				}
+			}
+			var lastErr error
+			for _, ip := range ips {
+				conn, dialErr := dialer.DialContext(dialCtx, network, net.JoinHostPort(ip.String(), port))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, fmt.Errorf("無法連線至目標主機 (%s)", host)
+		},
+	}
+
+	client := &http.Client{
+		Timeout:   linkPreviewTimeout,
+		Transport: safeTransport,
+		CheckRedirect: func(redirectReq *http.Request, via []*http.Request) error {
+			if len(via) >= linkPreviewMaxRedirects {
+				return errors.New("重導向次數過多")
+			}
+			redirectReq.Header.Del("Authorization")
+			redirectReq.Header.Del("Cookie")
+			if _, vErr := h.ValidatePreviewURL(redirectReq.URL.String()); vErr != nil {
+				return vErr
+			}
+			return nil
+		},
+	}
+	return client, safeTransport
+}
+
+// FetchSafePublicPage 執行嚴格 SSRF 防護並安全抓取公開網頁內容（防 DNS Rebinding、6 秒逾時、最多 5 次逐跳重導向驗證與位元組上限）
+func (h *LinkPreviewHandler) FetchSafePublicPage(ctx context.Context, rawURL string, maxBytes int64) (body []byte, finalURL string, statusCode int, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if maxBytes <= 0 {
+		maxBytes = linkPreviewMaxBodyBytes
+	}
+
+	validatedURL, err := h.ValidatePreviewURL(rawURL)
+	if err != nil {
+		return nil, "", 0, err
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, linkPreviewTimeout)
+	defer cancel()
+
+	client, safeTransport := h.newSafePreviewClient()
+	defer safeTransport.CloseIdleConnections()
+
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, validatedURL.String(), nil)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 NraftLinkPreview/1.0")
+	httpReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	httpReq.Header.Set("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	defer resp.Body.Close()
+
+	resolvedURL := validatedURL.String()
+	if resp.Request != nil && resp.Request.URL != nil {
+		resolvedURL = resp.Request.URL.String()
+	}
+
+	bodyBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	if readErr != nil && len(bodyBytes) == 0 {
+		return nil, resolvedURL, resp.StatusCode, readErr
+	}
+	return bodyBytes, resolvedURL, resp.StatusCode, nil
 }
 
 // FetchPreview 抓取指定網頁的標題、摘要、封面圖與 Favicon (POST /api/v1/link-preview)
@@ -152,51 +269,8 @@ func (h *LinkPreviewHandler) FetchPreview(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), linkPreviewTimeout)
 	defer cancel()
 
-	dialer := &net.Dialer{
-		Timeout:   4 * time.Second,
-		KeepAlive: 15 * time.Second,
-	}
-	safeTransport := &http.Transport{
-		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
-			host, port, splitErr := net.SplitHostPort(addr)
-			if splitErr != nil {
-				return nil, fmt.Errorf("無效的連線目標位址: %v", splitErr)
-			}
-			var ips []net.IP
-			if parsedIP := net.ParseIP(host); parsedIP != nil {
-				ips = []net.IP{parsedIP}
-			} else {
-				resolved, lookupErr := net.DefaultResolver.LookupIP(dialCtx, "ip", host)
-				if lookupErr != nil || len(resolved) == 0 {
-					return nil, fmt.Errorf("無法解析目標主機 IP (%s)", host)
-				}
-				ips = resolved
-			}
-			for _, ip := range ips {
-				if ipErr := h.validatePreviewTargetIP(ip); ipErr != nil {
-					return nil, ipErr
-				}
-			}
-			return dialer.DialContext(dialCtx, network, net.JoinHostPort(ips[0].String(), port))
-		},
-	}
+	client, safeTransport := h.newSafePreviewClient()
 	defer safeTransport.CloseIdleConnections()
-
-	client := &http.Client{
-		Timeout:   linkPreviewTimeout,
-		Transport: safeTransport,
-		CheckRedirect: func(redirectReq *http.Request, via []*http.Request) error {
-			if len(via) >= linkPreviewMaxRedirects {
-				return errors.New("重導向次數過多")
-			}
-			redirectReq.Header.Del("Authorization")
-			redirectReq.Header.Del("Cookie")
-			if _, vErr := h.ValidatePreviewURL(redirectReq.URL.String()); vErr != nil {
-				return vErr
-			}
-			return nil
-		},
-	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, validatedURL.String(), nil)
 	if err != nil {

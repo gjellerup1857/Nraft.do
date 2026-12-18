@@ -12,12 +12,21 @@
   // 宣告支援淺色與深色，由系統偏好與明確主題狀態控制原生捲軸／表單控制項配色
   color-scheme: light dark;
 
-  &:has(> head > meta[name="color-scheme"][content="light"]),
-  &[data-resolved-theme="light"] {
+  // 獨立拆分 :has() 與標準屬性／類別選擇器，避免不支援 :has() 的舊版 iOS Safari / Android WebView 整條丟棄規則
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
     color-scheme: light;
   }
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]),
+  &[data-resolved-theme="light"],
+  &[data-theme="light"],
+  &.light-theme {
+    color-scheme: light;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
   &[data-resolved-theme="dark"],
   &[data-theme="dark"],
   &.dark-theme {
@@ -119,11 +128,11 @@
 // 外殼／側欄／頂欄 #1E1F20、主畫布 Inset Panel #131314
 // 容器層級 #1B1C1E -> #242628 -> #282A2C -> #333537
 // ==============================================================================
+:root[data-resolved-theme="dark"],
 html[data-resolved-theme="dark"],
 html[data-theme="dark"],
 html.dark-theme,
-body.dark-theme,
-[data-resolved-theme="dark"] {
+body.dark-theme {
   color-scheme: dark;
 
   // Surface 五階
@@ -271,10 +280,10 @@ body.dark-theme,
 }
 
 // Dark Mode 6 Accents
+:root[data-resolved-theme="dark"][data-accent="blue"],
 html[data-resolved-theme="dark"][data-accent="blue"],
 html[data-theme="dark"][data-accent="blue"],
-html.dark-theme[data-accent="blue"],
-[data-resolved-theme="dark"][data-accent="blue"] {
+html.dark-theme[data-accent="blue"] {
   --gm-primary: #A8C7FA;
   --gm-primary-hover: #C2D9FF;
   --gm-on-primary: #062E6F;
@@ -285,10 +294,10 @@ html.dark-theme[data-accent="blue"],
   --accent-color: var(--gm-primary);
 }
 
+:root[data-resolved-theme="dark"][data-accent="green"],
 html[data-resolved-theme="dark"][data-accent="green"],
 html[data-theme="dark"][data-accent="green"],
-html.dark-theme[data-accent="green"],
-[data-resolved-theme="dark"][data-accent="green"] {
+html.dark-theme[data-accent="green"] {
   --gm-primary: #6DD58C;
   --gm-primary-hover: #8DE0A5;
   --gm-on-primary: #0A3818;
@@ -299,10 +308,10 @@ html.dark-theme[data-accent="green"],
   --accent-color: var(--gm-primary);
 }
 
+:root[data-resolved-theme="dark"][data-accent="purple"],
 html[data-resolved-theme="dark"][data-accent="purple"],
 html[data-theme="dark"][data-accent="purple"],
-html.dark-theme[data-accent="purple"],
-[data-resolved-theme="dark"][data-accent="purple"] {
+html.dark-theme[data-accent="purple"] {
   --gm-primary: #D0BCFF;
   --gm-primary-hover: #E0D2FF;
   --gm-on-primary: #381E72;
@@ -313,10 +322,10 @@ html.dark-theme[data-accent="purple"],
   --accent-color: var(--gm-primary);
 }
 
+:root[data-resolved-theme="dark"][data-accent="pink"],
 html[data-resolved-theme="dark"][data-accent="pink"],
 html[data-theme="dark"][data-accent="pink"],
-html.dark-theme[data-accent="pink"],
-[data-resolved-theme="dark"][data-accent="pink"] {
+html.dark-theme[data-accent="pink"] {
   --gm-primary: #FFAFD4;
   --gm-primary-hover: #FFC7E1;
   --gm-on-primary: #5E0C36;
@@ -327,10 +336,10 @@ html.dark-theme[data-accent="pink"],
   --accent-color: var(--gm-primary);
 }
 
+:root[data-resolved-theme="dark"][data-accent="yellow"],
 html[data-resolved-theme="dark"][data-accent="yellow"],
 html[data-theme="dark"][data-accent="yellow"],
-html.dark-theme[data-accent="yellow"],
-[data-resolved-theme="dark"][data-accent="yellow"] {
+html.dark-theme[data-accent="yellow"] {
   --gm-primary: #FFBA69;
   --gm-primary-hover: #FFCC8F;
   --gm-on-primary: #4A2800;
@@ -341,10 +350,10 @@ html.dark-theme[data-accent="yellow"],
   --accent-color: var(--gm-primary);
 }
 
+:root[data-resolved-theme="dark"][data-accent="gray"],
 html[data-resolved-theme="dark"][data-accent="gray"],
 html[data-theme="dark"][data-accent="gray"],
-html.dark-theme[data-accent="gray"],
-[data-resolved-theme="dark"][data-accent="gray"] {
+html.dark-theme[data-accent="gray"] {
   --gm-primary: #C4C7C5;
   --gm-primary-hover: #D8DBD9;
   --gm-on-primary: #1F1F1F;
@@ -356,10 +365,10 @@ html.dark-theme[data-accent="gray"],
 }
 
 // Dark Mode Custom Accent（以 oklab 衍生深色容器與前景）
+:root[data-resolved-theme="dark"][data-accent="custom"],
 html[data-resolved-theme="dark"][data-accent="custom"],
 html[data-theme="dark"][data-accent="custom"],
-html.dark-theme[data-accent="custom"],
-[data-resolved-theme="dark"][data-accent="custom"] {
+html.dark-theme[data-accent="custom"] {
   --gm-primary-hover: color-mix(in oklab, var(--gm-primary) 86%, #ffffff);
   --gm-primary-container: color-mix(in oklab, var(--gm-primary) 22%, var(--gm-surface-canvas));
   --gm-on-primary-container: color-mix(in oklab, var(--gm-primary) 24%, var(--gm-on-surface));

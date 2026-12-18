@@ -411,6 +411,18 @@ func WorkspaceAccessMiddleware(dataDir string) func(http.Handler) http.Handler {
 				return
 			}
 
+			// 0.55 工作區刪除操作 (DELETE /api/v1/workspaces/{ws})：嚴格僅限工作區 owner
+			if (subPath == "" || subPath == "/") && method == http.MethodDelete {
+				if wsRole != "owner" {
+					http.Error(w, `{"error":"Forbidden: 僅限工作區擁有者可刪除工作區"}`, http.StatusForbidden)
+					return
+				}
+				ctx := context.WithValue(r.Context(), WorkspaceRoleKey, wsRole)
+				ctx = context.WithValue(ctx, UserEmailKey, userEmail)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
 			// 0.6 工作區設定更新 (PUT /settings)：僅限工作區 owner 或 editor，嚴格拒絕 viewer 與非成員
 			if subPath == "/settings" {
 				if isWrite {
@@ -420,6 +432,32 @@ func WorkspaceAccessMiddleware(dataDir string) func(http.Handler) http.Handler {
 					}
 				} else if wsRole != "owner" && wsRole != "editor" && wsRole != "viewer" {
 					http.Error(w, `{"error":"Forbidden: 您沒有檢視此工作區設定的權限"}`, http.StatusForbidden)
+					return
+				}
+				ctx := context.WithValue(r.Context(), WorkspaceRoleKey, wsRole)
+				ctx = context.WithValue(ctx, UserEmailKey, userEmail)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
+			// 0.65 工作區插件與啟用授權端點 (/plugins, /plugins/*)：
+			// - POST /plugins/{pluginId}/activate 嚴格僅限工作區 owner
+			// - 其他 /plugins 與 /plugins/* 寫入方法限 owner / editor
+			// - 讀取方法（GET）限工作區成員（owner / editor / viewer），非成員一律 403
+			if subPath == "/plugins" || strings.HasPrefix(subPath, "/plugins/") {
+				cleanSubPath := strings.TrimRight(subPath, "/")
+				if strings.HasPrefix(cleanSubPath, "/plugins/") && strings.HasSuffix(cleanSubPath, "/activate") && method == http.MethodPost {
+					if wsRole != "owner" {
+						http.Error(w, `{"error":"Forbidden: 僅限工作區擁有者可啟用插件授權"}`, http.StatusForbidden)
+						return
+					}
+				} else if isWrite {
+					if wsRole != "owner" && wsRole != "editor" {
+						http.Error(w, `{"error":"Forbidden: 您沒有修改此工作區插件或執行此操作的權限"}`, http.StatusForbidden)
+						return
+					}
+				} else if wsRole != "owner" && wsRole != "editor" && wsRole != "viewer" {
+					http.Error(w, `{"error":"Forbidden: 您沒有檢視此工作區插件的權限"}`, http.StatusForbidden)
 					return
 				}
 				ctx := context.WithValue(r.Context(), WorkspaceRoleKey, wsRole)

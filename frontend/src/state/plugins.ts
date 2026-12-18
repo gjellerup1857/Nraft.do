@@ -8,10 +8,12 @@ import {
   InstalledPluginState,
   PluginCatalogItem,
   PluginCategory,
+  PluginEntitlementStatus,
 } from '../types';
 import { BUILTIN_PLUGIN_CATALOG, buildBuiltinPluginBlocks } from '../plugins/catalog';
 import { currentWorkspaceId, token } from './auth';
 import { workspaceMeta } from './docs';
+import { activePluginId, activeTabId, activeView, openTabs } from './ui';
 import { ApiService } from '../services/api';
 import { formatDocumentAsMarkdown, isSafeMediaUrl } from '../utils/inlineMarkdown';
 
@@ -25,7 +27,7 @@ export interface PluginSlashContribution {
   type: BlockType;
   keywords: string[];
   insertBlocks?: Block[];
-  pluginAction?: 'slides' | 'ai_skill';
+  pluginAction?: 'slides' | 'ai_skill' | 'mark_block';
   aiSkillPrompt?: string;
   aiSkillLabel?: string;
 }
@@ -317,7 +319,50 @@ effect(() => {
     const localCustom = loadLocalCustomPlugins(wsId);
     customPlugins.value = localCustom !== null ? localCustom : [];
   }
+
+  // 切換工作區後若目前停留在插件工作台，但新空間未啟用該插件，立即清場回首頁
+  const currentActivePid = activePluginId.value;
+  if (currentActivePid && !installedPlugins.value[currentActivePid]?.enabled) {
+    cleanupClosedPluginSurface(currentActivePid);
+  }
 });
+
+function cleanupClosedPluginSurface(pluginId: string): void {
+  const targetTabId = `tab-plugin-${pluginId}`;
+  const filteredTabs = openTabs.value.filter(
+    (t) => !(t.type === 'plugin' && (t.pluginId === pluginId || t.id === targetTabId))
+  );
+  const hadPluginTab = filteredTabs.length !== openTabs.value.length;
+  if (hadPluginTab) {
+    openTabs.value = filteredTabs;
+  }
+
+  const isViewingTargetPlugin =
+    (activeView.value === 'plugin' && activePluginId.value === pluginId) ||
+    activeTabId.value === targetTabId;
+
+  if (activePluginId.value === pluginId) {
+    activePluginId.value = null;
+  }
+
+  if (isViewingTargetPlugin) {
+    activeView.value = 'explorer';
+    const allTab = openTabs.value.find((t) => t.type === 'all');
+    activeTabId.value = allTab ? allTab.id : 'tab-all';
+    if (typeof window !== 'undefined') {
+      try {
+        if (window.location.hash.startsWith('#view=plugin')) {
+          window.location.hash = '';
+        }
+        if (localStorage.getItem('nraft_last_view') === 'plugin') {
+          localStorage.setItem('nraft_last_view', 'explorer');
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+}
 
 function persistPluginsToWorkspaceAndServer(
   nextInstalled: Record<string, InstalledPluginState>,
@@ -413,6 +458,7 @@ export function uninstallPlugin(pluginId: string): void {
   const nextMap = { ...installedPlugins.value };
   delete nextMap[pluginId];
   installedPlugins.value = nextMap;
+  cleanupClosedPluginSurface(pluginId);
   persistPluginsToWorkspaceAndServer(nextMap, customPlugins.value);
 }
 
@@ -432,8 +478,65 @@ export function togglePluginEnabled(pluginId: string, forceEnabled?: boolean): b
     },
   };
   installedPlugins.value = nextMap;
+  if (!nextEnabled) {
+    cleanupClosedPluginSurface(pluginId);
+  }
   persistPluginsToWorkspaceAndServer(nextMap, customPlugins.value);
   return nextEnabled;
+}
+
+/**
+ * 帶後端資格守門（Entitlement Gate）的插件啟用流程：
+ * - 若插件標記 requiresEntitlement === true，必先呼叫 ApiService.activatePlugin 驗證資格；
+ * - 未通過時絕不安裝或啟用，原樣回傳錯誤代碼與授權狀態供 UI 提示；
+ * - 通過後才寫入已安裝與啟用狀態並持久化。
+ */
+export async function activatePluginWithGate(
+  workspaceId: string,
+  pluginId: string
+): Promise<{
+  ok: boolean;
+  error?: string;
+  code?: string;
+  entitlement?: PluginEntitlementStatus;
+}> {
+  const targetWs = (workspaceId || '').trim() || getEffectiveWsId();
+  const catalogItem = getAllCatalogPlugins().find((p) => p.id === pluginId);
+
+  if (catalogItem?.requiresEntitlement) {
+    if (typeof ApiService?.activatePlugin !== 'function') {
+      return {
+        ok: false,
+        code: 'ACTIVATION_API_UNAVAILABLE',
+        error: '目前環境尚未啟用插件授權驗證服務',
+      };
+    }
+    const res = await ApiService.activatePlugin(targetWs, pluginId);
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: res.error || '無法啟用插件，請確認工作區授權或設定自有 AI 金鑰 (BYOK)',
+        code: res.code,
+        entitlement: res.data,
+      };
+    }
+    if (isPluginInstalled(pluginId)) {
+      togglePluginEnabled(pluginId, true);
+    } else {
+      installPlugin(pluginId);
+    }
+    return {
+      ok: true,
+      entitlement: res.data,
+    };
+  }
+
+  if (isPluginInstalled(pluginId)) {
+    togglePluginEnabled(pluginId, true);
+  } else {
+    installPlugin(pluginId);
+  }
+  return { ok: true };
 }
 
 export function updatePluginConfig(pluginId: string, partialConfig: Record<string, any>): void {
@@ -559,6 +662,7 @@ export function removeCustomPlugin(pluginId: string): void {
   delete nextInstalled[pluginId];
   customPlugins.value = nextCustom;
   installedPlugins.value = nextInstalled;
+  cleanupClosedPluginSurface(pluginId);
   persistPluginsToWorkspaceAndServer(nextInstalled, nextCustom);
 }
 
@@ -633,6 +737,22 @@ export function getAllCatalogPlugins(): PluginCatalogItem[] {
     };
   });
   return [...BUILTIN_PLUGIN_CATALOG, ...customItems];
+}
+
+/**
+ * 取得目前工作區所有「已安裝且啟用中」並顯示於左側邊欄的插件清單
+ */
+export function getActiveSidebarPlugins(): PluginCatalogItem[] {
+  const installedMap = installedPlugins.value;
+  void customPlugins.value;
+  return getAllCatalogPlugins().filter((plugin) => Boolean(installedMap[plugin.id]?.enabled));
+}
+
+/**
+ * 取得目前工作區所有「已安裝且啟用中」且支援區塊標記協議（N-5）的插件清單
+ */
+export function getActiveBlockMarkPlugins(): PluginCatalogItem[] {
+  return getActiveSidebarPlugins().filter((plugin) => Boolean(plugin.supportsBlockMark));
 }
 
 const makeRuntimeBlockId = () =>
@@ -758,6 +878,32 @@ export function getActiveSlashPluginItems(): PluginSlashContribution[] {
       pluginAction: 'ai_skill',
       aiSkillLabel: `雙語對照翻譯 (${lang})`,
       aiSkillPrompt: `請將目前文件的核心段落整理為「原文」與「${lang}」專業雙語對照格式，保留標題層級與技術專有名詞精準度。`,
+    });
+  }
+
+  // 5.5 支援通用區塊標記協議（N-5）的已啟用插件（注入 /+標籤 指令）
+  for (const markPlugin of getActiveBlockMarkPlugins()) {
+    const markLabel = (markPlugin.blockMarkLabel || markPlugin.name).trim();
+    const keywordSet = new Set<string>([
+      '+',
+      `+${markLabel.toLowerCase()}`,
+      '+職涯',
+      'career',
+      'vault',
+      markPlugin.id.toLowerCase(),
+      markPlugin.name.toLowerCase(),
+      markLabel.toLowerCase(),
+    ]);
+    items.push({
+      id: `plugin-mark-block-${markPlugin.id}`,
+      pluginId: markPlugin.id,
+      pluginName: markPlugin.name,
+      title: `標記至${markLabel} (/+${markLabel})`,
+      desc: `將目前區塊標記至「${markLabel}」素材池，不更動原筆記結構`,
+      icon: markPlugin.icon || 'sparkles',
+      type: 'paragraph',
+      keywords: Array.from(keywordSet),
+      pluginAction: 'mark_block',
     });
   }
 

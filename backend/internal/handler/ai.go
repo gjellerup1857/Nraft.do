@@ -30,6 +30,10 @@ const (
 	openRouterDefaultBaseURL = "https://openrouter.ai/api/v1"
 	openAIDefaultBaseURL     = "https://api.openai.com/v1"
 	geminiOpenAIBaseURL      = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+	AIKeySourceBYOK       = "byok"
+	AIKeySourceManagedEnv = "managed_env"
+	AIKeySourceNone       = "none"
 )
 
 type AIHandler struct {
@@ -95,6 +99,7 @@ type AIModelOption struct {
 type resolvedAIConfig struct {
 	Provider        string
 	APIKey          string
+	KeySource       string
 	BaseURL         string
 	Model           string
 	Temperature     *float64
@@ -109,6 +114,7 @@ func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequ
 	cfg := resolvedAIConfig{
 		Provider:        strings.ToLower(strings.TrimSpace(req.Provider)),
 		APIKey:          strings.TrimSpace(req.APIKey),
+		KeySource:       AIKeySourceNone,
 		BaseURL:         reqBaseURL,
 		Model:           strings.TrimSpace(req.Model),
 		Temperature:     req.Temperature,
@@ -116,6 +122,9 @@ func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequ
 		TopP:            req.TopP,
 		ReasoningEffort: strings.ToLower(strings.TrimSpace(req.ReasoningEffort)),
 		SystemPrompt:    strings.TrimSpace(req.SystemPrompt),
+	}
+	if cfg.APIKey != "" {
+		cfg.KeySource = AIKeySourceBYOK
 	}
 
 	userID := ""
@@ -171,7 +180,10 @@ func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequ
 				cfg.Provider = savedProvider
 			}
 			if cfg.APIKey == "" && sameProvider && sameBaseURL {
-				cfg.APIKey = strings.TrimSpace(s.AIKey)
+				if wsKey := strings.TrimSpace(s.AIKey); wsKey != "" {
+					cfg.APIKey = wsKey
+					cfg.KeySource = AIKeySourceBYOK
+				}
 			}
 			if cfg.BaseURL == "" && (cfg.Provider == "" || cfg.Provider == savedProvider) {
 				cfg.BaseURL = strings.TrimSpace(s.AIBaseURL)
@@ -203,12 +215,17 @@ func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequ
 	if cfg.APIKey == "" && userID != "" && allowEnvKeyFallback {
 		if envKey := strings.TrimSpace(os.Getenv("AI_API_KEY")); envKey != "" {
 			cfg.APIKey = envKey
+			cfg.KeySource = AIKeySourceManagedEnv
 		} else if orKey := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")); orKey != "" {
 			cfg.APIKey = orKey
+			cfg.KeySource = AIKeySourceManagedEnv
 			if cfg.Provider == "" {
 				cfg.Provider = "openrouter"
 			}
 		}
+	}
+	if cfg.APIKey == "" {
+		cfg.KeySource = AIKeySourceNone
 	}
 	if cfg.BaseURL == "" && userID != "" {
 		cfg.BaseURL = strings.TrimSpace(os.Getenv("AI_BASE_URL"))
@@ -245,9 +262,124 @@ func (h *AIHandler) resolveAIConfig(r *http.Request, wsID string, req AIChatRequ
 		default:
 			cfg.Model = "gpt-4o-mini"
 		}
+	} else if isNonTextGenerationModel(cfg.Model, "", nil) {
+		cfg.Model = fallbackTextModelForProvider(cfg.Provider)
 	}
 
 	return cfg
+}
+
+// fallbackTextModelForProvider 回傳各供應商安全可用的文字／多模態對話模型，用於非文字模型自動回退
+func fallbackTextModelForProvider(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "openrouter":
+		return "google/gemini-2.5-flash"
+	case "gemini":
+		return "gemini-2.5-flash"
+	default:
+		return "gpt-4o-mini"
+	}
+}
+
+// isNonTextGenerationModel 判定模型是否為純音訊／音樂／生圖／生影片／向量嵌入／審核等不支援標準文字對話與結構化 JSON 輸出的模型
+func isNonTextGenerationModel(modelID string, modality string, outputModalities []string) bool {
+	if len(outputModalities) > 0 {
+		hasText := false
+		for _, m := range outputModalities {
+			if strings.EqualFold(strings.TrimSpace(m), "text") {
+				hasText = true
+				break
+			}
+		}
+		if !hasText {
+			return true
+		}
+	}
+
+	if idx := strings.Index(modality, "->"); idx >= 0 {
+		outPart := strings.ToLower(strings.TrimSpace(modality[idx+2:]))
+		if outPart != "" && !strings.Contains(outPart, "text") {
+			return true
+		}
+	}
+
+	lowerID := strings.ToLower(strings.TrimSpace(modelID))
+	if lowerID == "" {
+		return false
+	}
+
+	nonTextSubstrings := []string{
+		"stable-diffusion",
+		"dall-e",
+		"text-embedding",
+		"text-moderation",
+		"gpt-image",
+		"gpt-audio",
+		"audio-preview",
+	}
+	for _, sub := range nonTextSubstrings {
+		if strings.Contains(lowerID, sub) {
+			return true
+		}
+	}
+
+	tokens := strings.FieldsFunc(lowerID, func(r rune) bool {
+		return r == '/' || r == '-' || r == '_' || r == '.' || r == ':'
+	})
+	for _, tok := range tokens {
+		switch tok {
+		case "lyria", "imagen", "veo", "whisper", "tts", "dalle", "midjourney", "flux",
+			"sora", "kling", "suno", "udio", "music", "musicgen", "audiogen",
+			"embedding", "embeddings", "embed", "rerank", "reranker", "moderation",
+			"transcribe", "transcription", "speech", "sdxl", "realtime":
+			return true
+		}
+	}
+
+	return false
+}
+
+// HasWorkspaceBYOK 安全檢查指定工作區是否已設定 BYOK 金鑰（嚴格限工作區成員，絕不含伺服器環境變數回退）
+func (h *AIHandler) HasWorkspaceBYOK(r *http.Request, wsID string) bool {
+	if h == nil || wsID == "" || !isSafeDocID(wsID) {
+		return false
+	}
+
+	userID := ""
+	if r != nil {
+		userID = strings.TrimSpace(auth.GetUserID(r))
+	}
+
+	var wsRole string
+	if userID != "" {
+		if r != nil {
+			if ctxRole, ok := r.Context().Value(WorkspaceRoleKey).(string); ok && ctxRole != "" {
+				wsRole = ctxRole
+			}
+		}
+		if wsRole == "" {
+			wsRole, _, _ = GetWorkspaceUserRole(h.DataDir, userID, wsID)
+		}
+	}
+
+	metaPath := filepath.Join(h.DataDir, "workspaces", wsID, "meta.json")
+	var meta model.WorkspaceMeta
+	rUnlock := rLockWorkspace(h.DataDir, wsID)
+	readErr := storage.ReadJSON(metaPath, &meta)
+	rUnlock()
+	if readErr != nil {
+		return false
+	}
+
+	if userID != "" {
+		if wsRole != "owner" && wsRole != "editor" && wsRole != "viewer" {
+			return false
+		}
+	} else if strings.TrimSpace(meta.OwnerEmail) != "" && !isOrphanLocalEmail(meta.OwnerEmail) {
+		return false
+	}
+
+	return strings.TrimSpace(meta.Settings.AIKey) != ""
 }
 
 func normalizeAIBaseURL(provider, raw string) string {
@@ -678,6 +810,16 @@ func (h *AIHandler) FetchModels(w http.ResponseWriter, r *http.Request) {
 	for _, item := range parsed.Data {
 		id := strings.TrimSpace(item.ID)
 		if id == "" {
+			continue
+		}
+		var itemModality string
+		var itemOutModalities []string
+		if item.Architecture != nil {
+			itemModality = item.Architecture.Modality
+			itemOutModalities = item.Architecture.OutputModalities
+		}
+		// 過濾純音樂（如 google/lyria-4）、生圖、生影片、向量嵌入等非文字生成模型，避免聊天與結構化 AI 誤選報錯
+		if isNonTextGenerationModel(id, itemModality, itemOutModalities) {
 			continue
 		}
 		displayName := strings.TrimSpace(item.Name)

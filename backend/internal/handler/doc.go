@@ -247,23 +247,112 @@ func (h *DocHandler) GetDoc(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// populateDocDerivedFields 統一萃取文件摘要、雙向出邊連結 (OutgoingLinks) 與標籤 (Tags)
-func populateDocDerivedFields(doc *model.Document) string {
-	outgoingSet := make(map[string]bool)
-	tagSet := make(map[string]bool)
-	for _, t := range doc.Tags {
-		cleanTag := strings.TrimSpace(strings.TrimPrefix(t, "#"))
-		if cleanTag != "" {
-			tagSet[cleanTag] = true
+// isIgnoredInlineTag 排除純數字與常見十六進位色碼（例如 #123、#fff、#ffffff、#ef4444），
+// 同時保留一般英文單字標籤（例如 #add、#bad、#cafe）。
+func isIgnoredInlineTag(rawTag string) bool {
+	tag := strings.TrimSpace(strings.TrimLeft(rawTag, "#"))
+	if tag == "" {
+		return true
+	}
+	allDigits := true
+	allHex := true
+	hasDigit := false
+	var firstLower rune
+	allSameChar := true
+	for i, r := range tag {
+		if r < '0' || r > '9' {
+			allDigits = false
+		} else {
+			hasDigit = true
+		}
+		lr := unicode.ToLower(r)
+		if !((lr >= '0' && lr <= '9') || (lr >= 'a' && lr <= 'f')) {
+			allHex = false
+		}
+		if i == 0 {
+			firstLower = lr
+		} else if lr != firstLower {
+			allSameChar = false
 		}
 	}
+	if allDigits {
+		return true
+	}
+	if allHex && (len(tag) == 3 || len(tag) == 6 || len(tag) == 8) && (hasDigit || allSameChar) {
+		return true
+	}
+	return false
+}
+
+// extractInlineTagsFromBlocks 統一由區塊正文萃取有效內文 #標籤（複用 hashTagRegex，排除純數字與色碼）
+func extractInlineTagsFromBlocks(blocks []model.Block) map[string]bool {
+	inlineTags := make(map[string]bool)
+	for _, blk := range blocks {
+		if blk.Content == "" {
+			continue
+		}
+		hashMatches := hashTagRegex.FindAllStringSubmatch(blk.Content, -1)
+		for _, m := range hashMatches {
+			if len(m) >= 2 {
+				cleanTag := strings.TrimSpace(strings.TrimLeft(m[1], "#"))
+				if cleanTag != "" && !isIgnoredInlineTag(cleanTag) {
+					inlineTags[cleanTag] = true
+				}
+			}
+		}
+	}
+	return inlineTags
+}
+
+// populateDocDerivedFields 統一萃取文件摘要、雙向出邊連結 (OutgoingLinks) 與標籤 (Tags)
+func populateDocDerivedFields(doc *model.Document) string {
+	return populateDocDerivedFieldsWithPrevBlocks(doc, nil)
+}
+
+// populateDocDerivedFieldsWithPrevBlocks 統一萃取文件摘要、雙向出邊連結與標籤；
+// 更新既有文件時會比對 prevBlocks 與 doc.Blocks 的內文 #標籤差異，凡從內文移除之標籤一律自 doc.Tags 剔除，
+// 同時保留非內文來源的顯式 API 標籤。
+func populateDocDerivedFieldsWithPrevBlocks(doc *model.Document, prevBlocks []model.Block) string {
+	outgoingSet := make(map[string]bool)
+	nextInlineTags := extractInlineTagsFromBlocks(doc.Blocks)
+
+	var removedInlineTags map[string]bool
+	if len(prevBlocks) > 0 {
+		prevInlineTags := extractInlineTagsFromBlocks(prevBlocks)
+		for tag := range prevInlineTags {
+			if !nextInlineTags[tag] {
+				if removedInlineTags == nil {
+					removedInlineTags = make(map[string]bool)
+				}
+				removedInlineTags[tag] = true
+			}
+		}
+	}
+
+	tagSet := make(map[string]bool)
+	for _, t := range doc.Tags {
+		cleanTag := strings.TrimSpace(strings.TrimLeft(t, "#"))
+		if cleanTag == "" || removedInlineTags[cleanTag] {
+			continue
+		}
+		tagSet[cleanTag] = true
+	}
+	for tag := range nextInlineTags {
+		tagSet[tag] = true
+	}
+
 	var excerpt string
 	for _, blk := range doc.Blocks {
 		if excerpt == "" {
-			candidate := strings.TrimSpace(blk.Content)
-			if candidate == "" && blk.Type == "kanban" {
-				if kbLines := extractKanbanTextLines(blk); len(kbLines) > 0 {
-					candidate = strings.Join(kbLines, " · ")
+			var candidate string
+			if blk.Type == "link" {
+				candidate = extractLinkBlockExcerpt(blk)
+			} else {
+				candidate = strings.TrimSpace(blk.Content)
+				if candidate == "" && blk.Type == "kanban" {
+					if kbLines := extractKanbanTextLines(blk); len(kbLines) > 0 {
+						candidate = strings.Join(kbLines, " · ")
+					}
 				}
 			}
 			if candidate != "" {
@@ -285,15 +374,6 @@ func populateDocDerivedFields(doc *model.Document) string {
 		for _, m := range bracketMatches {
 			if len(m) >= 3 && m[2] != doc.ID {
 				outgoingSet[m[2]] = true
-			}
-		}
-		hashMatches := hashTagRegex.FindAllStringSubmatch(blk.Content, -1)
-		for _, m := range hashMatches {
-			if len(m) >= 2 {
-				cleanTag := strings.TrimSpace(m[1])
-				if cleanTag != "" {
-					tagSet[cleanTag] = true
-				}
 			}
 		}
 		// 若為嵌套卡片或子頁面，自動將合法 subDocId 加入雙向關聯鏈
@@ -491,8 +571,12 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 		doc.PublicSlug = ""
 	}
 
-	// 解析出邊 (Outgoing Links)、內文 #標籤 (Tags) 與純文字摘錄
-	excerpt := populateDocDerivedFields(&doc)
+	// 解析出邊 (Outgoing Links)、內文 #標籤 (Tags) 與純文字摘錄（更新既有文件時同步剔除已自內文刪除的 #標籤）
+	var prevBlocks []model.Block
+	if hadExistingDoc {
+		prevBlocks = existingDoc.Blocks
+	}
+	excerpt := populateDocDerivedFieldsWithPrevBlocks(&doc, prevBlocks)
 
 	// 取消預設強制公開：僅當文件已顯式公開 (doc.IsPublic == true) 且未軟刪除時，才重渲染更新公開靜態頁
 	var postR2Jobs []func()
@@ -547,6 +631,19 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 	needDeleteOldFolder := hadExistingDoc && (oldRawFolderID != doc.FolderID || oldFolderID != doc.FolderID)
 	unlock()
 
+	// 釋放工作區鎖後非同步通知已註冊的插件存檔鉤子（深拷貝避免併發競態，具 recover 防護不影響主存檔）
+	if HasPluginDocSavedHooks() {
+		hookDocSnap := cloneDocumentForHook(docSnap)
+		go func(targetWsID string, snap model.Document) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("[SaveDoc PluginHook Panic] ws=%s doc=%s recovered: %v", targetWsID, snap.ID, rec)
+				}
+			}()
+			NotifyPluginDocSaved(targetWsID, snap)
+		}(wsID, hookDocSnap)
+	}
+
 	// 釋放工作區鎖後再執行所有 R2 同步任務（透過 Write-Behind 去重佇列或鎖外背景 Context）
 	for _, job := range postR2Jobs {
 		job()
@@ -572,6 +669,57 @@ func (h *DocHandler) SaveDoc(w http.ResponseWriter, r *http.Request) {
 		"deletedSubDocIds":  deletedSubDocIDs,
 		"restoredSubDocIds": restoredSubDocIDs,
 	})
+}
+
+// cloneDocumentForHook 深拷貝文件快照供背景插件存檔鉤子讀取，避免與 HTTP 回應或 R2 同步產生併發資料競態
+func cloneDocumentForHook(doc model.Document) model.Document {
+	snap := doc
+	if doc.OutgoingLinks != nil {
+		snap.OutgoingLinks = append([]string(nil), doc.OutgoingLinks...)
+	}
+	if doc.Tags != nil {
+		snap.Tags = append([]string(nil), doc.Tags...)
+	}
+	if doc.Collaborators != nil {
+		snap.Collaborators = append([]model.DocCollaborator(nil), doc.Collaborators...)
+	}
+	if doc.Blocks != nil {
+		blocksCopy := make([]model.Block, len(doc.Blocks))
+		for i, blk := range doc.Blocks {
+			blocksCopy[i] = blk
+			if blk.Meta != nil {
+				blocksCopy[i].Meta = cloneMetaMapForHook(blk.Meta)
+			}
+		}
+		snap.Blocks = blocksCopy
+	}
+	return snap
+}
+
+func cloneMetaMapForHook(src map[string]interface{}) map[string]interface{} {
+	if src == nil {
+		return nil
+	}
+	dst := make(map[string]interface{}, len(src))
+	for k, v := range src {
+		dst[k] = cloneMetaValueForHook(v)
+	}
+	return dst
+}
+
+func cloneMetaValueForHook(v interface{}) interface{} {
+	switch tv := v.(type) {
+	case map[string]interface{}:
+		return cloneMetaMapForHook(tv)
+	case []interface{}:
+		cp := make([]interface{}, len(tv))
+		for i := range tv {
+			cp[i] = cloneMetaValueForHook(tv[i])
+		}
+		return cp
+	default:
+		return v
+	}
 }
 
 // QuickCreateDoc 快速根據標題建立文件（預設私有 IsPublic=false；R2 寫入全面移出寫鎖）
@@ -1623,9 +1771,38 @@ func isPlaceholderCardExcerpt(raw string) bool {
 		strings.Contains(s, "點擊深入進入")
 }
 
+func extractLinkBlockExcerpt(blk model.Block) string {
+	if blk.Meta != nil {
+		if title, ok := blk.Meta["linkTitle"].(string); ok {
+			if trimmed := strings.TrimSpace(title); trimmed != "" {
+				return trimmed
+			}
+		}
+		if siteName, ok := blk.Meta["linkSiteName"].(string); ok {
+			if trimmed := strings.TrimSpace(siteName); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	if content := strings.TrimSpace(blk.Content); content != "" {
+		return content
+	}
+	if blk.Meta != nil {
+		if rawURL, ok := blk.Meta["url"].(string); ok {
+			if trimmed := strings.TrimSpace(rawURL); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
 func extractDocPlainExcerpt(blocks []model.Block) string {
 	for _, blk := range blocks {
 		c := strings.TrimSpace(blk.Content)
+		if blk.Type == "link" {
+			c = extractLinkBlockExcerpt(blk)
+		}
 		if c != "" && !isPlaceholderCardExcerpt(c) {
 			runes := []rune(c)
 			if len(runes) > 60 {
@@ -1655,6 +1832,11 @@ func extractTodoSubDocExcerpt(blocks []model.Block) string {
 				text = strings.TrimSpace(blk.Content)
 			}
 			if isPlaceholderCardTitle(text) {
+				text = ""
+			}
+		} else if blk.Type == "link" {
+			text = extractLinkBlockExcerpt(blk)
+			if isPlaceholderCardExcerpt(text) {
 				text = ""
 			}
 		} else {
@@ -2202,6 +2384,7 @@ func (h *DocHandler) SavePublicSharedDoc(w http.ResponseWriter, r *http.Request)
 		existingDoc.FolderID = normalizeFolderID(existingDoc.FolderID)
 	}
 	prevTitle := existingDoc.Title
+	prevBlocks := existingDoc.Blocks
 	oldSubDocIDs := extractBlockSubDocIDs(existingDoc)
 	existingDoc.Title = payload.Title
 	existingDoc.Blocks = payload.Blocks
@@ -2214,8 +2397,8 @@ func (h *DocHandler) SavePublicSharedDoc(w http.ResponseWriter, r *http.Request)
 		existingDoc.TaskCategory = payload.TaskCategory
 	}
 
-	// 重新解析出邊 (OutgoingLinks)、內文 #標籤 (Tags) 與摘錄（修復 #11-20）
-	excerpt := populateDocDerivedFields(&existingDoc)
+	// 重新解析出邊 (OutgoingLinks)、內文 #標籤 (Tags) 與摘錄（修復 #11-20；同步剔除已自內文移除之 #標籤）
+	excerpt := populateDocDerivedFieldsWithPrevBlocks(&existingDoc, prevBlocks)
 
 	// 若該文件已顯式發佈 (IsPublic == true)，同步重渲染本地靜態頁並排入鎖外 R2 更新
 	var postR2Jobs []func()
@@ -2418,8 +2601,12 @@ func (h *DocHandler) ListSharedWithMeDocs(w http.ResponseWriter, r *http.Request
 					excerpt := ""
 					var sb strings.Builder
 					for _, b := range doc.Blocks {
-						if b.Content != "" {
-							sb.WriteString(b.Content)
+						piece := b.Content
+						if b.Type == "link" {
+							piece = extractLinkBlockExcerpt(b)
+						}
+						if piece != "" {
+							sb.WriteString(piece)
 							sb.WriteString(" ")
 							if sb.Len() > 120 {
 								break
@@ -2427,8 +2614,9 @@ func (h *DocHandler) ListSharedWithMeDocs(w http.ResponseWriter, r *http.Request
 						}
 					}
 					raw := strings.TrimSpace(sb.String())
-					if len(raw) > 100 {
-						excerpt = raw[:100] + "..."
+					runes := []rune(raw)
+					if len(runes) > 100 {
+						excerpt = string(runes[:100]) + "..."
 					} else {
 						excerpt = raw
 					}

@@ -1,12 +1,14 @@
 import { h } from 'preact';
-import { useState, useMemo } from 'preact/hooks';
+import { useState, useMemo, useEffect } from 'preact/hooks';
 import {
   CustomPluginBlockTemplate,
   PluginCatalogItem,
   PluginCategory,
+  PluginEntitlementStatus,
 } from '../../types';
 import { PLUGIN_CATEGORIES } from '../../plugins/catalog';
 import {
+  activatePluginWithGate,
   addOrUpdateCustomPlugin,
   customPlugins,
   exportCustomPluginToJSON,
@@ -22,7 +24,9 @@ import {
   uninstallPlugin,
   updatePluginConfig,
 } from '../../state/plugins';
-import { toastMessage } from '../../state/ui';
+import { currentWorkspaceId } from '../../state/auth';
+import { settingsTargetMenu, toastMessage } from '../../state/ui';
+import { ApiService } from '../../services/api';
 import { playUISound } from '../../utils/soundHaptics';
 import { copyTextWithFallback } from '../../utils/inlineMarkdown';
 import {
@@ -129,11 +133,57 @@ export function PluginMarketplaceSection() {
   const [customWebhookUrl, setCustomWebhookUrl] = useState('');
   const [customJsonInput, setCustomJsonInput] = useState(SAMPLE_CUSTOM_MANIFEST_JSON);
   const [customError, setCustomError] = useState('');
+  const [entitlements, setEntitlements] = useState<Record<string, PluginEntitlementStatus>>({});
+  const [activatingPluginId, setActivatingPluginId] = useState<string | null>(null);
+  const [gateErrors, setGateErrors] = useState<Record<string, { message: string; code?: string }>>({});
 
   const allPlugins = useMemo(
     () => getAllCatalogPlugins(),
     [installedMap, customList]
   );
+
+  // 靜默查詢已安裝且需授權驗證插件的方案與剩餘點數狀態
+  const wsId = currentWorkspaceId.value || 'default';
+  const installedEntitledIdsKey = useMemo(
+    () =>
+      allPlugins
+        .filter((p) => p.requiresEntitlement && Boolean(installedMap[p.id]))
+        .map((p) => `${p.id}:${installedMap[p.id]?.enabled ? '1' : '0'}`)
+        .join(','),
+    [allPlugins, installedMap]
+  );
+
+  useEffect(() => {
+    if (!installedEntitledIdsKey || typeof ApiService?.getPluginEntitlement !== 'function') {
+      return;
+    }
+    let cancelled = false;
+    const targetIds = installedEntitledIdsKey.split(',').map((entry) => entry.split(':')[0]).filter(Boolean);
+    Promise.all(
+      targetIds.map(async (pid) => {
+        try {
+          const status = await ApiService.getPluginEntitlement(wsId, pid);
+          return { pid, status };
+        } catch {
+          return null;
+        }
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      const updates: Record<string, PluginEntitlementStatus> = {};
+      for (const item of results) {
+        if (item?.status) {
+          updates[item.pid] = item.status;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setEntitlements((prev) => ({ ...prev, ...updates }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [wsId, installedEntitledIdsKey]);
 
   const installedCount = Object.keys(installedMap).length;
   const activeCount = Object.values(installedMap).filter((p) => p.enabled).length;
@@ -161,7 +211,59 @@ export function PluginMarketplaceSection() {
     });
   }, [allPlugins, installedMap, selectedCategory, searchQuery]);
 
-  const handleInstall = (plugin: PluginCatalogItem) => {
+  const formatEntitlementBadge = (ent: PluginEntitlementStatus): string => {
+    if (ent.hasByok) {
+      return ent.managedCreditsLeft > 0
+        ? `BYOK 免扣點直通 · 備用點數 ${ent.managedCreditsLeft}`
+        : 'BYOK 免扣點直通';
+    }
+    if (ent.planTier === 'pro_managed') {
+      return `Pro 託管方案 · 剩餘 ${ent.managedCreditsLeft} 點`;
+    }
+    if (ent.planTier === 'byok_license') {
+      return 'BYOK 授權已啟用';
+    }
+    if (ent.planTier === 'trial') {
+      return `試用方案 · 剩餘 ${ent.managedCreditsLeft} 點`;
+    }
+    return '尚未啟用託管額度';
+  };
+
+  const handleInstall = async (plugin: PluginCatalogItem) => {
+    if (plugin.requiresEntitlement) {
+      if (activatingPluginId === plugin.id) return;
+      setActivatingPluginId(plugin.id);
+      setGateErrors((prev) => {
+        if (!prev[plugin.id]) return prev;
+        const next = { ...prev };
+        delete next[plugin.id];
+        return next;
+      });
+      try {
+        const res = await activatePluginWithGate(wsId, plugin.id);
+        if (res.entitlement) {
+          setEntitlements((prev) => ({ ...prev, [plugin.id]: res.entitlement! }));
+        }
+        if (!res.ok) {
+          const errMsg =
+            res.error || '資格驗證未通過，請升級授權或於設定中填寫自有 AI 金鑰 (BYOK)';
+          setGateErrors((prev) => ({
+            ...prev,
+            [plugin.id]: { message: errMsg, code: res.code },
+          }));
+          toastMessage.value = { text: errMsg };
+          return;
+        }
+        playUISound('complete');
+        toastMessage.value = {
+          text: `已通過資格驗證並啟用「${plugin.name}」！(${plugin.mountLocationHint})`,
+        };
+      } finally {
+        setActivatingPluginId((curr) => (curr === plugin.id ? null : curr));
+      }
+      return;
+    }
+
     playUISound('complete');
     installPlugin(plugin.id);
     toastMessage.value = {
@@ -169,9 +271,49 @@ export function PluginMarketplaceSection() {
     };
   };
 
-  const handleToggle = (plugin: PluginCatalogItem) => {
+  const handleToggle = async (plugin: PluginCatalogItem) => {
     playUISound('click');
+    const currentlyActive = isPluginActive(plugin.id);
+    if (!currentlyActive && plugin.requiresEntitlement) {
+      if (activatingPluginId === plugin.id) return;
+      setActivatingPluginId(plugin.id);
+      setGateErrors((prev) => {
+        if (!prev[plugin.id]) return prev;
+        const next = { ...prev };
+        delete next[plugin.id];
+        return next;
+      });
+      try {
+        const res = await activatePluginWithGate(wsId, plugin.id);
+        if (res.entitlement) {
+          setEntitlements((prev) => ({ ...prev, [plugin.id]: res.entitlement! }));
+        }
+        if (!res.ok) {
+          const errMsg =
+            res.error || '資格驗證未通過，請升級授權或於設定中填寫自有 AI 金鑰 (BYOK)';
+          setGateErrors((prev) => ({
+            ...prev,
+            [plugin.id]: { message: errMsg, code: res.code },
+          }));
+          toastMessage.value = { text: errMsg };
+          return;
+        }
+        toastMessage.value = { text: `已啟用插件「${plugin.name}」` };
+      } finally {
+        setActivatingPluginId((curr) => (curr === plugin.id ? null : curr));
+      }
+      return;
+    }
+
     const nextEnabled = togglePluginEnabled(plugin.id);
+    if (!nextEnabled) {
+      setGateErrors((prev) => {
+        if (!prev[plugin.id]) return prev;
+        const next = { ...prev };
+        delete next[plugin.id];
+        return next;
+      });
+    }
     toastMessage.value = {
       text: nextEnabled
         ? `已啟用插件「${plugin.name}」`
@@ -597,6 +739,9 @@ export function PluginMarketplaceSection() {
             filteredPlugins.map((plugin) => {
               const installed = isPluginInstalled(plugin.id);
               const active = isPluginActive(plugin.id);
+              const isActivating = activatingPluginId === plugin.id;
+              const entitlement = entitlements[plugin.id];
+              const gateError = gateErrors[plugin.id];
               const isConfigOpen = expandedConfigPluginId === plugin.id;
               const pluginCfg = getPluginConfig(plugin.id);
               const hasSettings =
@@ -643,6 +788,17 @@ export function PluginMarketplaceSection() {
                           <MapPinIcon size={13} />
                           <span>{plugin.mountLocationHint}</span>
                         </div>
+
+                        {installed && plugin.requiresEntitlement && entitlement && (
+                          <div
+                            class="nraft-plugin-card__entitlement-row"
+                            data-testid={`plugin-entitlement-badge-${plugin.id}`}
+                          >
+                            <span class="nraft-plugin-card__badge">
+                              {formatEntitlementBadge(entitlement)}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -653,9 +809,12 @@ export function PluginMarketplaceSection() {
                           type="button"
                           data-testid={`plugin-install-btn-${plugin.id}`}
                           class="nraft-plugins-install-btn"
-                          onClick={() => handleInstall(plugin)}
+                          disabled={isActivating}
+                          onClick={() => {
+                            void handleInstall(plugin);
+                          }}
                         >
-                          安裝插件
+                          {isActivating ? '驗證授權中...' : '安裝插件'}
                         </button>
                       ) : (
                         <div class="nraft-plugin-card__installed-controls">
@@ -667,7 +826,10 @@ export function PluginMarketplaceSection() {
                               type="checkbox"
                               data-testid={`plugin-toggle-switch-${plugin.id}`}
                               checked={active}
-                              onChange={() => handleToggle(plugin)}
+                              disabled={isActivating}
+                              onChange={() => {
+                                void handleToggle(plugin);
+                              }}
                             />
                             <span class="nui-ios-slider" />
                           </label>
@@ -718,6 +880,29 @@ export function PluginMarketplaceSection() {
                       )}
                     </div>
                   </div>
+
+                  {/* 啟用資格守門失敗提示（402 / TRIAL_ALREADY_CLAIMED 等，附快速跳轉 AI BYOK 設定） */}
+                  {gateError && (
+                    <div
+                      class="nraft-plugins-error-banner"
+                      data-testid={`plugin-entitlement-error-${plugin.id}`}
+                      role="alert"
+                    >
+                      <AlertTriangleIcon size={14} />
+                      <span>{gateError.message}</span>
+                      <button
+                        type="button"
+                        class="nraft-settings-secondary-btn"
+                        data-testid={`plugin-entitlement-byok-btn-${plugin.id}`}
+                        onClick={() => {
+                          playUISound('click');
+                          settingsTargetMenu.value = 'ai';
+                        }}
+                      >
+                        前往設定 BYOK AI 金鑰
+                      </button>
+                    </div>
+                  )}
 
                   {/* 插件參數設定展開面板（展開時卡片以 .nraft-plugin-card--expanded 橫跨全欄） */}
                   {installed && isConfigOpen && hasSettings && (

@@ -4,7 +4,9 @@ import {
   openTabs,
   activeTabId,
   activeView,
+  activePluginId,
   activeFolderId,
+  activeTag,
   showWorkspaceMembersModal,
   showShareModal,
   showWorkspaceSettingsModal,
@@ -56,6 +58,8 @@ import {
   MessageSquareIcon,
   CheckIcon,
   ShareIcon,
+  SparklesIcon,
+  TrashIcon,
 } from '../Common/LineIcons';
 import { NotificationBell } from './NotificationPopover';
 
@@ -64,6 +68,7 @@ interface TabBarProps {
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
   onSelectDoc?: (docId: string) => void;
+  onNavigateFolder?: (folderId: string) => void;
 }
 
 // ──────────────────────────────────────────
@@ -78,8 +83,15 @@ export function BreadcrumbChevron() {
   );
 }
 
-export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewTab, onSelectDoc }: TabBarProps) {
+export function TabBar({
+  onSelectTab,
+  onCloseTab,
+  onNewTab: _onNewTab,
+  onSelectDoc,
+  onNavigateFolder,
+}: TabBarProps) {
   const tabs = openTabs.value;
+  const pluginTabs = tabs.filter((t) => t.type === 'plugin' && Boolean(t.pluginId));
   const currentId = activeTabId.value;
   const activeTab = tabs.find((t) => t.id === currentId);
   const isEditorMode = activeView.value === 'editor';
@@ -203,6 +215,36 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
     return workspaceMeta.value?.folders?.find((f) => f.id === folderId) || null;
   })();
 
+  // 手機端資料夾／標籤／垃圾桶／未分類子視圖頂欄搜尋膠囊顯示資訊
+  const mobileSubViewMeta = (() => {
+    if (!isMobile.value || !isExplorerMode || mobileExplorerView.value !== 'folder') {
+      return null;
+    }
+    const fId = activeFolderId.value || '';
+    if (fId.startsWith('tag:')) {
+      const tagName = fId.slice(4).trim() || (activeTag.value || '').trim();
+      if (tagName) {
+        return { kind: 'tag' as const, label: `#${tagName}` };
+      }
+    }
+    if (fId === 'trash') {
+      return { kind: 'trash' as const, label: '垃圾桶' };
+    }
+    if (fId === 'folder-root') {
+      return { kind: 'folder-root' as const, label: '未分類' };
+    }
+    if (currentFolder) {
+      return { kind: 'folder' as const, label: currentFolder.name, folder: currentFolder };
+    }
+    if (activeTag.value) {
+      const tagName = activeTag.value.trim();
+      if (tagName) {
+        return { kind: 'tag' as const, label: `#${tagName}` };
+      }
+    }
+    return null;
+  })();
+
   // 計算桌面／平板編輯模式下，下方文件內容區塊 (.nraft-editor-workspace) 相對於全寬頂欄的左右佔位偏移
   // 讓頂部麵包屑精準水平置中對齊於下方文件內容區塊中軸，並隨左右側邊欄展開／收起（D3: 68px Mini Rail + 6px = 74px）／拖曳即時同步
   const leftDocCanvasOffset = isDesktop.value
@@ -252,6 +294,75 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
     };
   })();
 
+  const handleBreadcrumbKeyDown = (
+    e: Pick<KeyboardEvent, 'key' | 'preventDefault'>,
+    action: () => void
+  ) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      action();
+    }
+  };
+
+  const handleNavigateAllDocs = () => {
+    activeTag.value = null;
+    clearBreadcrumbNavTarget();
+    docBreadcrumbs.value = [];
+    isSharedDocView.value = false;
+    if (onNavigateFolder) {
+      onNavigateFolder('all');
+      return;
+    }
+    onSelectTab({ id: 'tab-all', title: '所有文件', type: 'all' });
+    activeView.value = 'explorer';
+    activeFolderId.value = 'all';
+    activeTag.value = null;
+    activeTabId.value = 'tab-all';
+    if (typeof window !== 'undefined') {
+      window.location.hash = '';
+      localStorage.setItem('nraft_last_view', 'explorer');
+      localStorage.setItem('nraft_active_folder_id', 'all');
+      localStorage.removeItem('nraft_active_doc_id');
+    }
+  };
+
+  const handleNavigateFolder = (folderId: string) => {
+    activeTag.value = null;
+    clearBreadcrumbNavTarget();
+    docBreadcrumbs.value = [];
+    isSharedDocView.value = false;
+    if (onNavigateFolder) {
+      onNavigateFolder(folderId);
+      return;
+    }
+    activeView.value = 'explorer';
+    activeFolderId.value = folderId;
+    activeTabId.value = 'tab-all';
+    if (isMobile.value) {
+      mobileExplorerView.value = 'folder';
+    }
+    if (typeof window !== 'undefined') {
+      window.location.hash = `#folder=${folderId}`;
+      localStorage.setItem('nraft_last_view', 'explorer');
+      localStorage.setItem('nraft_active_folder_id', folderId);
+      localStorage.removeItem('nraft_active_doc_id');
+    }
+  };
+
+  const handleNavigateAncestorDoc = (targetDocId: string) => {
+    const cutIdx = docBreadcrumbs.value.findIndex((c) => c.id === targetDocId);
+    docBreadcrumbs.value =
+      cutIdx >= 0
+        ? dedupeBreadcrumbs(
+            docBreadcrumbs.value.slice(0, cutIdx),
+            targetDocId,
+            workspaceMeta.value?.docMeta
+          )
+        : [];
+    markBreadcrumbNavTarget(targetDocId);
+    onSelectDoc?.(targetDocId);
+  };
+
   const renderBreadcrumbNav = (centered: boolean) => (
     <nav
       aria-label="Breadcrumbs"
@@ -274,20 +385,12 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
     >
       {/* 1. 根層級：所有文件 */}
       <div
+        role="button"
+        tabIndex={0}
+        data-testid="breadcrumb-all-docs"
         class="nraft-breadcrumb-item"
-        onClick={() => {
-          onSelectTab({ id: 'tab-all', title: '所有文件', type: 'all' });
-          activeView.value = 'explorer';
-          activeFolderId.value = 'all';
-          clearBreadcrumbNavTarget();
-          docBreadcrumbs.value = [];
-          if (typeof window !== 'undefined') {
-            window.location.hash = '';
-            localStorage.setItem('nraft_last_view', 'explorer');
-            localStorage.setItem('nraft_active_folder_id', 'all');
-            localStorage.removeItem('nraft_active_doc_id');
-          }
-        }}
+        onClick={handleNavigateAllDocs}
+        onKeyDown={(e) => handleBreadcrumbKeyDown(e, handleNavigateAllDocs)}
         title="所有文件"
       >
         <span class="nraft-breadcrumb-item__icon">
@@ -301,19 +404,13 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
         <Fragment>
           <BreadcrumbChevron />
           <div
+            role="button"
+            tabIndex={0}
+            data-testid="breadcrumb-folder"
+            data-folder-id={currentFolder.id}
             class="nraft-breadcrumb-item"
-            onClick={() => {
-              activeView.value = 'explorer';
-              activeFolderId.value = currentFolder.id;
-              clearBreadcrumbNavTarget();
-              docBreadcrumbs.value = [];
-              if (typeof window !== 'undefined') {
-                window.location.hash = `#folder=${currentFolder.id}`;
-                localStorage.setItem('nraft_last_view', 'explorer');
-                localStorage.setItem('nraft_active_folder_id', currentFolder.id);
-                localStorage.removeItem('nraft_active_doc_id');
-              }
-            }}
+            onClick={() => handleNavigateFolder(currentFolder.id)}
+            onKeyDown={(e) => handleBreadcrumbKeyDown(e, () => handleNavigateFolder(currentFolder.id))}
             title={`資料夾: ${currentFolder.name}`}
           >
             <span class="nraft-breadcrumb-item__icon">
@@ -333,22 +430,13 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
         <Fragment key={crumb.id}>
           <BreadcrumbChevron />
           <div
+            role="button"
+            tabIndex={0}
+            data-testid={`breadcrumb-doc-${crumb.id}`}
             class="nraft-breadcrumb-item"
             title={crumb.title}
-            onClick={() => {
-              const targetDocId = crumb.id;
-              const cutIdx = docBreadcrumbs.value.findIndex((c) => c.id === targetDocId);
-              docBreadcrumbs.value =
-                cutIdx >= 0
-                  ? dedupeBreadcrumbs(
-                      docBreadcrumbs.value.slice(0, cutIdx),
-                      targetDocId,
-                      workspaceMeta.value?.docMeta
-                    )
-                  : [];
-              markBreadcrumbNavTarget(targetDocId);
-              onSelectDoc?.(targetDocId);
-            }}
+            onClick={() => handleNavigateAncestorDoc(crumb.id)}
+            onKeyDown={(e) => handleBreadcrumbKeyDown(e, () => handleNavigateAncestorDoc(crumb.id))}
           >
             <span class="nraft-breadcrumb-item__icon">
               <FileTextIcon size={15} />
@@ -387,7 +475,7 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
   );
 
   return (
-    <div class="nraft-tabbar">
+    <div class={isEditorMode && !isMobile.value ? 'nraft-tabbar nraft-tabbar--editor-centered' : 'nraft-tabbar'}>
       <div class="nraft-tabbar__left">
         {/* 手機端專屬左側導航：編輯器顯示 ‹ 返回 + 大綱目錄開關；子資料夾顯示 ‹ 返回首頁；其餘視圖顯示側邊欄抽屜開關 */}
         {isMobile.value ? (
@@ -434,6 +522,13 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
               data-testid="mobile-back-to-home-btn"
               onClick={() => {
                 mobileExplorerView.value = 'home';
+                activeTag.value = null;
+                if (
+                  activeFolderId.value.startsWith('tag:') ||
+                  activeFolderId.value === 'trash'
+                ) {
+                  activeFolderId.value = 'all';
+                }
               }}
             >
               <ChevronLeftIcon size={20} strokeWidth={2.1} />
@@ -461,6 +556,7 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
               class="nraft-tabbar__logo-btn"
               title="返回主界面 (所有文件)"
               onClick={() => {
+                activePluginId.value = null;
                 activeView.value = 'explorer';
                 activeFolderId.value = 'all';
                 let allTab = tabs.find((t) => t.type === 'all');
@@ -502,27 +598,80 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
           </Fragment>
         )}
 
-        {/* ──────── 1. 所有非編輯器瀏覽模式（所有文件、任務、日曆、圖譜、心智圖）：單層極簡置中搜尋 [ 🔍 開啟 ] ──────── */}
+        {/* ──────── 1. 所有非編輯器瀏覽模式（所有文件、任務、日曆、圖譜、心智圖、插件工作台）：單層極簡置中搜尋 [ 🔍 開啟 ] ──────── */}
         {!isEditorMode ? (
-          <div class={`nui-topbar-center ${isSearchFocused ? 'nui-topbar-center--focused' : ''}`}>
+          <Fragment>
+            {pluginTabs.length > 0 && (
+              <div
+                class="nraft-tabbar__plugin-tabs"
+                data-testid="tabbar-plugin-tabs"
+                role="tablist"
+                aria-label="已開啟的插件工作台分頁"
+              >
+                {pluginTabs.map((tab) => {
+                  const isPluginTabActive =
+                    activeView.value === 'plugin' && activePluginId.value === tab.pluginId;
+                  return (
+                    <div
+                      key={tab.id}
+                      class={`nraft-tabbar__plugin-tab ${isPluginTabActive ? 'is-active' : ''}`}
+                      data-testid={`tabbar-plugin-tab-${tab.pluginId}`}
+                      role="tab"
+                      aria-selected={isPluginTabActive}
+                    >
+                      <button
+                        type="button"
+                        class="nraft-tabbar__plugin-tab-btn"
+                        onClick={() => onSelectTab(tab)}
+                        title={tab.title}
+                      >
+                        <SparklesIcon size={13} />
+                        <span class="nraft-tabbar__plugin-tab-title">{tab.title}</span>
+                      </button>
+                      {tab.closable !== false && (
+                        <button
+                          type="button"
+                          class="nraft-tabbar__plugin-tab-close"
+                          data-testid={`tabbar-plugin-tab-close-${tab.pluginId}`}
+                          title={`關閉 ${tab.title}`}
+                          aria-label={`關閉 ${tab.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCloseTab(tab.id);
+                          }}
+                        >
+                          <CloseIcon size={11} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div class={`nui-topbar-center ${isSearchFocused ? 'nui-topbar-center--focused' : ''}`}>
             <div
               class={`nui-search-pill ${isSearchFocused ? 'nui-search-pill--focused' : ''}`}
               onClick={() => searchInputRef.current?.focus()}
               title="快速搜尋文件 (Cmd+K)"
             >
-              {isMobile.value && mobileExplorerView.value === 'folder' && currentFolder ? (
-                <FolderIcon icon={currentFolder.icon} color={currentFolder.color} size={15} class="search-lens" />
+              {mobileSubViewMeta?.kind === 'folder' ? (
+                <FolderIcon
+                  icon={mobileSubViewMeta.folder.icon}
+                  color={mobileSubViewMeta.folder.color}
+                  size={15}
+                  class="search-lens"
+                />
+              ) : mobileSubViewMeta?.kind === 'folder-root' ? (
+                <FolderIcon size={15} class="search-lens" />
+              ) : mobileSubViewMeta?.kind === 'trash' ? (
+                <TrashIcon size={15} class="search-lens" />
               ) : (
                 <SearchIcon size={15} class="search-lens" />
               )}
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder={
-                  isMobile.value && mobileExplorerView.value === 'folder' && currentFolder
-                    ? currentFolder.name
-                    : '開啟'
-                }
+                placeholder={mobileSubViewMeta ? mobileSubViewMeta.label : '開啟'}
                 value={searchQuery.value}
                 onFocus={() => {
                   if (quickOpenBlurTimerRef.current !== null) {
@@ -644,6 +793,7 @@ export function TabBar({ onSelectTab, onCloseTab: _onCloseTab, onNewTab: _onNewT
               </div>
             )}
           </div>
+          </Fragment>
         ) : (
           /* ──────── 2. 文件模式：手機端保留於左側流式區域，桌面／平板改於頂欄主層置中對齊下方文件內容區塊 ──────── */
           isMobile.value ? renderBreadcrumbNav(false) : null

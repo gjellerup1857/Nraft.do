@@ -67,7 +67,13 @@ import { LinkRenameModal } from './LinkRenameModal';
 import { CardStyleModal, CardStyleConfig } from './CardStyleModal';
 import { EditorPluginWidgetsBar } from './EditorPluginWidgetsBar';
 import { SlidesPresentationModal } from './SlidesPresentationModal';
-import { activeSlidesDoc, pendingAISkillPrompt } from '../../state/plugins';
+import {
+  activeSlidesDoc,
+  customPlugins,
+  getActiveBlockMarkPlugins,
+  installedPlugins,
+  pendingAISkillPrompt,
+} from '../../state/plugins';
 import { LocalDocStore } from '../../services/idb';
 import { ApiService } from '../../services/api';
 import {
@@ -104,11 +110,14 @@ import {
   sidebarCollapsed,
   editorLeftSidebarMode,
   customWorkspaceTags,
-  addWorkspaceTag,
   activeTaskInboxDocId,
   pendingJumpBlockId,
   docFindState,
 } from '../../state/ui';
+import {
+  reconcileDocTagsOnBlocksChange,
+  areTagListsEqual,
+} from '../../utils/inlineTags';
 import {
   applyDocumentFindHighlights,
   clearDocumentFindHighlights,
@@ -385,6 +394,140 @@ function replaceTriggerAtCursor(
   return raw;
 }
 
+const SLASH_SUPPORTED_BLOCK_TYPES = new Set<BlockType>([
+  'paragraph',
+  'heading',
+  'list',
+  'todo',
+  'quote',
+  'toggle',
+  'callout',
+]);
+
+/**
+ * 透過原生 DOM Range 精準擷取 contentEditable 容器內游標之前的純文字：
+ * 避免手機軟鍵盤（iOS Safari / Android Chrome）下 selection.focusNode 為 Element 時，
+ * 把子節點索引誤當成字元偏移量切片（textContent.slice(0, focusOffset)）導致漏抓 `/` 或 `／`。
+ */
+function serializeNodeWithLineBreaks(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.textContent || '';
+  }
+  if (node.nodeType === Node.ELEMENT_NODE && (node as Element).tagName === 'BR') {
+    return '\n';
+  }
+  let acc = '';
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    acc += serializeNodeWithLineBreaks(child);
+  }
+  return acc;
+}
+
+export function getTextBeforeCaretInEditable(
+  editableEl: HTMLElement | null,
+  selection: Selection | null
+): string {
+  if (!selection || !selection.focusNode) return '';
+  const focusNode = selection.focusNode;
+  const focusOffset = selection.focusOffset;
+
+  const anchorEl =
+    focusNode.nodeType === Node.ELEMENT_NODE
+      ? (focusNode as HTMLElement)
+      : focusNode.parentElement;
+  const resolvedEditable =
+    editableEl ||
+    (anchorEl?.closest?.('[contenteditable="true"], [contenteditable=""]') as HTMLElement | null);
+
+  if (resolvedEditable && resolvedEditable.contains(focusNode)) {
+    try {
+      const ownerDoc = resolvedEditable.ownerDocument || window.document;
+      const range = ownerDoc.createRange();
+      range.setStart(resolvedEditable, 0);
+      range.setEnd(focusNode, focusOffset);
+      const hasLineBreak = resolvedEditable.getElementsByTagName('br').length > 0;
+      const rangeText = hasLineBreak
+        ? serializeNodeWithLineBreaks(range.cloneContents())
+        : range.toString();
+      if (rangeText.length > 0 || focusOffset === 0) {
+        return rangeText;
+      }
+    } catch {
+      // 安全降級至節點層回退
+    }
+  }
+
+  if (focusNode.nodeType === Node.TEXT_NODE) {
+    return (focusNode.textContent || '').slice(0, focusOffset);
+  }
+  if (focusNode.nodeType === Node.ELEMENT_NODE) {
+    let acc = '';
+    const childCount = Math.min(focusOffset, focusNode.childNodes.length);
+    for (let i = 0; i < childCount; i++) {
+      acc += serializeNodeWithLineBreaks(focusNode.childNodes[i]);
+    }
+    return acc;
+  }
+  return (focusNode.textContent || '').slice(0, focusOffset);
+}
+
+/**
+ * 精準移除 Slash 指令觸發詞（僅移除該次觸發的 `/`、`／` 或 `/+...`、`／+...` 字面），
+ * 絕不以貪婪正則誤刪游標後方既有中文／英文正文，並避開網址中的 `://`、`//` 與 `／／`
+ */
+export function stripSlashTriggerFromContent(
+  content: string,
+  cursorOffset: number | undefined,
+  query: string
+): string {
+  const raw = content || '';
+  if (!raw) return '';
+
+  const q = query || '';
+  const triggerCandidates = [`/${q}`, `／${q}`];
+  const hasValidOffset =
+    typeof cursorOffset === 'number' && cursorOffset >= 0 && cursorOffset <= raw.length;
+
+  if (hasValidOffset) {
+    const before = raw.slice(0, cursorOffset);
+    const after = raw.slice(cursorOffset);
+    for (const triggerLiteral of triggerCandidates) {
+      if (before.endsWith(triggerLiteral)) {
+        return `${before.slice(0, before.length - triggerLiteral.length)}${after}`;
+      }
+    }
+  }
+
+  // Fallback：當游標偏移未取得或與序列化長度略有偏差時，僅精準移除最後一次觸發字面
+  if (q) {
+    let bestIdx = -1;
+    let bestLen = 0;
+    for (const triggerLiteral of triggerCandidates) {
+      const idx = raw.lastIndexOf(triggerLiteral);
+      if (idx > bestIdx) {
+        bestIdx = idx;
+        bestLen = triggerLiteral.length;
+      }
+    }
+    if (bestIdx !== -1) {
+      return `${raw.slice(0, bestIdx)}${raw.slice(bestIdx + bestLen)}`;
+    }
+    return raw;
+  }
+
+  // 單獨 `/` 或 `／` 觸發：從右往左找最後一個獨立斜線（排除 https://、http://、// 與 ／／）
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const ch = raw[i];
+    if (ch !== '/' && ch !== '／') continue;
+    const prev = i > 0 ? raw[i - 1] : '';
+    const next = i + 1 < raw.length ? raw[i + 1] : '';
+    if (prev === ':' || prev === '/' || prev === '／' || next === '/' || next === '／') continue;
+    return `${raw.slice(0, i)}${raw.slice(i + 1)}`;
+  }
+
+  return raw;
+}
+
 export function BlockEditor({
   document,
   allDocs,
@@ -488,6 +631,7 @@ export function BlockEditor({
     document.fullWidth ?? document.pageStyle?.fullWidth ?? false
   );
   const [docTags, setDocTags] = useState<string[]>(document.tags || []);
+  const docTagsRef = useRef<string[]>(document.tags || []);
   const [dailyTasksCollapsed, setDailyTasksCollapsed] = useState<boolean>(false);
   const dailyActionBusyRef = useRef<boolean>(false);
 
@@ -511,28 +655,171 @@ export function BlockEditor({
   }>({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
   const slashStateRef = useRef(slashState);
   slashStateRef.current = slashState;
+  const isEditorComposingRef = useRef<boolean>(false);
+  const interactingWithSlashMenuRef = useRef<boolean>(false);
+  const slashMenuInteractTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 嚴格判定游標前是否剛輸入獨立「/」（排除網址 https://、// 以及已在 / 後輸入任何其他字元）
-  const isBareSlashBeforeCaret = (textBeforeCursor: string): boolean =>
-    /(?:^|[^:/])\/$/.test(textBeforeCursor);
+  // 嚴格判定游標前是否剛輸入獨立「/」「／」或已啟用區塊標記插件之「/+...」「／+...」指令（排除網址 https://、http:/、//、／／ 與一般 /文字）
+  const extractSlashTrigger = (textBeforeCursor: string): { query: string } | null => {
+    if (/(?:^|[^:/／])[\/／]$/.test(textBeforeCursor)) {
+      return { query: '' };
+    }
+    const plusMatch = textBeforeCursor.match(/(?:^|[^:/／])[\/／](\+[^\s/／]*)$/);
+    if (plusMatch && getActiveBlockMarkPlugins().length > 0) {
+      return { query: plusMatch[1] };
+    }
+    return null;
+  };
 
   const closeSlashMenuIfOpen = useCallback(() => {
+    if (slashMenuInteractTimerRef.current) {
+      clearTimeout(slashMenuInteractTimerRef.current);
+      slashMenuInteractTimerRef.current = null;
+    }
+    interactingWithSlashMenuRef.current = false;
     if (slashStateRef.current.visible) {
       setSlashState((s) => (s.visible ? { ...s, visible: false, query: '' } : s));
     }
   }, []);
 
-  // 當 Slash 選單開啟時，若點擊選單外部或游標移離「/」後位置，立即關閉選單（採 useLayoutEffect 同步掛載，消除 RAF 16ms 空窗）
-  useLayoutEffect(() => {
-    if (!slashState.visible) return;
+  const markSlashMenuInteraction = useCallback(() => {
+    interactingWithSlashMenuRef.current = true;
+    if (slashMenuInteractTimerRef.current) {
+      clearTimeout(slashMenuInteractTimerRef.current);
+    }
+    slashMenuInteractTimerRef.current = setTimeout(() => {
+      interactingWithSlashMenuRef.current = false;
+      slashMenuInteractTimerRef.current = null;
+    }, 400);
+  }, []);
 
-    const handleOutsideMouseDown = (ev: MouseEvent) => {
+  const handleBlocksCompositionStart = useCallback(() => {
+    isEditorComposingRef.current = true;
+    closeSlashMenuIfOpen();
+  }, [closeSlashMenuIfOpen]);
+
+  const handleBlocksCompositionEnd = useCallback(() => {
+    isEditorComposingRef.current = false;
+  }, []);
+
+  // Capture 階段優先追蹤編輯器 IME 組字狀態：確保 compositionend 在子元件 BlockItem 呼叫 handleUpdateBlock 前已將旗標復位
+  useLayoutEffect(() => {
+    const container = blocksContainerRef.current;
+    isEditorComposingRef.current = false;
+    if (!container) return;
+
+    const onCaptureCompositionStart = () => {
+      isEditorComposingRef.current = true;
+      closeSlashMenuIfOpen();
+    };
+    const onCaptureCompositionEnd = () => {
+      isEditorComposingRef.current = false;
+    };
+
+    container.addEventListener('compositionstart', onCaptureCompositionStart, true);
+    container.addEventListener('compositionend', onCaptureCompositionEnd, true);
+    return () => {
+      container.removeEventListener('compositionstart', onCaptureCompositionStart, true);
+      container.removeEventListener('compositionend', onCaptureCompositionEnd, true);
+      isEditorComposingRef.current = false;
+    };
+  }, [document.id, closeSlashMenuIfOpen]);
+
+  const resolveSlashCaretCoords = (
+    selection: Selection | null,
+    fallbackEl: HTMLElement | null
+  ): { x: number; y: number } => {
+    if (selection && selection.rangeCount > 0) {
+      try {
+        const range = selection.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        if (rect && (rect.left > 0 || rect.bottom > 0 || rect.width > 0 || rect.height > 0)) {
+          return { x: rect.left, y: rect.bottom + 6 };
+        }
+        const clientRects = range.getClientRects?.();
+        if (clientRects && clientRects.length > 0) {
+          const firstRect = clientRects[0];
+          if (
+            firstRect &&
+            (firstRect.left > 0 || firstRect.bottom > 0 || firstRect.width > 0 || firstRect.height > 0)
+          ) {
+            return { x: firstRect.left, y: firstRect.bottom + 6 };
+          }
+        }
+      } catch {
+        // 游標 Range 異常時安全回退至元素外框
+      }
+    }
+    if (fallbackEl && typeof fallbackEl.getBoundingClientRect === 'function') {
+      const elRect = fallbackEl.getBoundingClientRect();
+      if (elRect.left > 0 || elRect.bottom > 0 || elRect.width > 0 || elRect.height > 0) {
+        return { x: elRect.left, y: elRect.bottom + 6 };
+      }
+    }
+    return { x: 16, y: 80 };
+  };
+
+  const openOrUpdateSlashMenu = (
+    blockIndex: number,
+    query: string,
+    selection: Selection | null,
+    fallbackEl: HTMLElement | null
+  ) => {
+    const coords = resolveSlashCaretCoords(selection, fallbackEl);
+    const cursorOffset = selection ? computeCaretMarkdownOffset(selection, fallbackEl) : undefined;
+    const cur = slashStateRef.current;
+
+    if (cur.visible && cur.blockIndex === blockIndex && cur.query === query) {
+      const sameOffset = cursorOffset === undefined || cursorOffset === cur.cursorOffset;
+      const sameCoords =
+        Math.abs(coords.x - cur.coords.x) <= 1 && Math.abs(coords.y - cur.coords.y) <= 1;
+      if (sameOffset && sameCoords) {
+        return;
+      }
+      setSlashState((s) =>
+        s.visible && s.blockIndex === blockIndex && s.query === query
+          ? {
+              ...s,
+              coords,
+              cursorOffset: cursorOffset !== undefined ? cursorOffset : s.cursorOffset,
+            }
+          : s
+      );
+      return;
+    }
+
+    setSlashState({
+      visible: true,
+      blockIndex,
+      query,
+      coords,
+      cursorOffset,
+    });
+  };
+
+  // 當 Slash 選單開啟時，若點擊選單外部或游標移離「/」「／」或「/+...」位置，立即關閉選單（採 useLayoutEffect 同步掛載，消除 RAF 16ms 空窗）
+  useLayoutEffect(() => {
+    if (!slashState.visible) {
+      if (slashMenuInteractTimerRef.current) {
+        clearTimeout(slashMenuInteractTimerRef.current);
+        slashMenuInteractTimerRef.current = null;
+      }
+      interactingWithSlashMenuRef.current = false;
+      return;
+    }
+
+    const handleOutsidePointerOrMouseDown = (ev: Event) => {
       const target = ev.target as HTMLElement | null;
-      if (target?.closest?.('.nraft-slash-menu')) return;
+      if (target?.closest?.('.nraft-slash-menu')) {
+        // 觸控／點擊落於選單內部：建立短暫保護旗標，避免緊接著觸發的 blur / selectionchange 在 click 到達前搶先關閉選單
+        markSlashMenuInteraction();
+        return;
+      }
       closeSlashMenuIfOpen();
     };
 
     const handleSlashSelectionChange = () => {
+      if (interactingWithSlashMenuRef.current) return;
       const sel = window.getSelection();
       if (!sel || !sel.focusNode) return;
       if (blocksContainerRef.current && !blocksContainerRef.current.contains(sel.focusNode)) {
@@ -542,19 +829,31 @@ export function BlockEditor({
         closeSlashMenuIfOpen();
         return;
       }
-      const textBefore = sel.focusNode.textContent?.slice(0, sel.focusOffset) || '';
-      if (!isBareSlashBeforeCaret(textBefore)) {
+      const focusEl =
+        sel.focusNode.nodeType === Node.ELEMENT_NODE
+          ? (sel.focusNode as HTMLElement)
+          : sel.focusNode.parentElement;
+      const editableEl = focusEl?.closest?.('[contenteditable="true"], [contenteditable=""]') as HTMLElement | null;
+      const textBefore = getTextBeforeCaretInEditable(editableEl, sel);
+      if (!extractSlashTrigger(textBefore)) {
         closeSlashMenuIfOpen();
       }
     };
 
-    window.document.addEventListener('mousedown', handleOutsideMouseDown, true);
+    window.document.addEventListener('pointerdown', handleOutsidePointerOrMouseDown, true);
+    window.document.addEventListener('mousedown', handleOutsidePointerOrMouseDown, true);
     window.document.addEventListener('selectionchange', handleSlashSelectionChange);
     return () => {
-      window.document.removeEventListener('mousedown', handleOutsideMouseDown, true);
+      window.document.removeEventListener('pointerdown', handleOutsidePointerOrMouseDown, true);
+      window.document.removeEventListener('mousedown', handleOutsidePointerOrMouseDown, true);
       window.document.removeEventListener('selectionchange', handleSlashSelectionChange);
+      if (slashMenuInteractTimerRef.current) {
+        clearTimeout(slashMenuInteractTimerRef.current);
+        slashMenuInteractTimerRef.current = null;
+      }
+      interactingWithSlashMenuRef.current = false;
     };
-  }, [slashState.visible, closeSlashMenuIfOpen]);
+  }, [slashState.visible, closeSlashMenuIfOpen, markSlashMenuInteraction]);
 
   // 反白文字浮動氣泡工具列狀態 (對標 Nraft Floating Selection Toolbar)
   const [bubbleCoords, setBubbleCoords] = useState<{ x: number; y: number } | null>(null);
@@ -902,7 +1201,9 @@ export function BlockEditor({
       docFont: nextFont,
       docFullWidth: nextFullWidth,
     };
-    setDocTags(document.tags || []);
+    const initialTags = Array.isArray(document.tags) ? document.tags : [];
+    docTagsRef.current = initialTags;
+    setDocTags(initialTags);
 
     return () => {
       flushPendingSave();
@@ -929,6 +1230,16 @@ export function BlockEditor({
         setBlocks(normalizedExternal);
       }
     }
+    if (Array.isArray(document.tags) && !areTagListsEqual(document.tags, docTagsRef.current)) {
+      const normalizedDocBlocks =
+        Array.isArray(document.blocks) && document.blocks.length > 0
+          ? normalizeAndSyncBlocks(document.blocks)
+          : [{ id: 'blk-1', type: 'paragraph' as BlockType, content: '' }];
+      if (areBlocksSemanticallyEqual(normalizedDocBlocks, blocksRef.current)) {
+        docTagsRef.current = document.tags;
+        setDocTags(document.tags);
+      }
+    }
     if (
       typeof document.title === 'string' &&
       document.title !== lastSyncedTitleRef.current
@@ -940,7 +1251,7 @@ export function BlockEditor({
         setDocTitle(document.title);
       }
     }
-  }, [document.blocks, document.title]);
+  }, [document.blocks, document.title, document.tags]);
 
   // 判斷目前原生 Selection 是否為「單一編輯區塊內的有效文字反白」（明確排除直接選取整個區塊與跨區塊選取）
   const resolveInlineSelectionCoords = (): { coords: { x: number; y: number }; blockIndex: number } | null => {
@@ -1643,6 +1954,18 @@ export function BlockEditor({
     // 節流同步至全域 currentDoc Signal：連續打字時避免每敲一鍵就觸發整個 App / TabBar / OutlineSidebar 整樹同步重繪；
     // 結構性操作（增刪區塊、切換類型、Undo/Redo、樣式變更、或將大綱標題清空）立即同步，其餘一般打字於 160ms 後同步大綱與麵包屑
     const prevDocBlocks = currentDoc.value?.id === scheduledDocId ? currentDoc.value.blocks : null;
+    const prevBlocksForTags = prevDocBlocks || latestDocRef.current.blocks || [];
+    const resolvedDocTags = reconcileDocTagsOnBlocksChange(
+      docTagsRef.current,
+      prevBlocksForTags,
+      newBlocks
+    );
+    const tagsChanged = !areTagListsEqual(docTagsRef.current, resolvedDocTags);
+    if (tagsChanged) {
+      docTagsRef.current = resolvedDocTags;
+      setDocTags(resolvedDocTags);
+    }
+
     const blockCountChanged = Boolean(prevDocBlocks && prevDocBlocks.length !== newBlocks.length);
     const headingEmptied = Boolean(
       prevDocBlocks &&
@@ -1660,6 +1983,7 @@ export function BlockEditor({
           ...currentDoc.value,
           title: finalImmediateTitle,
           blocks: newBlocks,
+          tags: resolvedDocTags,
         };
       }
     };
@@ -1672,6 +1996,7 @@ export function BlockEditor({
       options?.immediateSave ||
       blockCountChanged ||
       headingEmptied ||
+      tagsChanged ||
       taskOverrides ||
       styleOverrides
     ) {
@@ -1687,7 +2012,6 @@ export function BlockEditor({
 
     const scheduledDocSnapshot = latestDocRef.current;
     const scheduledStyleSnapshot = { ...docStyleRef.current };
-    const scheduledDocTags = [...docTags];
     const scheduledTaskState = {
       isTask,
       taskChecked,
@@ -1711,19 +2035,7 @@ export function BlockEditor({
         return;
       }
       const now = Date.now();
-      // 自動掃描內文所有 #標籤
-      const extractedTags = new Set<string>(scheduledDocTags);
-      const hashRegex = /(?:^|\s)#([^\s#@<>"'&]+)/g;
-      for (const blk of newBlocks) {
-        let m: RegExpExecArray | null;
-        while ((m = hashRegex.exec(blk.content || '')) !== null) {
-          if (m[1]) {
-            extractedTags.add(m[1].trim());
-            addWorkspaceTag(m[1].trim());
-          }
-        }
-      }
-      const mergedTags = Array.from(extractedTags);
+      const mergedTags = resolvedDocTags;
 
       const finalSavedTitle = newTitle.trim() ? newTitle : '未命名頁面';
       const latestStyle = isSameActiveDoc ? docStyleRef.current : scheduledStyleSnapshot;
@@ -1978,16 +2290,77 @@ export function BlockEditor({
       return;
     }
 
-    // 若 Slash 選單開啟中且使用者在「/」後繼續輸入內容（含 IME 上屏或刪除 /），立刻關閉快速選單
+    // Slash 選單同步與開啟（打通手機軟鍵盤 input / compositionend 路徑，並於非觸發文字或組字中立即關閉）
+    const targetRowForSlash = findBlockRowElement(index);
+    const editableElForSlash = (targetRowForSlash?.querySelector('[contenteditable="true"]') ||
+      targetRowForSlash?.querySelector('.nraft-block-item__content [contenteditable]')) as HTMLElement | null;
+    const selForSlash = window.getSelection();
+
     if (slashStateRef.current.visible) {
-      const sel = window.getSelection();
-      const textBefore =
-        sel && sel.focusNode ? sel.focusNode.textContent?.slice(0, sel.focusOffset) || '' : content;
-      if (
-        slashStateRef.current.blockIndex !== index ||
-        !isBareSlashBeforeCaret(textBefore)
-      ) {
-        closeSlashMenuIfOpen();
+      if (!interactingWithSlashMenuRef.current) {
+        const hasFocusInEditable = Boolean(
+          selForSlash?.focusNode &&
+            (!editableElForSlash || editableElForSlash.contains(selForSlash.focusNode))
+        );
+        const textBefore = hasFocusInEditable
+          ? getTextBeforeCaretInEditable(editableElForSlash, selForSlash)
+          : content;
+        const slashTrigger = extractSlashTrigger(textBefore);
+        if (
+          isEditorComposingRef.current ||
+          slashStateRef.current.blockIndex !== index ||
+          !slashTrigger
+        ) {
+          closeSlashMenuIfOpen();
+        } else {
+          const nextCursorOffset =
+            hasFocusInEditable && selForSlash
+              ? computeCaretMarkdownOffset(selForSlash, editableElForSlash)
+              : undefined;
+          if (
+            slashTrigger.query !== slashStateRef.current.query ||
+            (nextCursorOffset !== undefined && nextCursorOffset !== slashStateRef.current.cursorOffset)
+          ) {
+            setSlashState((s) =>
+              s.visible
+                ? {
+                    ...s,
+                    query: slashTrigger.query,
+                    cursorOffset: nextCursorOffset !== undefined ? nextCursorOffset : s.cursorOffset,
+                  }
+                : s
+            );
+          }
+        }
+      }
+    } else if (
+      !isStructuralChange &&
+      !isReadOnly &&
+      !previewSnapshot.value &&
+      !isEditorComposingRef.current &&
+      SLASH_SUPPORTED_BLOCK_TYPES.has(targetBlock.type) &&
+      editableElForSlash
+    ) {
+      const activeEl = window.document.activeElement as HTMLElement | null;
+      const isDirectlyFocused =
+        activeEl === editableElForSlash ||
+        Boolean(activeEl && editableElForSlash.contains(activeEl));
+      const isBodyFallbackFocused =
+        (!activeEl ||
+          activeEl === window.document.body ||
+          activeEl === window.document.documentElement) &&
+        Boolean(selForSlash?.focusNode && editableElForSlash.contains(selForSlash.focusNode));
+      const isSelectionCollapsed = !selForSlash || selForSlash.isCollapsed;
+
+      if ((isDirectlyFocused || isBodyFallbackFocused) && isSelectionCollapsed) {
+        const textBefore =
+          selForSlash && selForSlash.focusNode
+            ? getTextBeforeCaretInEditable(editableElForSlash, selForSlash)
+            : content;
+        const slashTrigger = extractSlashTrigger(textBefore);
+        if (slashTrigger) {
+          openOrUpdateSlashMenu(index, slashTrigger.query, selForSlash, editableElForSlash);
+        }
       }
     }
 
@@ -2394,6 +2767,7 @@ export function BlockEditor({
         content: '',
       };
       cleanupOrphanSubDocs(blocks, [emptyBlock]);
+      blocksRef.current = [emptyBlock];
       setBlocks([emptyBlock]);
       setSelectedBlockIndices(new Set());
       setCurrentSelectedBlockIdx(0);
@@ -2406,6 +2780,7 @@ export function BlockEditor({
 
     const normalized = normalizeAndSyncBlocks(remaining);
     cleanupOrphanSubDocs(blocks, normalized);
+    blocksRef.current = normalized;
     setBlocks(normalized);
     setSelectedBlockIndices(new Set());
 
@@ -3046,12 +3421,44 @@ export function BlockEditor({
     }
   };
 
-  // 鍵盤輸入監聽：同時支援 @ 與 [[ 關聯觸發，以及 / Slash 選單
+  // 鍵盤輸入監聽：同時支援 @ 與 [[ 關聯觸發，以及 /、／ Slash 選單
   // 效能優化：IME 組字期間早退；僅於真正命中觸發語法時才執行 DOM Range 複製與 Markdown 偏移計算
   const handleKeyUp = (e: KeyboardEvent, index: number) => {
-    if (e.isComposing || (e as any).nativeEvent?.isComposing || e.keyCode === 229) {
+    const isActivelyComposing = Boolean(
+      e.isComposing || (e as any).nativeEvent?.isComposing || isEditorComposingRef.current
+    );
+    if (isActivelyComposing) {
       // 使用者在輸入「/」後立即進入中文/日韓 IME 組字，視同已開始輸入後續內容，立刻關閉快速選單避免殘留遮擋
       closeSlashMenuIfOpen();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      closeSlashMenuIfOpen();
+      return;
+    }
+
+    // Android Gboard / Samsung 等軟鍵盤於非組字狀態下亦會在 input 後補發 keyup(Unidentified, 229)；
+    // 不可無條件秒關剛由 handleUpdateBlock 開啟的選單，改依當前游標前實際文字決定
+    if (e.keyCode === 229) {
+      const sel229 = window.getSelection();
+      if (!sel229 || !sel229.focusNode) return;
+      const targetEl229 = (e.currentTarget || e.target) as HTMLElement | null;
+      if (!sel229.isCollapsed || (targetEl229 && !targetEl229.contains(sel229.focusNode))) {
+        closeSlashMenuIfOpen();
+        return;
+      }
+      const textBefore229 = getTextBeforeCaretInEditable(targetEl229, sel229);
+      const trigger229 = extractSlashTrigger(textBefore229);
+      if (!trigger229) {
+        closeSlashMenuIfOpen();
+      } else if (
+        !slashStateRef.current.visible ||
+        slashStateRef.current.blockIndex !== index ||
+        slashStateRef.current.query !== trigger229.query
+      ) {
+        openOrUpdateSlashMenu(index, trigger229.query, sel229, targetEl229);
+      }
       return;
     }
 
@@ -3067,7 +3474,12 @@ export function BlockEditor({
     const selection = window.getSelection();
     if (!selection || !selection.focusNode) return;
 
-    const textBeforeCursor = selection.focusNode.textContent?.slice(0, selection.focusOffset) || '';
+    const targetEl = (e.currentTarget || e.target) as HTMLElement | null;
+    if (!selection.isCollapsed || (targetEl && !targetEl.contains(selection.focusNode))) {
+      closeSlashMenuIfOpen();
+      return;
+    }
+    const textBeforeCursor = getTextBeforeCaretInEditable(targetEl, selection);
 
     // 1. 偵測 @+文字 或 [[+文字 或 #+文字 雙向關聯與標籤彈窗
     // 注意：單純打 @ 不彈窗，必須打 @+文字 (至少 1 個非空白字元) 才彈出符合文字的相關文件
@@ -3075,32 +3487,16 @@ export function BlockEditor({
     const bracketMatch = textBeforeCursor.match(/\[\[([^\[\]]+)$/);
     const hashMatch = textBeforeCursor.match(/(?:^|\s)#([^\s#@]+)$/);
 
-    const resolveCaretCoords = (range: Range): { x: number; y: number } => {
-      const rect = range.getBoundingClientRect();
-      if (rect && (rect.left > 0 || rect.bottom > 0 || rect.width > 0 || rect.height > 0)) {
-        return { x: rect.left, y: rect.bottom + 6 };
-      }
-      const targetEl = (e.currentTarget || e.target) as HTMLElement | null;
-      if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
-        const elRect = targetEl.getBoundingClientRect();
-        if (elRect.left > 0 || elRect.bottom > 0) {
-          return { x: elRect.left, y: elRect.bottom + 6 };
-        }
-      }
-      return { x: rect.left, y: rect.bottom + 6 };
-    };
-
     if (hashMatch) {
       closeSlashMenuIfOpen();
       const query = hashMatch[1];
-      const range = selection.getRangeAt(0);
-      const cursorOffset = computeCaretMarkdownOffset(selection, (e.currentTarget || e.target) as HTMLElement | null);
+      const cursorOffset = computeCaretMarkdownOffset(selection, targetEl);
       setMentionState({
         visible: true,
         blockIndex: index,
         triggerPrefix: '#',
         query,
-        coords: resolveCaretCoords(range),
+        coords: resolveSlashCaretCoords(selection, targetEl),
         cursorOffset,
       });
       return;
@@ -3108,14 +3504,13 @@ export function BlockEditor({
       closeSlashMenuIfOpen();
       const isBracket = !!bracketMatch;
       const query = isBracket ? bracketMatch![1] : atMatch![1];
-      const range = selection.getRangeAt(0);
-      const cursorOffset = computeCaretMarkdownOffset(selection, (e.currentTarget || e.target) as HTMLElement | null);
+      const cursorOffset = computeCaretMarkdownOffset(selection, targetEl);
       setMentionState({
         visible: true,
         blockIndex: index,
         triggerPrefix: isBracket ? '[[' : '@',
         query,
-        coords: resolveCaretCoords(range),
+        coords: resolveSlashCaretCoords(selection, targetEl),
         cursorOffset,
       });
       return;
@@ -3125,17 +3520,10 @@ export function BlockEditor({
       }
     }
 
-    // 2. 偵測 / Slash 指令：僅在游標正前方為獨立「/」時顯示；一旦在「/」後輸入任何其他內容即刻關閉
-    if (isBareSlashBeforeCaret(textBeforeCursor)) {
-      const range = selection.getRangeAt(0);
-      const cursorOffset = computeCaretMarkdownOffset(selection, (e.currentTarget || e.target) as HTMLElement | null);
-      setSlashState({
-        visible: true,
-        blockIndex: index,
-        query: '',
-        coords: resolveCaretCoords(range),
-        cursorOffset,
-      });
+    // 2. 偵測 / 與全形 ／ Slash 指令：支援獨立「/」「／」與已啟用區塊標記插件之「/+...」「／+...」指令；輸入一般字元時即刻關閉
+    const slashTrigger = extractSlashTrigger(textBeforeCursor);
+    if (slashTrigger) {
+      openOrUpdateSlashMenu(index, slashTrigger.query, selection, targetEl);
     } else {
       closeSlashMenuIfOpen();
     }
@@ -4621,32 +5009,132 @@ export function BlockEditor({
     setBubbleRefreshTick((t) => t + 1);
   };
 
+  // 計算當前工作區已啟用且支援通用區塊標記協議（N-5）的插件清單
+  const installedPluginsSnapshot = installedPlugins.value;
+  const customPluginsSnapshot = customPlugins.value;
+  const activeMarkPlugins = useMemo(
+    () =>
+      getActiveBlockMarkPlugins().map((p) => ({
+        id: p.id,
+        name: p.name,
+        label: p.blockMarkLabel || p.name,
+      })),
+    [installedPluginsSnapshot, customPluginsSnapshot]
+  );
+
+  // 同步計算區塊內容指紋供 Block.meta.pluginMarks[pluginId].contentHash 寫入
+  const computeBlockMarkContentHash = (blk: Block): string => {
+    const raw = `${blk.type}|${blk.content || ''}|${blk.meta?.url || ''}|${blk.meta?.fileName || ''}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ch + (i & 0xff);
+      h2 = Math.imul(h2, 0x01000193);
+    }
+    return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  };
+
+  // 切換指定區塊的插件標記（新增寫入 markedAt + contentHash；取消時徹底清除空鍵零殘留）
+  const handleToggleBlockPluginMark = (
+    blockId: string,
+    pluginId: string,
+    overrideContent?: string
+  ) => {
+    if (isReadOnly || !blockId || !pluginId) return;
+    const latestBlocks = blocksRef.current;
+    const idx = latestBlocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return;
+
+    pushUndoState();
+    const target = latestBlocks[idx];
+    const nextContent = overrideContent !== undefined ? overrideContent : target.content;
+    const nextMeta: Record<string, any> = { ...(target.meta || {}) };
+    const nextMarks: Record<string, { markedAt: number; contentHash?: string }> = {
+      ...(nextMeta.pluginMarks || {}),
+    };
+    const wasMarked = Boolean(nextMarks[pluginId]);
+    if (wasMarked) {
+      delete nextMarks[pluginId];
+      if (Object.keys(nextMarks).length === 0) {
+        delete nextMeta.pluginMarks;
+      } else {
+        nextMeta.pluginMarks = nextMarks;
+      }
+    } else {
+      const candidateBlock: Block = { ...target, content: nextContent };
+      nextMarks[pluginId] = {
+        markedAt: Date.now(),
+        contentHash: computeBlockMarkContentHash(candidateBlock),
+      };
+      nextMeta.pluginMarks = nextMarks;
+    }
+
+    const updated = [...latestBlocks];
+    updated[idx] = {
+      ...target,
+      content: nextContent,
+      meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+    };
+    blocksRef.current = updated;
+    setBlocks(updated);
+    // 標記切換後立即同步並落盤，避免使用者立刻切往插件工作台時後端掃描到舊版或空內容
+    triggerAutoSave(docTitleRef.current, updated, undefined, undefined, {
+      immediateCurrentDocSync: true,
+      immediateSave: true,
+    });
+
+    const matchedPlugin = activeMarkPlugins.find((p) => p.id === pluginId);
+    const pluginLabel = matchedPlugin?.label || matchedPlugin?.name || pluginId;
+    toastMessage.value = {
+      text: wasMarked
+        ? `已取消「${pluginLabel}」標記`
+        : `已標記此區塊至「${pluginLabel}」`,
+    };
+  };
+
   // 選擇 Slash 項目時的轉換動作
   const handleSelectSlashItem = async (item: SlashMenuItem) => {
-    const { blockIndex, query, cursorOffset } = slashState;
-    if (blockIndex === -1 || blockIndex >= blocks.length) return;
+    const { blockIndex, query, cursorOffset } = slashStateRef.current;
+    const latestBlocks = blocksRef.current;
+    if (blockIndex === -1 || blockIndex >= latestBlocks.length) return;
 
-    const currentBlock = blocks[blockIndex];
-    // 基於游標偏移量清除句中或句尾觸發的 / 關鍵字，保留游標後方文字
-    const cleanedContent = replaceTriggerAtCursor(
+    const currentBlock = latestBlocks[blockIndex];
+    const sel = window.getSelection();
+    const resolvedCursorOffset =
+      cursorOffset !== undefined
+        ? cursorOffset
+        : sel
+          ? computeCaretMarkdownOffset(sel)
+          : undefined;
+
+    // 精準清除觸發的 / 或 /+... 關鍵字，完整保留游標前後正文（杜絕誤刪句首／句中中文原文）
+    const cleanedContent = stripSlashTriggerFromContent(
       currentBlock.content,
-      cursorOffset,
-      /\/([^/\s]*)$/,
-      () => '',
-      `/${query}`
+      resolvedCursorOffset,
+      query
     )
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
 
+    if (item.pluginAction === 'mark_block' && item.pluginId) {
+      handleToggleBlockPluginMark(currentBlock.id, item.pluginId, cleanedContent);
+      setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
+      return;
+    }
+
     if (item.pluginAction === 'slides') {
       pushUndoState();
-      const updated = [...blocks];
+      const updated = [...latestBlocks];
       updated[blockIndex] = { ...currentBlock, content: cleanedContent };
+      blocksRef.current = updated;
       setBlocks(updated);
-      triggerAutoSave(docTitle, updated);
+      triggerAutoSave(docTitleRef.current, updated);
       activeSlidesDoc.value = {
         ...document,
-        title: docTitle,
+        title: docTitleRef.current,
         blocks: updated,
       };
       setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
@@ -4655,10 +5143,11 @@ export function BlockEditor({
 
     if (item.pluginAction === 'ai_skill') {
       pushUndoState();
-      const updated = [...blocks];
+      const updated = [...latestBlocks];
       updated[blockIndex] = { ...currentBlock, content: cleanedContent };
+      blocksRef.current = updated;
       setBlocks(updated);
-      triggerAutoSave(docTitle, updated);
+      triggerAutoSave(docTitleRef.current, updated);
       pendingAISkillPrompt.value = {
         id: item.id,
         label: item.aiSkillLabel || item.title,
@@ -4675,7 +5164,7 @@ export function BlockEditor({
         ...JSON.parse(JSON.stringify(b)),
         id: `blk-plg-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
       }));
-      const updated = [...blocks];
+      const updated = [...latestBlocks];
       if (!cleanedContent) {
         updated.splice(blockIndex, 1, ...clonedBlocks);
       } else {
@@ -4683,8 +5172,9 @@ export function BlockEditor({
         updated.splice(blockIndex + 1, 0, ...clonedBlocks);
       }
       const normalized = normalizeAndSyncBlocks(updated);
+      blocksRef.current = normalized;
       setBlocks(normalized);
-      triggerAutoSave(docTitle, normalized);
+      triggerAutoSave(docTitleRef.current, normalized);
       toastMessage.value = { text: `已插入插件範本「${item.pluginName || item.title}」` };
       setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
       return;
@@ -4748,7 +5238,7 @@ export function BlockEditor({
     }
 
     pushUndoState();
-    const updated = [...blocks];
+    const updated = [...latestBlocks];
     const newMeta: Record<string, any> = { ...(currentBlock.meta || {}) };
     if (item.level) newMeta.level = item.level;
     if (item.group) newMeta.group = item.group;
@@ -4769,8 +5259,8 @@ export function BlockEditor({
     };
 
     const isSpecialBlock = item.type === 'table' || item.type === 'kanban' || item.type === 'divider' || item.type === 'math' || item.type === 'mermaid' || item.type === 'whiteboard';
-    const isAtEnd = blockIndex >= blocks.length - 1;
-    const nextBlock = blocks[blockIndex + 1];
+    const isAtEnd = blockIndex >= latestBlocks.length - 1;
+    const nextBlock = latestBlocks[blockIndex + 1];
 
     if (isSpecialBlock && (isAtEnd || (nextBlock && nextBlock.type !== 'paragraph'))) {
       const followUpParagraph: Block = {
@@ -4782,17 +5272,21 @@ export function BlockEditor({
     }
 
     const synced = syncOrderedListMeta(updated);
+    blocksRef.current = synced;
     setBlocks(synced);
-    triggerAutoSave(docTitle, synced);
+    triggerAutoSave(docTitleRef.current, synced);
     setSlashState({ visible: false, blockIndex: -1, query: '', coords: { x: 0, y: 0 } });
   };
 
   // 還原歷史快照
   const handleRestoreSnapshot = (snap: DocSnapshot) => {
     pushUndoState();
+    const restoredBlocks: Block[] = JSON.parse(JSON.stringify(snap.blocks));
+    docTitleRef.current = snap.title;
+    blocksRef.current = restoredBlocks;
     setDocTitle(snap.title);
-    setBlocks(JSON.parse(JSON.stringify(snap.blocks)));
-    triggerAutoSave(snap.title, snap.blocks);
+    setBlocks(restoredBlocks);
+    triggerAutoSave(snap.title, restoredBlocks, undefined, undefined, { immediateCurrentDocSync: true });
     previewSnapshot.value = null;
     toastMessage.value = { text: '已成功還原至所選歷史版本！' };
   };
@@ -5278,6 +5772,7 @@ export function BlockEditor({
     handleReopenBlockComment,
     handleDeleteBlockCommentThread,
     handleClearBlockReminder,
+    handleToggleBlockPluginMark,
   });
   blockItemHandlersRef.current = {
     handleUpdateBlock,
@@ -5302,6 +5797,7 @@ export function BlockEditor({
     handleReopenBlockComment,
     handleDeleteBlockCommentThread,
     handleClearBlockReminder,
+    handleToggleBlockPluginMark,
   };
 
   const stableOnUpdate = useCallback(
@@ -5441,6 +5937,11 @@ export function BlockEditor({
   );
   const stableOnClearBlockReminder = useCallback(
     (idx: number) => blockItemHandlersRef.current.handleClearBlockReminder(idx),
+    []
+  );
+  const stableOnTogglePluginMark = useCallback(
+    (blockId: string, pluginId: string) =>
+      blockItemHandlersRef.current.handleToggleBlockPluginMark(blockId, pluginId),
     []
   );
 
@@ -5853,7 +6354,7 @@ export function BlockEditor({
         >
           <div
             onCopy={handleCopyBlocks}
-            class={`nraft-editor ${hasPageBreak ? 'nraft-editor--paginated' : ''} nraft-font-${docFont.toLowerCase()} ${docFullWidth || isSharedDocView.value ? 'nraft-editor--fullwidth' : ''} ${isSharedDocView.value ? 'nraft-editor--shared-view' : ''} ${isReadOnly ? 'nraft-editor--readonly' : ''}`}
+            class={`nraft-editor ${hasPageBreak ? 'nraft-editor--paginated' : ''} nraft-font-${docFont.toLowerCase()} ${docFullWidth ? 'nraft-editor--fullwidth' : ''} ${isSharedDocView.value ? 'nraft-editor--shared-view' : ''} ${isReadOnly ? 'nraft-editor--readonly' : ''}`}
             style={{
               ...(docCardBg ? { backgroundColor: docCardBg, '--nraft-page-card-bg': docCardBg } : {}),
               ...(docTextColor ? { color: docTextColor } : {}),
@@ -6244,7 +6745,8 @@ export function BlockEditor({
               ref={blocksContainerRef}
               class="nraft-editor__blocks"
               onPaste={handlePaste}
-              onCompositionStart={closeSlashMenuIfOpen}
+              onCompositionStart={handleBlocksCompositionStart}
+              onCompositionEnd={handleBlocksCompositionEnd}
               onDragOver={(e) => {
                 if (isReadOnly || previewSnapshot.value) return;
                 if (hasExternalDraggedFiles(e as unknown as DragEvent)) {
@@ -6610,6 +7112,8 @@ export function BlockEditor({
                         onReopenBlockComment={stableOnReopenBlockComment}
                         onDeleteBlockCommentThread={stableOnDeleteBlockCommentThread}
                         onClearBlockReminder={stableOnClearBlockReminder}
+                        activeMarkPlugins={activeMarkPlugins}
+                        onTogglePluginMark={stableOnTogglePluginMark}
                       />
                     </div>
                   );
@@ -7117,16 +7621,14 @@ export function BlockEditor({
               (after, m) => `${m[1] || ''}#${cleanTag}${after.startsWith(' ') ? '' : ' '}`,
               `#${query}`
             );
-            addWorkspaceTag(cleanTag);
-            const nextTags = Array.from(new Set([...docTags, cleanTag]));
-            setDocTags(nextTags);
             const updated = [...blocks];
             updated[blockIndex] = {
               ...updated[blockIndex],
               content: replaced,
             };
+            blocksRef.current = updated;
             setBlocks(updated);
-            triggerAutoSave(docTitle, updated);
+            triggerAutoSave(docTitleRef.current, updated);
             setMentionState((s) => ({ ...s, visible: false, blockIndex: -1 }));
             toastMessage.value = { text: `已套用標籤 #${cleanTag}` };
           }}
@@ -7159,6 +7661,8 @@ export function BlockEditor({
           onInsertBelow={handleInsertBlockBelowFromMenu}
           onCopyLink={handleCopyBlockLink}
           onDelete={handleDeleteBlockByIndex}
+          activeMarkPlugins={activeMarkPlugins}
+          onTogglePluginMark={handleToggleBlockPluginMark}
         />
       )}
 

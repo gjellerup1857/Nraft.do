@@ -1,8 +1,9 @@
 import { h, Fragment } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { DocSummary, Folder, WorkspaceItem } from '../../types';
+import { DocSummary, Folder, PluginCatalogItem, WorkspaceItem } from '../../types';
 import {
   activeView,
+  activePluginId,
   sidebarCollapsed,
   activeFolderId,
   activeTag,
@@ -17,13 +18,20 @@ import {
   showCreateWorkspaceModal,
   showWorkspaceMembersModal,
   showWorkspaceSettingsModal,
+  settingsTargetMenu,
   starredDocsMap,
   toggleStarredDoc,
   syncStarredDocsFromStorage,
   toastMessage,
+  mobileExplorerView,
   AppTab,
 } from '../../state/ui';
-import { isDesktop, isTabletDown } from '../../state/responsive';
+import {
+  installedPlugins,
+  customPlugins,
+  getActiveSidebarPlugins,
+} from '../../state/plugins';
+import { isMobile, isDesktop, isTabletDown } from '../../state/responsive';
 import { clearAuthSession, currentUser } from '../../state/auth';
 import {
   workspaceMeta,
@@ -57,11 +65,23 @@ import {
   StarIcon,
   LockIcon,
   CheckIcon,
+  LineIcon,
 } from '../Common/LineIcons';
 import { ApiService } from '../../services/api';
 import { LocalDocStore } from '../../services/idb';
 import { WorkspaceMembersModal } from '../Workspace/WorkspaceMembersModal';
 import { AppBrandIcon, playUISound } from '../../utils/soundHaptics';
+import {
+  SidebarResizableSectionKey,
+  SIDEBAR_SECTION_HEIGHT_BOUNDS,
+  sidebarSectionHeights,
+  activeResizingSidebarSection,
+  clampSidebarSectionHeight,
+  setSidebarSectionHeight,
+  syncSidebarSectionHeightsFromStorage,
+  startSidebarSectionResize,
+  resetSidebarSectionHeight,
+} from '../../utils/sidebarSectionResize';
 
 interface SidebarProps {
   folders: Folder[];
@@ -75,7 +95,34 @@ interface SidebarProps {
   onRenameFolder?: (folderId: string, nextName: string) => Promise<void> | void;
   onSelectFolder?: (folderId: string) => void;
   onSwitchWorkspace?: (workspaceId: string) => void;
+  onOpenPluginApp?: (pluginId: string, pluginName: string) => void;
   renderBackdrop?: boolean;
+}
+
+/**
+ * 側邊欄分區摺疊線段箭頭：展開顯示向上尖角（＾），收起顯示向右尖角（>）。
+ */
+function SidebarAccordionChevron({ expanded }: { expanded: boolean }) {
+  return (
+    <svg
+      class="nraft-sidebar__accordion-chevron"
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {expanded ? (
+        <polyline points="18 15 12 9 6 15" />
+      ) : (
+        <polyline points="9 18 15 12 9 6" />
+      )}
+    </svg>
+  );
 }
 
 export function Sidebar({
@@ -90,6 +137,7 @@ export function Sidebar({
   onRenameFolder,
   onSelectFolder,
   onSwitchWorkspace,
+  onOpenPluginApp,
   renderBackdrop = true,
 }: SidebarProps) {
   const [showNewFolderInput, setShowNewFolderInput] = useState(false);
@@ -107,6 +155,25 @@ export function Sidebar({
   const [showTagSearchPopover, setShowTagSearchPopover] = useState(false);
   const [tagFilterQuery, setTagFilterQuery] = useState('');
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({ 'folder-root': true });
+  const [isFavoritesExpanded, setIsFavoritesExpanded] = useState(true);
+  const [isPluginsExpanded, setIsPluginsExpanded] = useState(false);
+
+  // 側邊欄四個可垂直拉伸分區內容容器 Refs 與拖拉清理追蹤
+  const favoritesBodyRef = useRef<HTMLDivElement | null>(null);
+  const pluginsBodyRef = useRef<HTMLDivElement | null>(null);
+  const foldersBodyRef = useRef<HTMLDivElement | null>(null);
+  const tagsBodyRef = useRef<HTMLDivElement | null>(null);
+  const activeSectionResizeCleanupRef = useRef<(() => void) | null>(null);
+
+  // 卸載時主動中止任何殘留中的垂直拖拉全域監聽器
+  useEffect(() => {
+    return () => {
+      if (activeSectionResizeCleanupRef.current) {
+        activeSectionResizeCleanupRef.current();
+        activeSectionResizeCleanupRef.current = null;
+      }
+    };
+  }, []);
 
   // 工作區下拉選單與彈窗狀態（建立新工作區彈窗統一由 app.tsx 全域 showCreateWorkspaceModal 控制）
   const [showWsMenu, setShowWsMenu] = useState(false);
@@ -117,10 +184,23 @@ export function Sidebar({
     loadWorkspaces();
   }, [currentWorkspaceId]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleWorkspaceSync = () => {
+      void loadWorkspaces();
+    };
+    window.addEventListener('nraft:workspace-switched', handleWorkspaceSync);
+    window.addEventListener('nraft:workspace-list-changed', handleWorkspaceSync);
+    return () => {
+      window.removeEventListener('nraft:workspace-switched', handleWorkspaceSync);
+      window.removeEventListener('nraft:workspace-list-changed', handleWorkspaceSync);
+    };
+  }, []);
+
   const loadWorkspaces = async () => {
     try {
       const list = await ApiService.listWorkspaces();
-      setWorkspaceList(list);
+      setWorkspaceList(Array.isArray(list) ? list : []);
     } catch (e) {
       console.warn('載入工作區列表失敗:', e);
     }
@@ -134,6 +214,11 @@ export function Sidebar({
   const touchStartY = useRef<number | null>(null);
 
   const handleTouchStart = (e: TouchEvent) => {
+    if (activeResizingSidebarSection.value !== null) {
+      touchStartX.current = null;
+      touchStartY.current = null;
+      return;
+    }
     touchStartX.current = e.touches[0].clientX;
     touchStartY.current = e.touches[0].clientY;
   };
@@ -173,6 +258,7 @@ export function Sidebar({
 
   useEffect(() => {
     syncStarredDocsFromStorage();
+    syncSidebarSectionHeightsFromStorage();
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       deferredInstallPromptRef.current = e;
@@ -273,28 +359,40 @@ export function Sidebar({
     setShowDesktopAppModal(true);
   };
 
+  const resolvedWorkspaceId =
+    currentWorkspaceId && currentWorkspaceId !== 'default'
+      ? currentWorkspaceId
+      : meta?.workspaceId || currentWorkspaceId;
+  const matchedMeta = meta && meta.workspaceId === resolvedWorkspaceId ? meta : null;
+  const listedCurrentWs = workspaceList.find((w) => w.id === resolvedWorkspaceId);
+  const resolvedCurrentWsName =
+    matchedMeta?.name ||
+    listedCurrentWs?.name ||
+    (currentWorkspaceId === 'default' ? meta?.name : undefined) ||
+    '個人空間';
+
   const currentWsObj = {
-    ...(workspaceList.find((w) => w.id === currentWorkspaceId) || {
-      id: currentWorkspaceId,
-      name: meta?.name || '個人空間',
-      type: (meta?.type as any) || 'personal',
+    ...(listedCurrentWs || {
+      id: resolvedWorkspaceId,
+      name: resolvedCurrentWsName,
+      type: (matchedMeta?.type as any) || 'personal',
       role: 'owner',
-      memberCount: meta?.members?.length || 1,
-      members: meta?.members || [],
+      memberCount: matchedMeta?.members?.length || 1,
+      members: matchedMeta?.members || [],
     }),
-    name: meta?.name || workspaceList.find((w) => w.id === currentWorkspaceId)?.name || '個人空間',
+    name: resolvedCurrentWsName,
   };
 
-  // 個人與團隊工作區列表（當前工作區名稱強制與即時響應式 meta.name 保持 100% 同步）
+  // 個人與團隊工作區列表（僅當 workspaceMeta 與當前工作區 ID 完全一致時才套用即時 meta.name，杜絕切換瞬態名稱錯置）
   const personalSpaces = workspaceList
     .filter((w) => w.type === 'personal')
-    .map((w) => (w.id === currentWorkspaceId && meta?.name ? { ...w, name: meta.name } : w));
+    .map((w) => (w.id === resolvedWorkspaceId && matchedMeta?.name ? { ...w, name: matchedMeta.name } : w));
   if (personalSpaces.length === 0 && currentWsObj.type === 'personal') {
     personalSpaces.push(currentWsObj as any);
   }
   const teamSpaces = workspaceList
     .filter((w) => w.type === 'team')
-    .map((w) => (w.id === currentWorkspaceId && meta?.name ? { ...w, name: meta.name } : w));
+    .map((w) => (w.id === resolvedWorkspaceId && matchedMeta?.name ? { ...w, name: matchedMeta.name } : w));
   if (teamSpaces.length === 0 && currentWsObj.type === 'team') {
     teamSpaces.push(currentWsObj as any);
   }
@@ -733,6 +831,47 @@ export function Sidebar({
     showWorkspaceSettingsModal.value = true;
   };
 
+  // 開啟「工作區設定 ＞ 整合與插件市場」
+  const handleOpenPluginsMarketplace = () => {
+    settingsTargetMenu.value = 'integrations';
+    showWorkspaceSettingsModal.value = true;
+    playUISound('click');
+    closeSidebarIfMobile();
+  };
+
+  // 點擊側邊欄已啟用插件：應用型工作台開啟主畫布插件分頁，工具型開啟插件市場設定
+  const handleClickSidebarPlugin = (plugin: PluginCatalogItem) => {
+    if (plugin.surfaceKind === 'workspace_app') {
+      playUISound('click');
+      if (onOpenPluginApp) {
+        onOpenPluginApp(plugin.id, plugin.name);
+      } else {
+        const tabId = `tab-plugin-${plugin.id}`;
+        const existing = openTabs.value.find(
+          (t) => t.id === tabId || (t.type === 'plugin' && t.pluginId === plugin.id)
+        );
+        if (existing) {
+          activeTabId.value = existing.id;
+        } else {
+          const newTab: AppTab = {
+            id: tabId,
+            title: plugin.name,
+            type: 'plugin',
+            pluginId: plugin.id,
+            closable: true,
+          };
+          openTabs.value = [...openTabs.value, newTab];
+          activeTabId.value = newTab.id;
+        }
+        activePluginId.value = plugin.id;
+        activeView.value = 'plugin';
+      }
+      closeSidebarIfMobile();
+      return;
+    }
+    handleOpenPluginsMarketplace();
+  };
+
   // 開啟所有資料夾畫布 Tab
   const handleOpenFoldersCanvas = () => {
     activeFolderId.value = 'folders-canvas';
@@ -772,6 +911,9 @@ export function Sidebar({
     activeTag.value = tag;
     activeFolderId.value = `tag:${tag}`;
     activeView.value = 'explorer';
+    if (isMobile.value) {
+      mobileExplorerView.value = 'folder';
+    }
 
     const tabId = `tab-tag-${tag}`;
     const existing = openTabs.value.find((t) => t.id === tabId);
@@ -830,6 +972,9 @@ export function Sidebar({
     activeFolderId.value = 'all';
     activeView.value = 'explorer';
     activeTabId.value = 'tab-all';
+    if (isMobile.value) {
+      mobileExplorerView.value = 'all';
+    }
     if (typeof window !== 'undefined') {
       window.location.hash = '';
       localStorage.setItem('nraft_last_view', 'explorer');
@@ -853,12 +998,142 @@ export function Sidebar({
     activeTag.value = null;
     activeFolderId.value = 'trash';
     activeView.value = 'explorer';
+    if (isMobile.value) {
+      mobileExplorerView.value = 'folder';
+    }
     if (onSelectFolder) onSelectFolder('trash');
     closeSidebarIfMobile();
   };
 
   // 桌面端側欄收合態為 68px Gemini Icon Mini Rail（D3）
   const isRailMode = isDesktop.value && sidebarCollapsed.value;
+
+  // 切入桌面 Mini Rail 收合態時亦安全釋放進行中的垂直拖拉
+  useEffect(() => {
+    if (isRailMode && activeSectionResizeCleanupRef.current) {
+      activeSectionResizeCleanupRef.current();
+      activeSectionResizeCleanupRef.current = null;
+    }
+  }, [isRailMode]);
+
+  // 訂閱側邊欄各分區垂直高度與當前拖拉中分區狀態
+  const sectionHeights = sidebarSectionHeights.value;
+  const resizingSection = activeResizingSidebarSection.value;
+
+  const getSectionBodyEl = (key: SidebarResizableSectionKey): HTMLDivElement | null => {
+    switch (key) {
+      case 'favorites':
+        return favoritesBodyRef.current;
+      case 'plugins':
+        return pluginsBodyRef.current;
+      case 'folders':
+        return foldersBodyRef.current;
+      case 'tags':
+        return tagsBodyRef.current;
+    }
+  };
+
+  const handleSectionResizeStart = (
+    key: SidebarResizableSectionKey,
+    e: PointerEvent | MouseEvent,
+    source: 'pointer' | 'mouse'
+  ) => {
+    if (typeof e.button === 'number' && e.button !== 0) return;
+    // 防止瀏覽器在同一次按下手勢中於 pointerdown 後補發相容 mousedown 重複啟動拖拉
+    if (source === 'mouse' && activeSectionResizeCleanupRef.current !== null) {
+      return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    // 智慧自動展開：對收起中的收藏或插件分隔線按下拖拉時立即展開
+    const wasCollapsed =
+      (key === 'favorites' && !isFavoritesExpanded) ||
+      (key === 'plugins' && !isPluginsExpanded);
+
+    if (key === 'favorites' && !isFavoritesExpanded) {
+      setIsFavoritesExpanded(true);
+    } else if (key === 'plugins' && !isPluginsExpanded) {
+      setIsPluginsExpanded(true);
+    }
+
+    const bodyEl = getSectionBodyEl(key);
+    const measuredHeight = bodyEl ? bodyEl.getBoundingClientRect().height : 0;
+    const storedHeight = sidebarSectionHeights.value[key];
+    const fallbackHeight = SIDEBAR_SECTION_HEIGHT_BOUNDS[key].defaultHeight;
+    const initialHeight = wasCollapsed
+      ? (typeof storedHeight === 'number' ? storedHeight : fallbackHeight)
+      : (measuredHeight > 0
+          ? measuredHeight
+          : (typeof storedHeight === 'number' ? storedHeight : fallbackHeight));
+
+    if (activeSectionResizeCleanupRef.current) {
+      activeSectionResizeCleanupRef.current();
+      activeSectionResizeCleanupRef.current = null;
+    }
+
+    const cleanup = startSidebarSectionResize({
+      key,
+      startY: e.clientY,
+      initialHeight,
+      onEnd: () => {
+        if (activeSectionResizeCleanupRef.current === cleanup) {
+          activeSectionResizeCleanupRef.current = null;
+        }
+      },
+    });
+    activeSectionResizeCleanupRef.current = cleanup;
+  };
+
+  const renderSectionResizeHandle = (key: SidebarResizableSectionKey, label: string) => {
+    const isResizing = resizingSection === key;
+    const currentHeight = sectionHeights[key];
+    const bounds = SIDEBAR_SECTION_HEIGHT_BOUNDS[key];
+    return (
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-orientation="horizontal"
+        aria-label={`上下拖拉調整${label}高度`}
+        aria-valuemin={bounds.min}
+        aria-valuemax={bounds.max}
+        aria-valuenow={typeof currentHeight === 'number' ? currentHeight : undefined}
+        data-testid={`sidebar-resize-handle-${key}`}
+        data-resizing={isResizing ? 'true' : undefined}
+        class={`nraft-sidebar__section-resize-handle ${isResizing ? 'is-resizing' : ''}`}
+        title="上下拖拉調整高度（雙擊重設）"
+        onPointerDown={(e) => handleSectionResizeStart(key, e as unknown as PointerEvent, 'pointer')}
+        onMouseDown={(e) => handleSectionResizeStart(key, e as unknown as MouseEvent, 'mouse')}
+        onDblClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          resetSidebarSectionHeight(key);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (key === 'favorites' && !isFavoritesExpanded) setIsFavoritesExpanded(true);
+            if (key === 'plugins' && !isPluginsExpanded) setIsPluginsExpanded(true);
+            const bodyEl = getSectionBodyEl(key);
+            const measured = bodyEl ? bodyEl.getBoundingClientRect().height : 0;
+            const base =
+              typeof currentHeight === 'number'
+                ? currentHeight
+                : (measured > 0 ? measured : bounds.defaultHeight);
+            const step = e.shiftKey ? 32 : 16;
+            const next = clampSidebarSectionHeight(key, base + (e.key === 'ArrowDown' ? step : -step));
+            setSidebarSectionHeight(key, next, true);
+          } else if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault();
+            e.stopPropagation();
+            resetSidebarSectionHeight(key);
+          }
+        }}
+      />
+    );
+  };
 
   const renderModals = () => (
     <Fragment>
@@ -1031,6 +1306,11 @@ export function Sidebar({
   });
   const allWorkspaceTags = Array.from(workspaceTagSet);
 
+  // 讀取目前工作區真實已安裝且啟用中的內建與自訂插件清單
+  void installedPlugins.value;
+  void customPlugins.value;
+  const activePlugins = getActiveSidebarPlugins();
+
   return (
     <Fragment>
       {renderBackdrop && !sidebarCollapsed.value && isTabletDown.value && (
@@ -1049,7 +1329,7 @@ export function Sidebar({
         <div class="nraft-sidebar-mobile-header">
           <div class="nraft-sidebar-mobile-title">
             <AppBrandIcon size={20} borderRadius={5} />
-            <span>{meta?.name || currentWsObj?.name || '個人空間'}</span>
+            <span>{currentWsObj?.name || '個人空間'}</span>
           </div>
           <button
             type="button"
@@ -1078,7 +1358,7 @@ export function Sidebar({
               </div>
               <div class="nui-ws-title">
                 <span class="nui-ws-name">
-                  {meta?.name || currentWsObj?.name || '個人空間'}
+                  {currentWsObj?.name || '個人空間'}
                 </span>
               </div>
             </div>
@@ -1127,9 +1407,9 @@ export function Sidebar({
                   {personalSpaces.map((ws) => (
                     <div
                       key={ws.id}
-                      class={`ws-dropdown-item ${ws.id === currentWorkspaceId ? 'active' : ''}`}
+                      class={`ws-dropdown-item ${ws.id === resolvedWorkspaceId ? 'active' : ''}`}
                       onClick={() => {
-                        if (onSwitchWorkspace && ws.id !== currentWorkspaceId) {
+                        if (onSwitchWorkspace && ws.id !== resolvedWorkspaceId) {
                           onSwitchWorkspace(ws.id);
                         }
                         setShowWsMenu(false);
@@ -1139,7 +1419,7 @@ export function Sidebar({
                         <HomeIcon size={14} />
                       </span>
                       <span class="ws-item-name">{ws.name}</span>
-                      {ws.id === currentWorkspaceId && (
+                      {ws.id === resolvedWorkspaceId && (
                         <span class="ws-check" aria-hidden="true">
                           <CheckIcon size={14} strokeWidth={2.1} />
                         </span>
@@ -1156,9 +1436,9 @@ export function Sidebar({
                   {teamSpaces.map((ws) => (
                     <div
                       key={ws.id}
-                      class={`ws-dropdown-item ${ws.id === currentWorkspaceId ? 'active' : ''}`}
+                      class={`ws-dropdown-item ${ws.id === resolvedWorkspaceId ? 'active' : ''}`}
                       onClick={() => {
-                        if (onSwitchWorkspace && ws.id !== currentWorkspaceId) {
+                        if (onSwitchWorkspace && ws.id !== resolvedWorkspaceId) {
                           onSwitchWorkspace(ws.id);
                         }
                         setShowWsMenu(false);
@@ -1171,7 +1451,7 @@ export function Sidebar({
                         <span class="ws-item-name">{ws.name}</span>
                         <span class="ws-item-members-hint">{ws.memberCount || 1} 位成員</span>
                       </div>
-                      {ws.id === currentWorkspaceId && (
+                      {ws.id === resolvedWorkspaceId && (
                         <span class="ws-check" aria-hidden="true">
                           <CheckIcon size={14} strokeWidth={2.1} />
                         </span>
@@ -1310,51 +1590,167 @@ export function Sidebar({
           </div>
         </nav>
 
-        {/* 中間滾動區域：收藏 + 資料夾 + 標籤 + 知識視覺化 */}
+        {/* 中間滾動區域：收藏 + 插件 + 資料夾 + 標籤 + 知識視覺化 */}
         <div class="nraft-sidebar__scroll-area">
-          {/* 收藏清單 (Starred Docs) */}
-          <div class="nraft-sidebar__section">
-            <div class="nraft-sidebar__section-header">
-              <span class="section-title">收藏</span>
-            </div>
-            {starredDocs.length === 0 && <div class="section-hint">收藏文件以便快速存取</div>}
-            {starredDocs.map((doc) => (
-              <div
-                key={doc.id}
-                class={`nraft-sidebar__doc-item nraft-sidebar__starred-item ${doc.id === currentDocId && activeView.value === 'editor' ? 'nraft-sidebar__doc-item--active' : ''}`}
-                onClick={() => {
-                  onSelectDoc(doc.id);
-                  activeView.value = 'editor';
-                  closeSidebarIfMobile();
-                }}
-                onContextMenu={(e) => handleDocContextMenu(e, doc)}
-                title={doc.title}
+          {/* 收藏清單 (Starred Docs) — 預設展開 */}
+          <div
+            class="nraft-sidebar__section nraft-sidebar__section--favorites"
+            data-testid="sidebar-favorites-section"
+          >
+            <div class="nraft-sidebar__section-header nraft-sidebar__section-header--accordion">
+              <button
+                type="button"
+                class="nraft-sidebar__accordion-toggle"
+                data-testid="sidebar-favorites-toggle"
+                data-chevron-state={isFavoritesExpanded ? 'up' : 'right'}
+                aria-expanded={isFavoritesExpanded}
+                onClick={() => setIsFavoritesExpanded((prev) => !prev)}
+                title={isFavoritesExpanded ? '收起收藏清單' : '展開收藏清單'}
               >
-                <div class="nraft-sidebar__doc-item-main">
-                  <span class="doc-icon">
-                    <FileTextIcon size={14} class="nui-nav-svg" />
-                  </span>
-                  <span class="doc-title">{doc.title || '無標題文件'}</span>
-                </div>
-                <button
-                  type="button"
-                  class="nraft-sidebar__unstar-btn"
-                  title="取消收藏"
-                  aria-label={`取消收藏 ${doc.title || '無標題文件'}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleStarredDoc(doc.id);
-                    toastMessage.value = { text: `已從收藏中移除「${doc.title || '無標題文件'}」` };
-                  }}
-                >
-                  <StarIcon size={13} class="nraft-sidebar__star-svg" />
-                </button>
+                <SidebarAccordionChevron expanded={isFavoritesExpanded} />
+                <span class="section-title">收藏</span>
+                {starredDocs.length > 0 && (
+                  <span class="nraft-sidebar__section-count">{starredDocs.length}</span>
+                )}
+              </button>
+            </div>
+            {isFavoritesExpanded && (
+              <div
+                ref={favoritesBodyRef}
+                class={`nraft-sidebar__section-body ${typeof sectionHeights.favorites === 'number' ? 'nraft-sidebar__section-body--resizable' : ''}`}
+                data-testid="sidebar-favorites-content"
+                style={typeof sectionHeights.favorites === 'number' ? { height: `${sectionHeights.favorites}px` } : undefined}
+              >
+                {starredDocs.length === 0 && <div class="section-hint">收藏文件以便快速存取</div>}
+                {starredDocs.map((doc) => (
+                  <div
+                    key={doc.id}
+                    class={`nraft-sidebar__doc-item nraft-sidebar__starred-item ${doc.id === currentDocId && activeView.value === 'editor' ? 'nraft-sidebar__doc-item--active' : ''}`}
+                    onClick={() => {
+                      onSelectDoc(doc.id);
+                      activeView.value = 'editor';
+                      closeSidebarIfMobile();
+                    }}
+                    onContextMenu={(e) => handleDocContextMenu(e, doc)}
+                    title={doc.title}
+                  >
+                    <div class="nraft-sidebar__doc-item-main">
+                      <span class="doc-icon">
+                        <FileTextIcon size={14} class="nui-nav-svg" />
+                      </span>
+                      <span class="doc-title">{doc.title || '無標題文件'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="nraft-sidebar__unstar-btn"
+                      title="取消收藏"
+                      aria-label={`取消收藏 ${doc.title || '無標題文件'}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleStarredDoc(doc.id);
+                        toastMessage.value = { text: `已從收藏中移除「${doc.title || '無標題文件'}」` };
+                      }}
+                    >
+                      <StarIcon size={13} class="nraft-sidebar__star-svg" />
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
+            {renderSectionResizeHandle('favorites', '收藏')}
+          </div>
+
+          {/* 插件區塊 (Workspace Active Plugins) — 預設收起 */}
+          <div
+            class="nraft-sidebar__section nraft-sidebar__section--plugins"
+            data-testid="sidebar-plugins-section"
+          >
+            <div class="nraft-sidebar__section-header nraft-sidebar__section-header--accordion">
+              <button
+                type="button"
+                class="nraft-sidebar__accordion-toggle"
+                data-testid="sidebar-plugins-toggle"
+                data-chevron-state={isPluginsExpanded ? 'up' : 'right'}
+                aria-expanded={isPluginsExpanded}
+                onClick={() => setIsPluginsExpanded((prev) => !prev)}
+                title={isPluginsExpanded ? '收起插件選單' : '展開插件選單'}
+              >
+                <SidebarAccordionChevron expanded={isPluginsExpanded} />
+                <span class="section-title">插件</span>
+                {activePlugins.length > 0 && (
+                  <span class="nraft-sidebar__section-count">{activePlugins.length}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                class="nraft-sidebar__section-action-btn"
+                data-testid="sidebar-plugins-manage-btn"
+                onClick={handleOpenPluginsMarketplace}
+                title="開啟整合與插件市場"
+                aria-label="開啟整合與插件市場"
+              >
+                插件市場
+              </button>
+            </div>
+            {isPluginsExpanded && (
+              <div
+                ref={pluginsBodyRef}
+                class={`nraft-sidebar__section-body ${typeof sectionHeights.plugins === 'number' ? 'nraft-sidebar__section-body--resizable' : ''}`}
+                data-testid="sidebar-plugins-content"
+                style={typeof sectionHeights.plugins === 'number' ? { height: `${sectionHeights.plugins}px` } : undefined}
+              >
+                {activePlugins.length === 0 ? (
+                  <div class="nraft-sidebar__plugins-empty" data-testid="sidebar-plugins-empty">
+                    <div class="section-hint">尚未啟用插件</div>
+                    <button
+                      type="button"
+                      class="nraft-sidebar__plugins-empty-btn"
+                      data-testid="sidebar-plugins-empty-marketplace-btn"
+                      onClick={handleOpenPluginsMarketplace}
+                    >
+                      開啟插件市場
+                    </button>
+                  </div>
+                ) : (
+                  <div class="nraft-sidebar__plugins-list" data-testid="sidebar-plugins-list">
+                    {activePlugins.map((plugin) => {
+                      const isActiveWorkspaceApp =
+                        plugin.surfaceKind === 'workspace_app' &&
+                        activeView.value === 'plugin' &&
+                        activePluginId.value === plugin.id;
+                      return (
+                        <button
+                          key={plugin.id}
+                          type="button"
+                          class={`nraft-sidebar__plugin-item ${isActiveWorkspaceApp ? 'is-active' : ''}`}
+                          data-testid={`sidebar-plugin-item-${plugin.id}`}
+                          data-plugin-id={plugin.id}
+                          onClick={() => handleClickSidebarPlugin(plugin)}
+                          title={
+                            plugin.mountLocationHint
+                              ? `${plugin.name}（${plugin.mountLocationHint}）`
+                              : plugin.name
+                          }
+                        >
+                          <span class="nraft-sidebar__plugin-icon" aria-hidden="true">
+                            <LineIcon value={plugin.icon} size={14} class="nui-nav-svg" />
+                          </span>
+                          <span class="nraft-sidebar__plugin-name">{plugin.name}</span>
+                          {plugin.isCustom && (
+                            <span class="nraft-sidebar__plugin-badge">自訂</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+            {renderSectionResizeHandle('plugins', '插件')}
           </div>
 
           {/* 資料夾樹區塊（僅在無自訂資料夾的空態顯示 .section-hint） */}
-          <div class="nraft-sidebar__section">
+          <div class="nraft-sidebar__section nraft-sidebar__section--folders">
             <div class="nraft-sidebar__section-header">
               <span class="section-title">資料夾</span>
               <button
@@ -1366,6 +1762,12 @@ export function Sidebar({
                 + 新增資料夾
               </button>
             </div>
+            <div
+              ref={foldersBodyRef}
+              class={`nraft-sidebar__section-body ${typeof sectionHeights.folders === 'number' ? 'nraft-sidebar__section-body--resizable' : ''}`}
+              data-testid="sidebar-folders-content"
+              style={typeof sectionHeights.folders === 'number' ? { height: `${sectionHeights.folders}px` } : undefined}
+            >
             {!hasCustomFolders && (
               <div class="section-hint">依資料夾整理您的文件以便快速存取</div>
             )}
@@ -1422,6 +1824,9 @@ export function Sidebar({
                       activeFolderId.value = 'folder-root';
                       activeView.value = 'explorer';
                       activeTabId.value = 'tab-all';
+                      if (isMobile.value) {
+                        mobileExplorerView.value = 'folder';
+                      }
                       if (onSelectFolder) onSelectFolder('folder-root');
                       closeSidebarIfMobile();
                     }}
@@ -1539,6 +1944,9 @@ export function Sidebar({
                         activeFolderId.value = f.id;
                         activeView.value = 'explorer';
                         activeTabId.value = 'tab-all';
+                        if (isMobile.value) {
+                          mobileExplorerView.value = 'folder';
+                        }
                         if (typeof window !== 'undefined') {
                           window.location.hash = `#folder=${f.id}`;
                           localStorage.setItem('nraft_last_view', 'explorer');
@@ -1737,6 +2145,8 @@ export function Sidebar({
               }
               return nodes;
             })()}
+            </div>
+            {renderSectionResizeHandle('folders', '資料夾')}
           </div>
 
           {/* 標籤區塊 */}
@@ -1759,16 +2169,8 @@ export function Sidebar({
                 <PlusIcon size={13} />
               </button>
             </div>
-            {allWorkspaceTags.length === 0 && (
-              <div
-                class="section-hint section-hint--clickable"
-                onClick={() => setShowTagSearchPopover(!showTagSearchPopover)}
-              >
-                訂選你的重要標籤以便快速存取
-              </div>
-            )}
 
-            {/* 懸浮標籤搜尋/選擇面板 */}
+            {/* 懸浮標籤搜尋/選擇面板（保留於捲動容器外避免被 overflow 裁切） */}
             {showTagSearchPopover && (
               <div class="nui-tag-search-popover" onClick={(e) => e.stopPropagation()}>
                 <div class="popover-drag-handle-bar" />
@@ -1850,29 +2252,46 @@ export function Sidebar({
               </div>
             )}
 
-            {/* 既有標籤常駐列表 */}
-            {allWorkspaceTags.map((tag) => {
-              const isTagActive =
-                activeView.value === 'explorer' &&
-                (activeFolderId.value === `tag:${tag}` || activeTag.value === tag);
-              const count = activeDocsList.filter((d) => (d.tags || []).includes(tag)).length;
-              return (
+            <div
+              ref={tagsBodyRef}
+              class={`nraft-sidebar__section-body ${typeof sectionHeights.tags === 'number' ? 'nraft-sidebar__section-body--resizable' : ''}`}
+              data-testid="sidebar-tags-content"
+              style={typeof sectionHeights.tags === 'number' ? { height: `${sectionHeights.tags}px` } : undefined}
+            >
+              {allWorkspaceTags.length === 0 && (
                 <div
-                  key={tag}
-                  class={`nraft-sidebar__folder-row nraft-sidebar__tag-row ${isTagActive ? 'active' : ''}`}
-                  onClick={() => handleSelectTag(tag)}
-                  title={`檢視所有套用 #${tag} 標籤的文件`}
+                  class="section-hint section-hint--clickable"
+                  onClick={() => setShowTagSearchPopover(!showTagSearchPopover)}
                 >
-                  <div class="nraft-sidebar__folder-row-main">
-                    <span class="tag-hash-icon">#</span>
-                    <span class="folder-name">{tag}</span>
-                  </div>
-                  {count > 0 && (
-                    <span class="folder-doc-count">{count}</span>
-                  )}
+                  訂選你的重要標籤以便快速存取
                 </div>
-              );
-            })}
+              )}
+
+              {/* 既有標籤常駐列表 */}
+              {allWorkspaceTags.map((tag) => {
+                const isTagActive =
+                  activeView.value === 'explorer' &&
+                  (activeFolderId.value === `tag:${tag}` || activeTag.value === tag);
+                const count = activeDocsList.filter((d) => (d.tags || []).includes(tag)).length;
+                return (
+                  <div
+                    key={tag}
+                    class={`nraft-sidebar__folder-row nraft-sidebar__tag-row ${isTagActive ? 'active' : ''}`}
+                    onClick={() => handleSelectTag(tag)}
+                    title={`檢視所有套用 #${tag} 標籤的文件`}
+                  >
+                    <div class="nraft-sidebar__folder-row-main">
+                      <span class="tag-hash-icon">#</span>
+                      <span class="folder-name">{tag}</span>
+                    </div>
+                    {count > 0 && (
+                      <span class="folder-doc-count">{count}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {renderSectionResizeHandle('tags', '標籤')}
           </div>
 
           {/* 知識視覺化入口 (知識圖譜 / 心智圖) */}

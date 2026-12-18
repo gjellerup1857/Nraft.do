@@ -13,10 +13,11 @@ import { AttachmentUploader, formatFileSize } from './AttachmentUploader';
 import { activeView, activeFolderId, activeTag, sidebarCollapsed, isSharedDocView, toastMessage } from '../../state/ui';
 import { currentWorkspaceId, token } from '../../state/auth';
 import { currentDocRole } from '../../state/docs';
+import { getAllCatalogPlugins, installedPlugins, isPluginActive } from '../../state/plugins';
 import { ApiService } from '../../services/api';
 import { isSafeMediaUrl, renderInlineMarkdown, serializeDomToMarkdown } from '../../utils/inlineMarkdown';
 import { processEditorImageFile } from '../../utils/aiImageHelper';
-import { DownloadIcon } from '../Common/LineIcons';
+import { CloseIcon, DownloadIcon, SparklesIcon } from '../Common/LineIcons';
 
 interface BlockItemProps {
   block: Block;
@@ -64,6 +65,8 @@ interface BlockItemProps {
   onReopenBlockComment?: (index: number, commentId: string) => void;
   onDeleteBlockCommentThread?: (index: number) => void;
   onClearBlockReminder?: (index: number) => void;
+  activeMarkPlugins?: Array<{ id: string; name: string; label: string }>;
+  onTogglePluginMark?: (blockId: string, pluginId: string) => void;
 }
 
 /**
@@ -363,6 +366,8 @@ function BlockItemImpl({
   onReopenBlockComment,
   onDeleteBlockCommentThread,
   onClearBlockReminder,
+  activeMarkPlugins,
+  onTogglePluginMark,
 }: BlockItemProps) {
   const readOnly =
     rawReadOnly ||
@@ -990,6 +995,7 @@ function BlockItemImpl({
             />
           )}
           {children}
+          {renderPluginMarkBadges()}
           <BlockSocialFooter
             variant="block"
             docId={docId}
@@ -1011,6 +1017,68 @@ function BlockItemImpl({
             onDeleteThread={onDeleteBlockCommentThread}
           />
         </div>
+      </div>
+    );
+  };
+
+  // 計算當前工作區「已啟用插件」對應之區塊標記徽章（插件關閉時 0 DOM 殘留）
+  void installedPlugins.value;
+  const rawPluginMarks = block.meta?.pluginMarks;
+  const activePluginMarks: Array<{ pluginId: string; label: string }> = [];
+  if (rawPluginMarks && typeof rawPluginMarks === 'object') {
+    const labelByPluginId = new Map<string, string>();
+    if (Array.isArray(activeMarkPlugins)) {
+      for (const p of activeMarkPlugins) {
+        labelByPluginId.set(p.id, p.label || p.name);
+      }
+    }
+    for (const pluginId of Object.keys(rawPluginMarks)) {
+      if (!rawPluginMarks[pluginId]) continue;
+      if (!isPluginActive(pluginId)) continue;
+      let label = labelByPluginId.get(pluginId);
+      if (!label) {
+        const cat = getAllCatalogPlugins().find((c) => c.id === pluginId);
+        label = cat?.blockMarkLabel || cat?.name || pluginId;
+      }
+      activePluginMarks.push({ pluginId, label });
+    }
+  }
+
+  const renderPluginMarkBadges = () => {
+    if (activePluginMarks.length === 0) return null;
+    return (
+      <div class="nraft-block-plugin-marks" data-testid="block-plugin-marks">
+        {activePluginMarks.map((mark) => (
+          <span
+            key={mark.pluginId}
+            class="nraft-block-plugin-mark-chip"
+            data-testid={`block-plugin-mark-${mark.pluginId}`}
+            data-plugin-id={mark.pluginId}
+          >
+            <SparklesIcon size={11} class="nraft-block-plugin-mark-chip__icon" />
+            <span class="nraft-block-plugin-mark-chip__label">{mark.label}</span>
+            {!readOnly && onTogglePluginMark && (
+              <button
+                type="button"
+                class="nraft-block-plugin-mark-chip__remove"
+                data-testid={`block-plugin-mark-remove-${mark.pluginId}`}
+                title={`取消「${mark.label}」標記`}
+                aria-label={`取消「${mark.label}」標記`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onTogglePluginMark(block.id, mark.pluginId);
+                }}
+              >
+                <CloseIcon size={10} />
+              </button>
+            )}
+          </span>
+        ))}
       </div>
     );
   };
@@ -1759,6 +1827,9 @@ function BlockItemImpl({
           </div>
         )}
 
+        {/* 已啟用插件之區塊標記徽章列（N-5，插件關閉時不渲染任何 DOM） */}
+        {renderPluginMarkBadges()}
+
         {/* 全站內容區塊底部：表情膠囊 + ☺+ 新增表情 + [頭像] N 則評論 剛才 + 浮動評論 Popover（link / todo 已內嵌整合） */}
         {block.type !== 'link' && block.type !== 'page_break' && block.type !== 'todo' && (
           <BlockSocialFooter
@@ -1829,7 +1900,9 @@ function areBlockItemPropsEqual(prev: BlockItemProps, next: BlockItemProps): boo
     prev.onResolveBlockComments === next.onResolveBlockComments &&
     prev.onReopenBlockComment === next.onReopenBlockComment &&
     prev.onDeleteBlockCommentThread === next.onDeleteBlockCommentThread &&
-    prev.onClearBlockReminder === next.onClearBlockReminder
+    prev.onClearBlockReminder === next.onClearBlockReminder &&
+    prev.activeMarkPlugins === next.activeMarkPlugins &&
+    prev.onTogglePluginMark === next.onTogglePluginMark
   );
 }
 

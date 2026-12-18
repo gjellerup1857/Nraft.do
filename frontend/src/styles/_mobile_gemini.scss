@@ -721,8 +721,7 @@
 html[data-resolved-theme="dark"],
 html[data-theme="dark"],
 html.dark-theme,
-body.dark-theme,
-[data-resolved-theme="dark"] {
+body.dark-theme {
   .nraft-notification-popover,
   .nraft-reminder-banner {
     background: var(--gm-surface-elevated);
@@ -1076,11 +1075,30 @@ body.dark-theme .nui-mobile-floating-dock-container {
       padding: 4px 10px 6px;
       margin-bottom: 2px;
 
+      .section-title-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
       .section-title {
         font-size: 12.5px;
         font-weight: 600;
         color: var(--gm-on-surface-muted);
         letter-spacing: 0.02em;
+      }
+
+      .section-count-badge {
+        min-width: 20px;
+        padding: 1px 7px;
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-surface-container);
+        color: var(--gm-on-surface-variant);
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1.4;
+        text-align: center;
       }
 
       .section-actions {
@@ -1099,6 +1117,11 @@ body.dark-theme .nui-mobile-floating-dock-container {
           &:active {
             color: var(--gm-on-surface);
             background: var(--gm-surface-container-high);
+          }
+
+          &.is-active {
+            background: var(--gm-primary-container);
+            color: var(--gm-on-primary-container);
           }
         }
 
@@ -1186,6 +1209,381 @@ body.dark-theme .nui-mobile-floating-dock-container {
         }
       }
     }
+
+    // 插件分組清單與空態引導
+    .nui-mobile-plugins-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .nui-mobile-plugin-item {
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--gm-on-surface);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font: inherit;
+        cursor: pointer;
+        user-select: none;
+        touch-action: manipulation;
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                    color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover,
+        &:active {
+          background: var(--gm-surface-container-low);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: -2px;
+        }
+
+        &.is-active {
+          background: var(--gm-primary-container);
+          color: var(--gm-on-primary-container);
+
+          .plugin-item-icon {
+            background: color-mix(in oklab, var(--gm-primary) 16%, transparent);
+            color: var(--gm-on-primary-container);
+          }
+
+          .plugin-item-name {
+            color: var(--gm-on-primary-container);
+            font-weight: 600;
+          }
+
+          .plugin-item-chevron {
+            color: var(--gm-on-primary-container);
+          }
+        }
+
+        .plugin-item-left {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          min-width: 0;
+          flex: 1;
+
+          .plugin-item-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--gm-surface-container);
+            color: var(--gm-on-surface-variant);
+            flex-shrink: 0;
+          }
+
+          .plugin-item-name {
+            font-size: 15px;
+            font-weight: 500;
+            color: var(--gm-on-surface);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+          }
+        }
+
+        .plugin-item-right {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+
+          .plugin-item-badge {
+            padding: 2px 8px;
+            border-radius: var(--gm-radius-pill, 9999px);
+            background: var(--gm-primary-container);
+            color: var(--gm-on-primary-container);
+            font-size: 11.5px;
+            font-weight: 600;
+            line-height: 1.4;
+          }
+
+          .plugin-item-chevron {
+            display: inline-flex;
+            align-items: center;
+            color: var(--gm-on-surface-muted);
+          }
+        }
+      }
+    }
+
+    .nui-mobile-plugins-empty {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px 10px;
+
+      .nui-mobile-empty-hint {
+        font-size: 13.5px;
+        color: var(--gm-on-surface-muted);
+      }
+
+      .nui-mobile-plugins-empty-btn {
+        min-height: 36px;
+        padding: 6px 14px;
+        border: none;
+        border-radius: var(--gm-radius-pill, 9999px);
+        background: var(--gm-primary-container);
+        color: var(--gm-on-primary-container);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        touch-action: manipulation;
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                    color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover,
+        &:active {
+          background: color-mix(in oklab, var(--gm-primary) 18%, var(--gm-primary-container));
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: 2px;
+        }
+      }
+    }
+
+    // 標籤分組內嵌搜尋列與標籤清單
+    .nui-mobile-tags-body {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nui-mobile-tag-search-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 4px 6px 6px;
+
+      .nui-mobile-tag-search-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 0 10px 0 12px;
+        border-radius: var(--gm-radius-md, 12px);
+        background: var(--gm-surface-container-low);
+        border: 1px solid var(--gm-outline-variant);
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                    border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                    box-shadow var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:focus-within {
+          background: var(--gm-surface-canvas);
+          border-color: var(--gm-primary);
+          box-shadow: 0 0 0 2px color-mix(in oklab, var(--gm-primary) 18%, transparent);
+        }
+
+        .tag-search-icon {
+          display: inline-flex;
+          align-items: center;
+          color: var(--gm-on-surface-muted);
+          flex-shrink: 0;
+        }
+
+        .nui-mobile-tag-search-input {
+          flex: 1;
+          min-width: 0;
+          min-height: 36px;
+          border: none;
+          outline: none;
+          background: transparent;
+          color: var(--gm-on-surface);
+          font-size: 14px;
+
+          &::placeholder {
+            color: var(--gm-on-surface-muted);
+          }
+        }
+
+        .nui-mobile-tag-search-clear {
+          width: 30px;
+          height: 30px;
+          min-width: 30px;
+          min-height: 30px;
+          padding: 0;
+          border: none;
+          border-radius: var(--gm-radius-pill, 9999px);
+          background: transparent;
+          color: var(--gm-on-surface-muted);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          touch-action: manipulation;
+
+          &:hover,
+          &:active {
+            background: var(--gm-surface-container-high);
+            color: var(--gm-on-surface);
+          }
+        }
+      }
+
+      .nui-mobile-tag-create-btn {
+        width: 100%;
+        min-height: 40px;
+        padding: 8px 12px;
+        border: 1px dashed color-mix(in oklab, var(--gm-primary) 42%, transparent);
+        border-radius: var(--gm-radius-md, 12px);
+        background: color-mix(in oklab, var(--gm-primary) 8%, transparent);
+        color: var(--gm-primary);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover,
+        &:active {
+          background: color-mix(in oklab, var(--gm-primary) 14%, transparent);
+        }
+      }
+    }
+
+    .nui-mobile-tags-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .nui-mobile-tag-item {
+        width: 100%;
+        min-height: 42px;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--gm-on-surface);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font: inherit;
+        cursor: pointer;
+        user-select: none;
+        touch-action: manipulation;
+        transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                    color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+        &:hover,
+        &:active {
+          background: var(--gm-surface-container-low);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--gm-primary);
+          outline-offset: -2px;
+        }
+
+        &.is-active {
+          background: var(--gm-primary-container);
+          color: var(--gm-on-primary-container);
+
+          .tag-hash-icon {
+            background: color-mix(in oklab, var(--gm-primary) 16%, transparent);
+            color: var(--gm-on-primary-container);
+          }
+
+          .tag-item-name {
+            color: var(--gm-on-primary-container);
+            font-weight: 600;
+          }
+
+          .tag-item-count {
+            background: color-mix(in oklab, var(--gm-primary) 16%, transparent);
+            color: var(--gm-on-primary-container);
+          }
+        }
+
+        .tag-item-left {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-width: 0;
+          flex: 1;
+
+          .tag-hash-icon {
+            width: 26px;
+            height: 26px;
+            border-radius: 9px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--gm-surface-container);
+            color: var(--gm-primary);
+            font-size: 13.5px;
+            font-weight: 700;
+            flex-shrink: 0;
+          }
+
+          .tag-item-name {
+            font-size: 15px;
+            font-weight: 500;
+            color: var(--gm-on-surface);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+          }
+        }
+
+        .tag-item-count {
+          min-width: 24px;
+          padding: 2px 8px;
+          border-radius: var(--gm-radius-pill, 9999px);
+          background: var(--gm-surface-container);
+          color: var(--gm-on-surface-muted);
+          font-size: 12.5px;
+          font-weight: 600;
+          text-align: center;
+          flex-shrink: 0;
+        }
+      }
+    }
+
+    .nui-mobile-empty-hint--clickable {
+      width: 100%;
+      min-height: 40px;
+      padding: 10px 12px;
+      border: none;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--gm-on-surface-muted);
+      font: inherit;
+      font-size: 13.5px;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+                  color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+      &:hover,
+      &:active {
+        background: var(--gm-surface-container-low);
+        color: var(--gm-on-surface);
+      }
+    }
   }
 
   // 最近編輯橫向滑動快捷卡片列（18px 圓角）
@@ -1253,8 +1651,7 @@ body.dark-theme .nui-mobile-floating-dock-container {
 html[data-resolved-theme="dark"],
 html[data-theme="dark"],
 html.dark-theme,
-body.dark-theme,
-[data-resolved-theme="dark"] {
+body.dark-theme {
   .nui-mobile-home-container {
     background: var(--gm-surface-shell);
 
@@ -1263,8 +1660,24 @@ body.dark-theme,
     .nui-mobile-section .nui-mobile-starred-list .nui-mobile-list-item:hover,
     .nui-mobile-section .nui-mobile-starred-list .nui-mobile-list-item:active,
     .nui-mobile-section .nui-mobile-folder-list .nui-mobile-folder-item:hover,
-    .nui-mobile-section .nui-mobile-folder-list .nui-mobile-folder-item:active {
+    .nui-mobile-section .nui-mobile-folder-list .nui-mobile-folder-item:active,
+    .nui-mobile-section .nui-mobile-plugins-list .nui-mobile-plugin-item:not(.is-active):hover,
+    .nui-mobile-section .nui-mobile-plugins-list .nui-mobile-plugin-item:not(.is-active):active,
+    .nui-mobile-section .nui-mobile-tags-list .nui-mobile-tag-item:not(.is-active):hover,
+    .nui-mobile-section .nui-mobile-tags-list .nui-mobile-tag-item:not(.is-active):active,
+    .nui-mobile-section .nui-mobile-empty-hint--clickable:hover,
+    .nui-mobile-section .nui-mobile-empty-hint--clickable:active {
       background: var(--gm-surface-container-high);
+    }
+
+    .nui-mobile-section .nui-mobile-tag-search-panel .nui-mobile-tag-search-box {
+      background: var(--gm-surface-container);
+      border-color: var(--gm-outline-variant);
+
+      &:focus-within {
+        background: var(--gm-surface-canvas);
+        border-color: var(--gm-primary);
+      }
     }
 
     .nui-mobile-recent-strip .nui-mobile-recent-card {
@@ -1276,7 +1689,7 @@ body.dark-theme,
       }
     }
 
-    .nui-mobile-section .nui-mobile-section-header .section-actions .section-icon-btn:hover,
+    .nui-mobile-section .nui-mobile-section-header .section-actions .section-icon-btn:not(.is-active):hover,
     .nui-mobile-section .nui-mobile-section-header .section-actions .section-toggle-btn:hover {
       background: var(--gm-surface-container-high);
       color: var(--gm-on-surface);

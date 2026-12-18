@@ -1,5 +1,6 @@
 import { h } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Suspense } from 'preact/compat';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   token,
   currentUser,
@@ -56,11 +57,13 @@ import {
 import {
   ActiveView,
   activeView,
+  activePluginId,
   showAISidebar,
   showFormatPanel,
   isSharedDocView,
   showSettingsModal,
   showWorkspaceSettingsModal,
+  settingsTargetMenu,
   showCreateWorkspaceModal,
   showPublishModal,
   showShareModal,
@@ -90,6 +93,7 @@ import {
   resetSidebarWidths,
   startSidebarResize,
   activeTag,
+  removeWorkspaceTags,
   activeTaskInboxDocId,
   moveDocModalState,
   initResponsiveListener,
@@ -137,8 +141,33 @@ import { TasksHub } from './components/Tasks/TasksHub';
 import { SharedWithMeView } from './components/Shared/SharedWithMeView';
 import { AuthPage } from './components/Auth/AuthPage';
 import { SSOPopup } from './components/Auth/SSOPopup';
-import { activeSlidesDoc } from './state/plugins';
-import { Document, Folder } from './types';
+import { activeSlidesDoc, installedPlugins, isPluginActive } from './state/plugins';
+import { getWorkspacePluginAppComponent } from './plugins/registry';
+import { DocSummary, Document, Folder } from './types';
+
+/**
+ * 獨立 SSO 彈窗容器：在 App 早退分支中仍同步深淺色主題、強調色與應用程式圖示，
+ * 且保持自身 Hook 順序獨立，避免違反 Preact Hooks 呼叫順序規則。
+ */
+function SSOPopupShell() {
+  useLayoutEffect(() => {
+    applyThemeAndAccent(appTheme.value, appAccentColor.value);
+    applyAppIconToDOM(appIcon.value);
+
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      const handleSystemChange = () => {
+        if (appTheme.value === 'system') {
+          applyThemeAndAccent('system', appAccentColor.value);
+        }
+      };
+      mql.addEventListener?.('change', handleSystemChange);
+      return () => mql.removeEventListener?.('change', handleSystemChange);
+    }
+  }, []);
+
+  return <SSOPopup />;
+}
 
 export function App() {
   // 檢測是否為獨立第三方 SSO 彈窗視窗
@@ -147,13 +176,19 @@ export function App() {
     window.location.search.includes('sso_popup=true')
   );
   if (isPopup) {
-    return <SSOPopup />;
+    return <SSOPopupShell />;
   }
 
   // 記錄最近一個有效的工作區視圖，確保工作區設定僅以彈窗開啟，永不跳入白屏或麵包屑
   const lastNonSettingsViewRef = useRef<Exclude<ActiveView, 'settings'>>('explorer');
   const getSafeBackgroundView = (): Exclude<ActiveView, 'settings'> => {
     if (lastNonSettingsViewRef.current === 'editor' && !currentDoc.value) {
+      return 'explorer';
+    }
+    if (
+      lastNonSettingsViewRef.current === 'plugin' &&
+      (!activePluginId.value || !isPluginActive(activePluginId.value))
+    ) {
       return 'explorer';
     }
     return lastNonSettingsViewRef.current;
@@ -206,6 +241,7 @@ export function App() {
 
   // 單調遞增請求序號：防止快速切換文件、切換視圖或切換工作區時舊非同步回應倒蓋最新狀態
   const initWorkspaceSeqRef = useRef<number>(0);
+  const skipNextInitWorkspaceIdRef = useRef<string | null>(null);
   const loadDocSeqRef = useRef<number>(0);
   const saveDocReqSeqByDocRef = useRef<Map<string, number>>(new Map());
   const subDocTodoSaveQueueRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -258,6 +294,40 @@ export function App() {
       redirectSettingsViewToModal(getSafeBackgroundView());
     }
   }, [activeView.value, currentDoc.value?.id]);
+
+  // 登出或帳號清除時同步重置插件工作台狀態與插件分頁
+  useEffect(() => {
+    if (!token.value) {
+      if (activePluginId.value !== null) {
+        activePluginId.value = null;
+      }
+      const cleanedTabs = openTabs.value.filter((t) => t.type !== 'plugin');
+      if (cleanedTabs.length !== openTabs.value.length) {
+        openTabs.value = cleanedTabs;
+      }
+      if (activeView.value === 'plugin') {
+        activeView.value = 'explorer';
+      }
+    }
+  }, [token.value]);
+
+  // 工作區切換或插件停用時防禦檢查：若目前停留在插件分頁但新空間未啟用該插件，立即重置回 explorer 零殘留
+  useEffect(() => {
+    const pid = activePluginId.value;
+    if (activeView.value !== 'plugin' && !pid) return;
+    if (activeView.value === 'plugin') {
+      if (!pid || !isPluginActive(pid) || !getWorkspacePluginAppComponent(pid)) {
+        activePluginId.value = null;
+        activeView.value = 'explorer';
+        const filtered = openTabs.value.filter((t) => t.type !== 'plugin' || (t.pluginId && isPluginActive(t.pluginId)));
+        if (filtered.length !== openTabs.value.length) {
+          openTabs.value = filtered;
+        }
+        const allTab = openTabs.value.find((t) => t.type === 'all');
+        activeTabId.value = allTab ? allTab.id : 'tab-all';
+      }
+    }
+  }, [activeView.value, activePluginId.value, currentWorkspaceId.value, installedPlugins.value]);
 
   // 即時同步瀏覽器分頁標題（document.title）與當前開啟的文件名稱／視圖
   const activeTaskInboxId = activeTaskInboxDocId.value;
@@ -507,8 +577,20 @@ export function App() {
             const data = event.data;
             if (!data || data.senderId === WORKSPACE_TAB_INSTANCE_ID) return;
             const wsId = currentWorkspaceId.value;
-            if (data.type === 'WORKSPACE_RENAMED' && data.wsId === wsId) {
-              syncLatestMeta();
+            if (data.type === 'WORKSPACE_RENAMED') {
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('nraft:workspace-list-changed', { detail: data }));
+              }
+              if (data.wsId === wsId) {
+                syncLatestMeta();
+              }
+            } else if (data.type === 'WORKSPACE_DELETED') {
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('nraft:workspace-list-changed', { detail: data }));
+              }
+              if (data.wsId === wsId && data.fallbackWorkspaceId && data.fallbackWorkspaceId !== wsId) {
+                void handleSwitchWorkspace(data.fallbackWorkspaceId);
+              }
             } else if (data.type === 'DOC_MOVED') {
               if (data.wsId === wsId) {
                 const missingLocally = Boolean(data.docId && !workspaceMeta.value?.docMeta?.[data.docId]);
@@ -584,6 +666,32 @@ export function App() {
     const onHistoryChange = () => {
       void handleHashRoute({ fromHistory: true });
     };
+    if (
+      token.value &&
+      skipNextInitWorkspaceIdRef.current &&
+      skipNextInitWorkspaceIdRef.current === currentWorkspaceId.value
+    ) {
+      // 由 initWorkspace 將 'default' 正規化為真實 meta.workspaceId 所觸發：沿用現正執行中的 initWorkspace 與 meta，避免重複拉取與洗掉狀態
+      skipNextInitWorkspaceIdRef.current = null;
+      if (typeof window !== 'undefined') {
+        window.addEventListener('hashchange', onHistoryChange);
+        window.addEventListener('popstate', onHistoryChange);
+      }
+      return () => {
+        if (
+          !skipNextInitWorkspaceIdRef.current ||
+          skipNextInitWorkspaceIdRef.current !== currentWorkspaceId.value
+        ) {
+          initWorkspaceSeqRef.current += 1;
+          loadDocSeqRef.current += 1;
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('hashchange', onHistoryChange);
+          window.removeEventListener('popstate', onHistoryChange);
+        }
+      };
+    }
+
     void handleHashRoute({ fromHistory: false });
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', onHistoryChange);
@@ -593,8 +701,13 @@ export function App() {
       initWorkspace();
     }
     return () => {
-      initWorkspaceSeqRef.current += 1;
-      loadDocSeqRef.current += 1;
+      if (
+        !skipNextInitWorkspaceIdRef.current ||
+        skipNextInitWorkspaceIdRef.current !== currentWorkspaceId.value
+      ) {
+        initWorkspaceSeqRef.current += 1;
+        loadDocSeqRef.current += 1;
+      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('hashchange', onHistoryChange);
         window.removeEventListener('popstate', onHistoryChange);
@@ -899,9 +1012,14 @@ export function App() {
     isSharedDocView.value = false;
     activeView.value = 'explorer';
     activeFolderId.value = targetFolder;
-    if (targetFolder === 'all' || (!targetFolder.startsWith('tag:') && targetFolder !== 'trash')) {
+    if (isMobile.value) {
+      mobileExplorerView.value = targetFolder === 'all' ? 'all' : 'folder';
+    }
+    if (!targetFolder.startsWith('tag:')) {
       activeTag.value = null;
-      activeTabId.value = 'tab-all';
+      if (targetFolder !== 'trash') {
+        activeTabId.value = 'tab-all';
+      }
     }
     if (typeof window !== 'undefined') {
       if (targetFolder === 'all') {
@@ -1087,8 +1205,9 @@ export function App() {
     if (!token.value) return;
     const seq = ++initWorkspaceSeqRef.current;
     const wsId = currentWorkspaceId.value;
+    let effectiveWsId = wsId;
     const isStaleInit = () =>
-      seq !== initWorkspaceSeqRef.current || wsId !== currentWorkspaceId.value || !token.value;
+      seq !== initWorkspaceSeqRef.current || effectiveWsId !== currentWorkspaceId.value || !token.value;
 
     try {
       // 1. 清理過期快取
@@ -1104,10 +1223,23 @@ export function App() {
       if (!meta || typeof meta !== 'object' || !meta.docMeta || typeof meta.docMeta !== 'object') {
         return;
       }
+
+      // 若啟動時工作區 ID 為 'default'，收到伺服器真實 workspaceId 後立即同步至 localStorage 與 Signal，避免下拉選單勾選失配
+      if (wsId === 'default' && meta.workspaceId && meta.workspaceId !== 'default') {
+        effectiveWsId = meta.workspaceId;
+        try {
+          localStorage.setItem('nraft_ws', meta.workspaceId);
+        } catch {
+          // ignore storage errors
+        }
+        skipNextInitWorkspaceIdRef.current = meta.workspaceId;
+        currentWorkspaceId.value = meta.workspaceId;
+      }
+
       const mergedDocMeta: Record<string, any> = { ...meta.docMeta };
       if (typeof ApiService.getTrash === 'function') {
         try {
-          const trashData = await ApiService.getTrash(wsId);
+          const trashData = await ApiService.getTrash(effectiveWsId);
           if (isStaleInit()) return;
           if (trashData && Array.isArray(trashData.docs)) {
             for (const td of trashData.docs) {
@@ -1134,11 +1266,11 @@ export function App() {
 
       // 2.5 同步清理本地 IndexedDB 快取中已不在伺服器 docMeta 內的孤兒文檔或假任務
       const validIds = new Set<string>(Object.keys(mergedDocMeta));
-      await LocalDocStore.pruneRemovedWorkspaceDocs(wsId, validIds);
+      await LocalDocStore.pruneRemovedWorkspaceDocs(effectiveWsId, validIds);
       if (isStaleInit()) return;
 
       // 3. 快取最近 3 天的文件
-      const recentDocs = await ApiService.getRecentDocs(wsId, 3);
+      const recentDocs = await ApiService.getRecentDocs(effectiveWsId, 3);
       if (isStaleInit()) return;
       if (recentDocs && recentDocs.length > 0) {
         await LocalDocStore.putBatch(recentDocs);
@@ -1148,11 +1280,11 @@ export function App() {
       }
 
       // 4. 圖譜與心智圖
-      const gData = await ApiService.getGraph(wsId);
+      const gData = await ApiService.getGraph(effectiveWsId);
       if (isStaleInit()) return;
       graphData.value = gData;
 
-      const mMap = await ApiService.getMindmap(wsId);
+      const mMap = await ApiService.getMindmap(effectiveWsId);
       if (isStaleInit()) return;
       mindmapData.value = mMap;
 
@@ -1360,6 +1492,54 @@ export function App() {
     }
   };
 
+  const normalizeDocTagList = (raw?: string[] | null): string[] =>
+    Array.isArray(raw)
+      ? Array.from(
+          new Set(
+            raw
+              .map((t) => (typeof t === 'string' ? t.trim().replace(/^#+/, '') : ''))
+              .filter(Boolean)
+          )
+        )
+      : [];
+
+  const cleanupOrphanWorkspaceTags = (
+    candidateRemovedTags: string[],
+    docMetaMap: Record<string, DocSummary> | undefined
+  ) => {
+    const cleanCandidates = normalizeDocTagList(candidateRemovedTags);
+    if (cleanCandidates.length === 0) return;
+
+    const activeReferencedTags = new Set<string>();
+    for (const summary of Object.values(docMetaMap || {})) {
+      if (!summary || (summary.deletedAt && summary.deletedAt > 0)) continue;
+      for (const rawTag of summary.tags || []) {
+        const clean = typeof rawTag === 'string' ? rawTag.trim().replace(/^#+/, '') : '';
+        if (clean) activeReferencedTags.add(clean);
+      }
+    }
+
+    const orphanTags = cleanCandidates.filter((tag) => !activeReferencedTags.has(tag));
+    if (orphanTags.length === 0) return;
+
+    removeWorkspaceTags(orphanTags);
+
+    const currentActiveTag = activeTag.value ? activeTag.value.trim().replace(/^#+/, '') : null;
+    const activeFolderTag = activeFolderId.value.startsWith('tag:')
+      ? activeFolderId.value.slice(4).trim().replace(/^#+/, '')
+      : null;
+    if (
+      (currentActiveTag && orphanTags.includes(currentActiveTag)) ||
+      (activeFolderTag && orphanTags.includes(activeFolderTag))
+    ) {
+      activeTag.value = null;
+      activeFolderId.value = 'all';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('nraft_active_folder_id', 'all');
+      }
+    }
+  };
+
   const handleSaveDoc = async (doc: Document) => {
     if (currentDocRole.value === 'viewer') {
       console.warn('唯讀模式下禁止儲存文檔');
@@ -1380,21 +1560,57 @@ export function App() {
       const prevDocSnapshot =
         sharedDocsCache.value[doc.id] || (currentDoc.value?.id === doc.id ? currentDoc.value : null);
       const prevSubIds = extractSubDocIdsFromBlocks(prevDocSnapshot?.blocks, doc.id);
+      const prevMetaEntry = !isCrossWorkspaceSave ? workspaceMeta.value?.docMeta?.[doc.id] : undefined;
+      // BlockEditor 在呼叫 onSave 前已先更新 sharedDocsCache，因此優先以 workspaceMeta.docMeta 紀錄本次存檔前的舊標籤
+      const prevDocTags = prevMetaEntry
+        ? normalizeDocTagList(prevMetaEntry.tags)
+        : normalizeDocTagList(prevDocSnapshot?.tags);
+      const incomingTags = normalizeDocTagList(doc.tags);
+      const docToSave: Document = {
+        ...doc,
+        tags: incomingTags,
+      };
 
       if (
-        currentDoc.value?.id === doc.id &&
-        getDocContentMutationSeq(doc.id) === preSaveContentSeq &&
-        currentDoc.value !== doc
+        currentDoc.value?.id === docToSave.id &&
+        getDocContentMutationSeq(docToSave.id) === preSaveContentSeq &&
+        currentDoc.value !== docToSave
       ) {
-        currentDoc.value = doc;
+        currentDoc.value = docToSave;
+      }
+
+      // 樂觀同步 workspaceMeta 標籤並清理歸零孤兒標籤，確保刪掉 #標籤 後卡片與側邊欄即時更新無殘留
+      if (!isCrossWorkspaceSave && workspaceMeta.value?.docMeta?.[docToSave.id]) {
+        const currentSummary = workspaceMeta.value.docMeta[docToSave.id];
+        const currentSummaryTags = normalizeDocTagList(currentSummary.tags);
+        const optimisticTagsChanged =
+          currentSummaryTags.length !== incomingTags.length ||
+          currentSummaryTags.some((t, idx) => t !== incomingTags[idx]);
+        if (optimisticTagsChanged) {
+          const optimisticDocMeta = {
+            ...workspaceMeta.value.docMeta,
+            [docToSave.id]: {
+              ...currentSummary,
+              tags: incomingTags,
+            },
+          };
+          workspaceMeta.value = {
+            ...workspaceMeta.value,
+            docMeta: optimisticDocMeta,
+          };
+          const optimisticRemoved = prevDocTags.filter((t) => !incomingTags.includes(t));
+          if (optimisticRemoved.length > 0) {
+            cleanupOrphanWorkspaceTags(optimisticRemoved, optimisticDocMeta);
+          }
+        }
       }
 
       let saved: Document;
       try {
-        saved = await ApiService.saveDoc(targetSaveWsId, doc);
+        saved = await ApiService.saveDoc(targetSaveWsId, docToSave);
       } catch (wsErr) {
         // 若空間無權限或跨空間公開協作，降級使用公開端點儲存
-        saved = await ApiService.savePublicDoc(doc.id, doc);
+        saved = await ApiService.savePublicDoc(docToSave.id, docToSave);
       }
 
       // 防止切換工作區後的過期存檔回應污染新工作區狀態
@@ -1432,6 +1648,13 @@ export function App() {
         };
       }
 
+      // 後端 Go struct Tags 具 omitempty，空陣列會省略 JSON key；一律顯式正規化為 []，杜絕舊標籤殘留
+      const savedTags = normalizeDocTagList(saved.tags);
+      saved = {
+        ...saved,
+        tags: savedTags,
+      };
+
       lastSavedAt.value = saved.updatedAt;
       upsertSharedDoc(saved);
       LocalDocStore.putDoc(saved).catch(() => {});
@@ -1463,7 +1686,7 @@ export function App() {
           isPublic: saved.isPublic,
           publicSlug: saved.publicSlug,
           publicUrl: saved.publicUrl,
-          tags: saved.tags,
+          tags: savedTags,
           coverImage: saved.coverImage || saved.coverUrl,
           coverUrl: saved.coverUrl || saved.coverImage,
           icon: saved.icon,
@@ -1551,6 +1774,10 @@ export function App() {
           ...workspaceMeta.value,
           docMeta: nextDocMeta,
         };
+        const removedTagsAfterSave = prevDocTags.filter((t) => !savedTags.includes(t));
+        if (removedTagsAfterSave.length > 0) {
+          cleanupOrphanWorkspaceTags(removedTagsAfterSave, nextDocMeta);
+        }
       }
 
       // 同步更新 Tab 標題
@@ -1574,23 +1801,27 @@ export function App() {
     }
   };
 
+  const isVirtualExplorerFolder = (fId?: string | null): boolean => {
+    const trimmed = (fId || '').trim();
+    if (!trimmed) return true;
+    return (
+      trimmed === 'all' ||
+      trimmed === 'folders-canvas' ||
+      trimmed === 'folder-root' ||
+      trimmed === 'root' ||
+      trimmed === 'trash' ||
+      trimmed.startsWith('tag:')
+    );
+  };
+
   const handleNewDoc = async (title = '無標題文件', folderId?: string) => {
     try {
-      const candidateActiveFolder = activeFolderId.value;
-      const isVirtualActiveView =
-        !candidateActiveFolder ||
-        candidateActiveFolder === 'all' ||
-        candidateActiveFolder === 'folders-canvas' ||
-        candidateActiveFolder === 'folder-root' ||
-        candidateActiveFolder === 'root' ||
-        candidateActiveFolder === 'trash' ||
-        candidateActiveFolder.startsWith('tag:');
+      const candidateFolder = folderId !== undefined ? folderId : activeFolderId.value;
+      const normalizedCandidate = normalizeFolderId(candidateFolder);
       const targetFolderId =
-        folderId !== undefined
-          ? normalizeFolderId(folderId) || undefined
-          : !isVirtualActiveView
-            ? candidateActiveFolder
-            : undefined;
+        normalizedCandidate && !isVirtualExplorerFolder(normalizedCandidate)
+          ? normalizedCandidate
+          : undefined;
       const newDoc = await ApiService.quickCreateDoc(currentWorkspaceId.value, title, targetFolderId);
       clearBreadcrumbNavTarget();
       docBreadcrumbs.value = [];
@@ -1790,6 +2021,37 @@ export function App() {
     }
   };
 
+  // 開啟應用型插件工作台分頁（N-1 / N-2）
+  const handleOpenPluginApp = (pluginId: string, pluginName?: string) => {
+    if (!pluginId || !isPluginActive(pluginId)) return;
+    const tabId = `tab-plugin-${pluginId}`;
+    const existing = openTabs.value.find(
+      (t) => t.id === tabId || (t.type === 'plugin' && t.pluginId === pluginId)
+    );
+    if (existing) {
+      activeTabId.value = existing.id;
+    } else {
+      const newTab: AppTab = {
+        id: tabId,
+        title: pluginName || pluginId,
+        type: 'plugin',
+        pluginId,
+        closable: true,
+      };
+      openTabs.value = [...openTabs.value, newTab];
+      activeTabId.value = newTab.id;
+    }
+    loadDocSeqRef.current += 1;
+    if (isSharedDocView.value || currentDocRole.value === 'viewer') {
+      isSharedDocView.value = false;
+      currentDoc.value = null;
+      currentDocRole.value = 'owner';
+    }
+    activePluginId.value = pluginId;
+    activeView.value = 'plugin';
+    sidebarCollapsed.value = isTabletDown.value;
+  };
+
   // TabBar 分頁操作
   const handleSelectTab = (tab: AppTab) => {
     const nextSidebarCollapsed = isTabletDown.value;
@@ -1860,6 +2122,18 @@ export function App() {
         localStorage.setItem('nraft_last_view', 'shared');
         localStorage.removeItem('nraft_active_doc_id');
       }
+    } else if (tab.type === 'plugin' && tab.pluginId) {
+      if (isPluginActive(tab.pluginId) && getWorkspacePluginAppComponent(tab.pluginId)) {
+        activePluginId.value = tab.pluginId;
+        activeView.value = 'plugin';
+        sidebarCollapsed.value = nextSidebarCollapsed;
+      } else {
+        activePluginId.value = null;
+        activeView.value = 'explorer';
+        openTabs.value = openTabs.value.filter((t) => t.id !== tab.id);
+        const allTab = openTabs.value.find((t) => t.type === 'all');
+        activeTabId.value = allTab ? allTab.id : 'tab-all';
+      }
     } else if (tab.type === 'doc' && tab.docId) {
       loadDoc(
         tab.docId,
@@ -1872,13 +2146,18 @@ export function App() {
   };
 
   const handleCloseTab = (tabId: string) => {
+    const closedTab = openTabs.value.find((t) => t.id === tabId);
     const remaining = openTabs.value.filter((t) => t.id !== tabId);
     openTabs.value = remaining;
 
-    // 若關閉的是當前作用分頁：僅當目前位於編輯器視圖時才切換視圖至下一個分頁；若位於首頁 explorer 或其他視圖則保持在原視圖
+    if (closedTab?.type === 'plugin' && closedTab.pluginId && activePluginId.value === closedTab.pluginId) {
+      activePluginId.value = null;
+    }
+
+    // 若關閉的是當前作用分頁：位於編輯器或插件工作台時切回下一個分頁；其餘視圖保持原視圖
     if (activeTabId.value === tabId) {
       const nextTab = remaining[remaining.length - 1] || { id: 'tab-all', title: '所有文件', type: 'all' as const };
-      if (activeView.value === 'editor') {
+      if (activeView.value === 'editor' || activeView.value === 'plugin') {
         handleSelectTab(nextTab);
       } else {
         const allTab = remaining.find((t) => t.type === 'all') || nextTab;
@@ -2242,6 +2521,9 @@ export function App() {
         if (workspaceMeta.value) {
           const nowSec = Math.floor(Date.now() / 1000);
           const nextDocMeta = { ...(workspaceMeta.value.docMeta || {}) };
+          const deletedDocTags = allDeletedIds.flatMap((id) =>
+            normalizeDocTagList(nextDocMeta[id]?.tags)
+          );
           if (nextDocMeta[st.targetId]) {
             nextDocMeta[st.targetId] = {
               ...nextDocMeta[st.targetId],
@@ -2264,6 +2546,9 @@ export function App() {
             ...workspaceMeta.value,
             docMeta: nextDocMeta,
           };
+          if (deletedDocTags.length > 0) {
+            cleanupOrphanWorkspaceTags(deletedDocTags, nextDocMeta);
+          }
         }
         const wasCurrentDoc = Boolean(currentDoc.value && allDeletedIds.includes(currentDoc.value.id));
         if (wasCurrentDoc) {
@@ -2318,19 +2603,34 @@ export function App() {
   };
 
   // 切換空間 (個人空間 / 團隊工作區)
-  const handleSwitchWorkspace = async (newWsId: string) => {
+  const handleSwitchWorkspace = async (newWsId: string): Promise<boolean> => {
+    const targetId = (newWsId || '').trim();
+    if (!targetId) return false;
     try {
-      const data = await ApiService.switchWorkspace(newWsId);
+      const data = await ApiService.switchWorkspace(targetId);
       if (data && data.token && currentUser.value) {
-        setAuthSession(data.token, currentUser.value, data.workspaceId);
+        const resolvedWsId = data.workspaceId || targetId;
+        setAuthSession(data.token, currentUser.value, resolvedWsId);
         currentDoc.value = null;
+        activePluginId.value = null;
+        openTabs.value = openTabs.value.filter((t) => t.type !== 'plugin');
         activeView.value = 'explorer';
         const allTab = openTabs.value.find((t) => t.type === 'all');
         if (allTab) activeTabId.value = allTab.id;
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(
+            new CustomEvent('nraft:workspace-switched', {
+              detail: { workspaceId: resolvedWsId, workspaceName: data.workspaceName },
+            })
+          );
+        }
         toastMessage.value = { text: `已切換至「${data.workspaceName || '工作區'}」` };
+        return true;
       }
+      return false;
     } catch (err: any) {
       toastMessage.value = { text: '切換空間出錯：' + (err.message || '未知錯誤') };
+      return false;
     }
   };
 
@@ -2404,6 +2704,7 @@ export function App() {
           onCloseTab={handleCloseTab}
           onNewTab={() => handleNewDoc('無標題文件')}
           onSelectDoc={(id) => loadDoc(id, true)}
+          onNavigateFolder={(folderId) => navigateToExplorerFolder(folderId, 'push')}
         />
       ) : token.value ? (
         <div
@@ -2644,6 +2945,7 @@ export function App() {
                 onSelectFolder={(fId) => {
                   navigateToExplorerFolder(fId, 'push');
                 }}
+                onOpenPluginApp={handleOpenPluginApp}
               />
             )}
 
@@ -2692,6 +2994,7 @@ export function App() {
                 onSelectFolder={(fId) => {
                   navigateToExplorerFolder(fId, 'push');
                 }}
+                onOpenPluginApp={handleOpenPluginApp}
               />
             )}
 
@@ -2772,6 +3075,43 @@ export function App() {
                 }}
               />
             )}
+
+            {/* 9. 應用型工作台插件容器（N-2：採 Preact lazy() 動態分塊載入，關閉插件即時卸載零殘留） */}
+            {effectiveView === 'plugin' && (() => {
+              void installedPlugins.value;
+              const pid = activePluginId.value;
+              if (!pid || !isPluginActive(pid)) return null;
+              const PluginAppComponent = getWorkspacePluginAppComponent(pid);
+              if (!PluginAppComponent) return null;
+              return (
+                <div
+                  class="nraft-plugin-workspace-host"
+                  data-testid={`plugin-workspace-host-${pid}`}
+                >
+                  <Suspense
+                    fallback={
+                      <div
+                        class="nraft-plugin-workspace-loading"
+                        data-testid="plugin-workspace-loading"
+                      >
+                        載入插件工作台中...
+                      </div>
+                    }
+                  >
+                    <PluginAppComponent
+                      workspaceId={currentWorkspaceId.value}
+                      onNavigateToBlock={(docId, blockId) => {
+                        void loadDoc(docId, true, { preserveBlockId: blockId });
+                      }}
+                      onOpenAiSettings={() => {
+                        settingsTargetMenu.value = 'ai';
+                        showWorkspaceSettingsModal.value = true;
+                      }}
+                    />
+                  </Suspense>
+                </div>
+              );
+            })()}
           </main>
 
           {/* AI 助手側欄 */}
@@ -2788,8 +3128,8 @@ export function App() {
         <MobileFloatingDock
           onNewDoc={() => {
             const fId =
-              activeFolderId.value === 'all' || mobileExplorerView.value === 'home'
-                ? undefined
+              mobileExplorerView.value === 'home' || isVirtualExplorerFolder(activeFolderId.value)
+                ? ''
                 : activeFolderId.value;
             handleNewDoc('未命名頁面', fId);
           }}
@@ -2900,9 +3240,35 @@ export function App() {
           onClose={() => {
             showCreateWorkspaceModal.value = false;
           }}
-          onWorkspaceCreated={(newWs) => {
+          onWorkspaceCreated={(newWs, newToken) => {
             showCreateWorkspaceModal.value = false;
-            handleSwitchWorkspace(newWs.id);
+            if (newToken && currentUser.value && newWs?.id) {
+              const existingWsIds = Array.isArray(currentUser.value.workspaces)
+                ? currentUser.value.workspaces
+                : [];
+              const nextUser = {
+                ...currentUser.value,
+                workspaces: existingWsIds.includes(newWs.id)
+                  ? existingWsIds
+                  : [...existingWsIds, newWs.id],
+              };
+              setAuthSession(newToken, nextUser, newWs.id);
+              currentDoc.value = null;
+              activePluginId.value = null;
+              openTabs.value = openTabs.value.filter((t) => t.type !== 'plugin');
+              activeView.value = 'explorer';
+              const allTab = openTabs.value.find((t) => t.type === 'all');
+              if (allTab) activeTabId.value = allTab.id;
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                window.dispatchEvent(
+                  new CustomEvent('nraft:workspace-switched', {
+                    detail: { workspaceId: newWs.id, workspaceName: newWs.name },
+                  })
+                );
+              }
+            } else if (newWs?.id) {
+              void handleSwitchWorkspace(newWs.id);
+            }
           }}
         />
       )}

@@ -1,15 +1,17 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { AIModelOption, AIProviderType } from '../../types';
+import { AIModelOption, AIProviderType, PluginEntitlementStatus, WorkspaceItem } from '../../types';
 import {
   workspaceMeta,
   sharedDocsCache,
   knownSubDocIds,
   registerKnownSubDocIdsFromDocs,
   resetWorkspaceDocCaches,
+  WORKSPACE_SYNC_CHANNEL_NAME,
+  WORKSPACE_TAB_INSTANCE_ID,
 } from '../../state/docs';
 import { getActiveTopLevelDocs } from '../../utils/docFilter';
-import { currentUser, currentWorkspaceId, clearAuthSession, token } from '../../state/auth';
+import { currentUser, currentWorkspaceId, setAuthSession, clearAuthSession, token } from '../../state/auth';
 import { LocalDocStore } from '../../services/idb';
 import {
   activeFolderId,
@@ -59,17 +61,19 @@ import {
 } from '../../utils/soundHaptics';
 import { PluginMarketplaceSection } from './PluginMarketplaceSection';
 import {
+  AlertTriangleIcon,
   CheckIcon,
   ChevronRightIcon,
   CloseIcon,
   PlusIcon,
+  TrashIcon,
   UsersIcon,
 } from '../Common/LineIcons';
 
 interface WorkspaceSettingsProps {
   onClose: () => void;
   onSaveAiSettings: (aiSettings: AIConfigState) => void;
-  onSwitchWorkspace?: (wsId: string) => void;
+  onSwitchWorkspace?: (wsId: string) => Promise<boolean | void> | void;
 }
 
 export type SettingsMenuKey =
@@ -140,14 +144,97 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
     setMobileSubPageOpen(true);
   };
 
+  // 統一解析當前工作區真實 ID，避免啟動或切換瞬態仍殘留 'default' 造成勾選錯位
+  const activeWorkspaceId =
+    currentWorkspaceId.value && currentWorkspaceId.value !== 'default'
+      ? currentWorkspaceId.value
+      : meta?.workspaceId || currentWorkspaceId.value || 'default';
+  const matchedMeta = meta && meta.workspaceId === activeWorkspaceId ? meta : null;
+
   // 工作區名稱與空間列表下拉選單
-  const [wsName, setWsName] = useState(meta?.name || 'My Space');
+  const [wsName, setWsName] = useState(matchedMeta?.name || meta?.name || 'My Space');
+  const wsNameRef = useRef(wsName);
+  wsNameRef.current = wsName;
   const [isEditingName, setIsEditingName] = useState(false);
   const [wsColorIdx, setWsColorIdx] = useState(0);
   const [showWsMenu, setShowWsMenu] = useState(false);
-  const [workspaceList, setWorkspaceList] = useState<any[]>([]);
+  const [workspaceList, setWorkspaceList] = useState<WorkspaceItem[]>([]);
+  const loadWsSeqRef = useRef(0);
   const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
   const [isRevokingSessions, setIsRevokingSessions] = useState(false);
+  const [showDeleteWsConfirm, setShowDeleteWsConfirm] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [isDeletingWorkspace, setIsDeletingWorkspace] = useState(false);
+  const [deleteWsError, setDeleteWsError] = useState('');
+  const [deleteWsCreditsWarning, setDeleteWsCreditsWarning] = useState<PluginEntitlementStatus | null>(null);
+
+  const normalizeWorkspaceFallback = (rawList: unknown[]): WorkspaceItem[] => {
+    const normalized: WorkspaceItem[] = [];
+    const seen = new Set<string>();
+    const defaultWsId = currentUser.value?.defaultWorkspaceId;
+    for (const item of rawList) {
+      if (typeof item === 'string') {
+        const id = item.trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        normalized.push({
+          id,
+          name: id === activeWorkspaceId ? wsNameRef.current : id,
+          type: 'personal',
+          role: 'owner',
+          memberCount: 1,
+          isDefault: defaultWsId ? id === defaultWsId : undefined,
+        });
+      } else if (item && typeof item === 'object' && typeof (item as any).id === 'string') {
+        const obj = item as Partial<WorkspaceItem> & { id: string };
+        const id = obj.id.trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        normalized.push({
+          id,
+          name: obj.name || (id === activeWorkspaceId ? wsNameRef.current : id),
+          type: obj.type === 'team' ? 'team' : 'personal',
+          ownerEmail: obj.ownerEmail,
+          role: obj.role || 'owner',
+          memberCount: typeof obj.memberCount === 'number' ? obj.memberCount : 1,
+          members: obj.members,
+          isDefault: typeof obj.isDefault === 'boolean' ? obj.isDefault : defaultWsId ? id === defaultWsId : undefined,
+        });
+      }
+    }
+    return normalized;
+  };
+
+  const loadWorkspaces = async () => {
+    const seq = ++loadWsSeqRef.current;
+    const buildFallback = (): WorkspaceItem[] => {
+      if (currentUser.value?.workspaces && currentUser.value.workspaces.length > 0) {
+        const normalized = normalizeWorkspaceFallback(currentUser.value.workspaces);
+        if (normalized.length > 0) return normalized;
+      }
+      return [
+        {
+          id: activeWorkspaceId,
+          name: wsNameRef.current,
+          type: (matchedMeta?.type as 'personal' | 'team') || 'personal',
+          role: 'owner',
+          memberCount: matchedMeta?.members?.length || 1,
+        },
+      ];
+    };
+    try {
+      const res = await ApiService.listWorkspaces();
+      if (seq !== loadWsSeqRef.current) return;
+      if (res && Array.isArray(res) && res.length > 0) {
+        setWorkspaceList(res);
+      } else {
+        setWorkspaceList(buildFallback());
+      }
+    } catch {
+      if (seq !== loadWsSeqRef.current) return;
+      setWorkspaceList(buildFallback());
+    }
+  };
 
   const handleRevokeAllSessions = async () => {
     if (isRevokingSessions) return;
@@ -168,28 +255,173 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
     }
   };
 
+  // 工作區切換時重設編輯與刪除確認狀態，防止跨空間誤操作
   useEffect(() => {
-    // 載入當前使用者的所有工作區列表供下拉切換 (對齊圖 5)
-    const loadWorkspaces = async () => {
-      try {
-        const res = await ApiService.listWorkspaces();
-        if (res && Array.isArray(res) && res.length > 0) {
-          setWorkspaceList(res);
-        } else if (currentUser.value?.workspaces && currentUser.value.workspaces.length > 0) {
-          setWorkspaceList(currentUser.value.workspaces);
-        } else {
-          setWorkspaceList([{ id: currentWorkspaceId.value, name: wsName, type: 'personal' }]);
-        }
-      } catch (e) {
-        if (currentUser.value?.workspaces && currentUser.value.workspaces.length > 0) {
-          setWorkspaceList(currentUser.value.workspaces);
-        } else {
-          setWorkspaceList([{ id: currentWorkspaceId.value, name: wsName, type: 'personal' }]);
-        }
-      }
+    setIsEditingName(false);
+    setShowDeleteWsConfirm(false);
+    setDeleteConfirmInput('');
+    setDeleteWsError('');
+    setDeleteWsCreditsWarning(null);
+  }, [activeWorkspaceId]);
+
+  // 實時同步工作區權威名稱（當未處於手動編輯狀態時）
+  useEffect(() => {
+    if (isEditingName) return;
+    const listed = workspaceList.find((w) => w.id === activeWorkspaceId);
+    const resolvedName =
+      (meta?.workspaceId === activeWorkspaceId && meta?.name) ||
+      listed?.name ||
+      (activeWorkspaceId === 'default' && meta?.name) ||
+      '';
+    if (resolvedName && resolvedName !== wsName) {
+      setWsName(resolvedName);
+    }
+  }, [isEditingName, activeWorkspaceId, meta?.workspaceId, meta?.name, workspaceList, wsName]);
+
+  useEffect(() => {
+    // 載入當前使用者的所有工作區列表供下拉切換與 Danger Zone 權限判定
+    void loadWorkspaces();
+  }, [activeWorkspaceId, currentUser.value?.id]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleListRefresh = () => {
+      void loadWorkspaces();
     };
-    loadWorkspaces();
-  }, [currentWorkspaceId.value, wsName]);
+    window.addEventListener('nraft:workspace-switched', handleListRefresh);
+    window.addEventListener('nraft:workspace-list-changed', handleListRefresh);
+    return () => {
+      window.removeEventListener('nraft:workspace-switched', handleListRefresh);
+      window.removeEventListener('nraft:workspace-list-changed', handleListRefresh);
+    };
+  }, [activeWorkspaceId, currentUser.value?.id]);
+
+  // 嚴格判定當前工作區是否為帳號登入默認根工作區與是否具擁有者刪除權限（未取得後端列表前保守不顯示，防止閃爍）
+  const currentWsItem = workspaceList.find((w) => w.id === activeWorkspaceId) || null;
+  const isDefaultWorkspace = (() => {
+    if (currentWsItem && typeof currentWsItem.isDefault === 'boolean') {
+      return currentWsItem.isDefault;
+    }
+    if (currentUser.value?.defaultWorkspaceId) {
+      return activeWorkspaceId === currentUser.value.defaultWorkspaceId;
+    }
+    return true;
+  })();
+  const isWorkspaceOwner = currentWsItem ? currentWsItem.role === 'owner' : false;
+  const canDeleteCurrentWorkspace =
+    Boolean(currentWsItem) && !isDefaultWorkspace && isWorkspaceOwner && workspaceList.length > 1;
+
+  // 展開 Danger Zone 刪除確認面板時，靜默查詢工作區內插件殘留託管點數／授權並顯示警示（失敗絕不阻斷刪除）
+  useEffect(() => {
+    if (
+      !showDeleteWsConfirm ||
+      !canDeleteCurrentWorkspace ||
+      !activeWorkspaceId ||
+      typeof ApiService?.getPluginEntitlement !== 'function'
+    ) {
+      setDeleteWsCreditsWarning(null);
+      return;
+    }
+    let cancelled = false;
+    ApiService.getPluginEntitlement(activeWorkspaceId, 'career-asset-vault')
+      .then((ent) => {
+        if (cancelled) return;
+        if (
+          ent &&
+          (ent.managedCreditsLeft > 0 ||
+            ent.planTier === 'pro_managed' ||
+            ent.planTier === 'byok_license')
+        ) {
+          setDeleteWsCreditsWarning(ent);
+        } else {
+          setDeleteWsCreditsWarning(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDeleteWsCreditsWarning(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showDeleteWsConfirm, canDeleteCurrentWorkspace, activeWorkspaceId]);
+
+  const handleDeleteWorkspace = async () => {
+    if (isDeletingWorkspace || !canDeleteCurrentWorkspace) return;
+    const expectedName = wsName.trim();
+    if (!expectedName || deleteConfirmInput.trim() !== expectedName) {
+      setDeleteWsError(`請完整輸入工作區名稱「${expectedName}」以確認永久刪除`);
+      return;
+    }
+    setIsDeletingWorkspace(true);
+    setDeleteWsError('');
+    try {
+      const deletedWsId = activeWorkspaceId;
+      const res = await ApiService.deleteWorkspace(deletedWsId);
+      if (!res || !res.token || !res.fallbackWorkspaceId) {
+        throw new Error('伺服器未回傳有效的預設工作區切換憑證');
+      }
+      const prevUser = currentUser.value;
+      const nextUser =
+        res.user ||
+        (prevUser
+          ? {
+              ...prevUser,
+              workspaces: Array.isArray(prevUser.workspaces)
+                ? prevUser.workspaces.filter((w: any) =>
+                    typeof w === 'string' ? w !== deletedWsId : w?.id !== deletedWsId
+                  )
+                : [],
+            }
+          : null);
+      await LocalDocStore.clearAll().catch(() => {});
+      if (nextUser) {
+        setAuthSession(res.token, nextUser, res.fallbackWorkspaceId);
+      } else {
+        try {
+          localStorage.setItem('nraft_token', res.token);
+          localStorage.setItem('nraft_ws', res.fallbackWorkspaceId);
+        } catch {}
+        token.value = res.token;
+        currentWorkspaceId.value = res.fallbackWorkspaceId;
+      }
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const channel = new BroadcastChannel(WORKSPACE_SYNC_CHANNEL_NAME);
+          channel.postMessage({
+            type: 'WORKSPACE_DELETED',
+            wsId: deletedWsId,
+            fallbackWorkspaceId: res.fallbackWorkspaceId,
+            senderId: WORKSPACE_TAB_INSTANCE_ID,
+            timestamp: Date.now(),
+          });
+          channel.close();
+        }
+      } catch {}
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(
+          new CustomEvent('nraft:workspace-list-changed', {
+            detail: {
+              deletedWorkspaceId: deletedWsId,
+              fallbackWorkspaceId: res.fallbackWorkspaceId,
+            },
+          })
+        );
+      }
+      setShowDeleteWsConfirm(false);
+      setDeleteConfirmInput('');
+      playUISound('complete');
+      toastMessage.value = {
+        text: `已永久刪除工作區「${res.deletedWorkspaceName || expectedName}」，並已切回「${res.fallbackWorkspaceName || '預設工作區'}」`,
+      };
+      onClose();
+    } catch (err: any) {
+      const msg = err?.message || '刪除工作區失敗，請稍後再試';
+      setDeleteWsError(msg);
+      toastMessage.value = { text: `刪除工作區失敗：${msg}` };
+    } finally {
+      setIsDeletingWorkspace(false);
+    }
+  };
 
   // 工作區圖示配色預設
   const WS_HERO_GRADIENTS = [
@@ -308,10 +540,13 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
     setIsEditingName(false);
     const trimmed = wsName.trim() || 'My Space';
     setWsName(trimmed);
-    const targetWsId = meta?.workspaceId || (currentWorkspaceId.value !== 'default' ? currentWorkspaceId.value : '') || 'default';
-    if (meta) {
+    const targetWsId = activeWorkspaceId || 'default';
+    if (meta && (!meta.workspaceId || meta.workspaceId === targetWsId || targetWsId === 'default')) {
       workspaceMeta.value = { ...meta, name: trimmed };
     }
+    setWorkspaceList((prev) =>
+      prev.map((w) => (w.id === targetWsId ? { ...w, name: trimmed } : w))
+    );
     if (currentUser.value?.workspaces) {
       const updatedWorkspaces = (currentUser.value.workspaces as any[]).map((w: any) => {
         if (typeof w === 'object' && w.id === targetWsId) {
@@ -327,13 +562,28 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
       if (res && res.data) {
         workspaceMeta.value = { ...workspaceMeta.value, ...res.data };
       }
+      setWorkspaceList((prev) =>
+        prev.map((w) => (w.id === targetWsId ? { ...w, name: res?.data?.name || trimmed } : w))
+      );
       try {
         if (typeof BroadcastChannel !== 'undefined') {
-          const channel = new BroadcastChannel('nraft_workspace_sync');
-          channel.postMessage({ type: 'WORKSPACE_RENAMED', wsId: targetWsId, name: trimmed });
+          const channel = new BroadcastChannel(WORKSPACE_SYNC_CHANNEL_NAME);
+          channel.postMessage({
+            type: 'WORKSPACE_RENAMED',
+            wsId: targetWsId,
+            name: trimmed,
+            senderId: WORKSPACE_TAB_INSTANCE_ID,
+          });
           channel.close();
         }
       } catch {}
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(
+          new CustomEvent('nraft:workspace-list-changed', {
+            detail: { wsId: targetWsId, name: trimmed },
+          })
+        );
+      }
     } catch (e) {
       console.error('更新工作區名稱失敗:', e);
     }
@@ -434,7 +684,14 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
         setAiBaseUrl(res.baseUrl);
       }
       if ((res.models || []).length > 0 && !aiModel.trim()) {
-        const firstId = res.models[0].id;
+        const preferredIds =
+          targetProvider === 'openrouter'
+            ? ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet']
+            : [];
+        const preferred = preferredIds
+          .map((pid) => (res.models || []).find((m) => m.id === pid))
+          .find(Boolean);
+        const firstId = preferred?.id || res.models[0].id;
         setAiModel(firstId);
         syncAiConfigLive({ aiModel: firstId });
       }
@@ -676,7 +933,11 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
             onClick={(e) => {
               e.stopPropagation();
               playUISound('click');
-              setShowWsMenu(!showWsMenu);
+              const nextOpen = !showWsMenu;
+              setShowWsMenu(nextOpen);
+              if (nextOpen) {
+                void loadWorkspaces();
+              }
             }}
           >
             <span class="nraft-settings-sidebar__ws-name">{wsName}</span>
@@ -692,20 +953,36 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
               {/* 使用者可切換的空間列表 */}
               <div class="ws-dropdown-list">
                 {workspaceList.map((ws) => {
-                  const isCurrent = ws.id === currentWorkspaceId.value;
+                  const isCurrent = ws.id === activeWorkspaceId;
+                  const displayName =
+                    isCurrent && meta?.workspaceId === activeWorkspaceId && meta?.name
+                      ? meta.name
+                      : ws.name;
                   return (
                     <div
                       key={ws.id}
                       class={`ws-dropdown-item ${isCurrent ? 'active' : ''}`}
-                      onClick={() => {
-                        if (onSwitchWorkspace && ws.id !== currentWorkspaceId.value) {
-                          onSwitchWorkspace(ws.id);
-                        }
+                      onClick={async () => {
                         setShowWsMenu(false);
+                        if (!onSwitchWorkspace || ws.id === activeWorkspaceId) return;
+                        const prevName = wsName;
+                        setIsEditingName(false);
+                        setShowDeleteWsConfirm(false);
+                        setDeleteConfirmInput('');
+                        setDeleteWsError('');
+                        setWsName(ws.name);
+                        try {
+                          const switched = await onSwitchWorkspace(ws.id);
+                          if (switched === false) {
+                            setWsName(prevName);
+                          }
+                        } catch {
+                          setWsName(prevName);
+                        }
                       }}
                     >
                       <span class="ws-dropdown-item__name">
-                        {ws.name}
+                        {displayName}
                       </span>
                       {isCurrent && (
                         <span class="ws-dropdown-item__check" aria-hidden="true">
@@ -1095,6 +1372,135 @@ export function WorkspaceSettings({ onClose, onSaveAiSettings, onSwitchWorkspace
                   <ChevronRightIcon size={15} />
                 </button>
               </div>
+
+              {/* Danger Zone：僅於非帳號默認根工作區且具擁有者權限時顯示 */}
+              {canDeleteCurrentWorkspace && (
+                <div
+                  class="nraft-settings-card nraft-settings-danger-zone"
+                  data-testid="workspace-danger-zone"
+                >
+                  <div class="nraft-settings-danger-zone__header">
+                    <div class="nraft-settings-danger-zone__info">
+                      <span class="nraft-settings-danger-zone__icon" aria-hidden="true">
+                        <AlertTriangleIcon size={18} />
+                      </span>
+                      <div class="nraft-settings-danger-zone__text">
+                        <div class="nraft-settings-danger-zone__title">
+                          <span>Danger Zone</span>
+                          <span class="nraft-settings-danger-zone__badge">永久移除</span>
+                        </div>
+                        <div class="nraft-settings-danger-zone__desc">
+                          刪除「{wsName}」將永久移除此工作區內的所有文件、資料夾與發佈內容，且無法復原；刪除後會自動切回您的預設根工作區。
+                        </div>
+                      </div>
+                    </div>
+                    {!showDeleteWsConfirm && (
+                      <button
+                        type="button"
+                        class="nraft-settings-danger-btn"
+                        data-testid="delete-workspace-btn"
+                        onClick={() => {
+                          playUISound('click');
+                          setDeleteConfirmInput('');
+                          setDeleteWsError('');
+                          setShowDeleteWsConfirm(true);
+                        }}
+                      >
+                        <TrashIcon size={14} />
+                        <span>刪除工作區</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {showDeleteWsConfirm && (
+                    <div
+                      class="nraft-settings-danger-confirm"
+                      data-testid="delete-workspace-confirm"
+                      role="alertdialog"
+                      aria-label="確認永久刪除工作區"
+                    >
+                      {deleteWsCreditsWarning && (
+                        <div
+                          class="nraft-settings-danger-confirm__error"
+                          data-testid="delete-workspace-credits-warning"
+                          role="alert"
+                        >
+                          <AlertTriangleIcon size={14} />
+                          <span>
+                            此工作區尚有 {deleteWsCreditsWarning.managedCreditsLeft} 點託管 AI 點數（方案：
+                            {deleteWsCreditsWarning.planTier}），永久刪除工作區後該點數與授權將一併失效。
+                          </span>
+                        </div>
+                      )}
+                      <label
+                        class="nraft-settings-danger-confirm__label"
+                        for="delete-workspace-confirm-input"
+                      >
+                        為避免誤刪，請輸入目前工作區名稱「<strong>{wsName}</strong>」以確認永久刪除：
+                      </label>
+                      <input
+                        id="delete-workspace-confirm-input"
+                        type="text"
+                        class="nraft-settings-danger-confirm-input"
+                        data-testid="delete-workspace-confirm-input"
+                        placeholder={wsName}
+                        value={deleteConfirmInput}
+                        disabled={isDeletingWorkspace}
+                        autoFocus
+                        onInput={(e) => {
+                          setDeleteConfirmInput((e.target as HTMLInputElement).value);
+                          if (deleteWsError) setDeleteWsError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === 'Enter' &&
+                            deleteConfirmInput.trim() === wsName.trim() &&
+                            !isDeletingWorkspace
+                          ) {
+                            e.preventDefault();
+                            void handleDeleteWorkspace();
+                          } else if (e.key === 'Escape' && !isDeletingWorkspace) {
+                            e.preventDefault();
+                            setShowDeleteWsConfirm(false);
+                            setDeleteConfirmInput('');
+                            setDeleteWsError('');
+                          }
+                        }}
+                      />
+                      {deleteWsError && (
+                        <div class="nraft-settings-danger-confirm__error" role="alert">
+                          {deleteWsError}
+                        </div>
+                      )}
+                      <div class="nraft-settings-danger-confirm__actions">
+                        <button
+                          type="button"
+                          class="nraft-settings-secondary-btn"
+                          disabled={isDeletingWorkspace}
+                          onClick={() => {
+                            setShowDeleteWsConfirm(false);
+                            setDeleteConfirmInput('');
+                            setDeleteWsError('');
+                          }}
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          class="nraft-settings-danger-btn"
+                          data-testid="delete-workspace-confirm-btn"
+                          disabled={isDeletingWorkspace || deleteConfirmInput.trim() !== wsName.trim()}
+                          onClick={() => {
+                            void handleDeleteWorkspace();
+                          }}
+                        >
+                          {isDeletingWorkspace ? '刪除中...' : '確認永久刪除'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

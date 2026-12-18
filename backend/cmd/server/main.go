@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +24,8 @@ import (
 	"nraft.do/backend/internal/config"
 	"nraft.do/backend/internal/email"
 	"nraft.do/backend/internal/handler"
+	"nraft.do/backend/internal/model"
+	"nraft.do/backend/internal/plugins/careervault"
 	"nraft.do/backend/internal/publish"
 	"nraft.do/backend/internal/storage"
 )
@@ -112,10 +117,38 @@ func main() {
 	syncHandler := &handler.SyncHandler{DataDir: absDataDir, DocHandler: docHandler, R2Publisher: r2Publisher, R2Queue: r2Queue}
 	workspaceHandler := &handler.WorkspaceHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue, Mailer: email.NewMailerFromEnv()}
 	attachmentHandler := &handler.AttachmentHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue}
-	pluginHandler := &handler.PluginHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue}
+	pluginHandler := &handler.PluginHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue, AIHandler: aiHandler}
 	mcpHandler := &handler.MCPHandler{DataDir: absDataDir, R2Publisher: r2Publisher, R2Queue: r2Queue}
 	taskHandler := &handler.TaskHandler{DataDir: absDataDir, DocHandler: docHandler, R2Publisher: r2Publisher, R2Queue: r2Queue}
 	linkPreviewHandler := &handler.LinkPreviewHandler{}
+
+	// 職涯資產庫原生插件：僅於 main.go 注入 HostBridge 薄轉接器，維持嚴格單向依賴邊界
+	careerBridge := &careerVaultHostBridge{
+		dataDir:            absDataDir,
+		aiHandler:          aiHandler,
+		linkPreviewHandler: linkPreviewHandler,
+		r2Publisher:        r2Publisher,
+		r2Queue:            r2Queue,
+	}
+	careerRegistry := careervault.NewStoreRegistry(careerBridge)
+	careerService := careervault.NewService(absDataDir, careerRegistry, careerBridge)
+	careerHandler := careervault.NewHandler(careerService, careerBridge)
+	careerHandler.EntitlementHandler = func(w http.ResponseWriter, r *http.Request) {
+		if rctx := chi.RouteContext(r.Context()); rctx != nil {
+			rctx.URLParams.Add("pluginId", careervault.PluginID)
+		}
+		pluginHandler.GetPluginEntitlement(w, r)
+	}
+	careerHandler.ActivateHandler = func(w http.ResponseWriter, r *http.Request) {
+		if rctx := chi.RouteContext(r.Context()); rctx != nil {
+			rctx.URLParams.Add("pluginId", careervault.PluginID)
+		}
+		pluginHandler.ActivatePlugin(w, r)
+	}
+	handler.RegisterPluginEntitlementProvider(careervault.PluginID, careerService)
+	handler.RegisterPluginDocSavedHook(careerService.HandleDocSaved)
+	handler.RegisterPluginWorkspaceCloseHook(careerRegistry.CloseWorkspace)
+	handler.RegisterPluginCloseAllHook(careerRegistry.CloseAll)
 
 	// 若配置了 Cloudflare R2，將 R2 作為唯一持久化雲端儲存中心，開機即從 R2 恢復全域資料
 	if r2Publisher != nil {
@@ -181,6 +214,9 @@ func main() {
 
 		protected.Route("/api/v1/workspaces/{ws}", func(ws chi.Router) {
 			ws.Use(handler.WorkspaceAccessMiddleware(absDataDir))
+
+			// 工作區刪除（嚴格僅限工作區擁有者，且禁止刪除帳號預設根工作區）
+			ws.Delete("/", workspaceHandler.DeleteWorkspace)
 
 			// 空間成員與 Email 邀請
 			ws.Get("/members", workspaceHandler.GetMembers)
@@ -253,10 +289,13 @@ func main() {
 			ws.Post("/attachments", attachmentHandler.UploadAttachment)
 			ws.Get("/attachments/{id}", attachmentHandler.DownloadAttachment)
 
-			// 插件市場狀態與 Webhook 安全代理
+			// 插件市場狀態、資格守門、Webhook 安全代理與原生應用型插件掛載
 			ws.Get("/plugins", pluginHandler.GetPlugins)
 			ws.Put("/plugins", pluginHandler.UpdatePlugins)
 			ws.Post("/plugins/webhook", pluginHandler.TriggerWebhook)
+			ws.Get("/plugins/{pluginId}/entitlement", pluginHandler.GetPluginEntitlement)
+			ws.Post("/plugins/{pluginId}/activate", pluginHandler.ActivatePlugin)
+			ws.Mount("/plugins/career-asset-vault", careerHandler.Routes())
 		})
 	})
 
@@ -326,6 +365,7 @@ func main() {
 			}
 		}
 		storage.CloseAllWorkspaceIndexes()
+		handler.CloseAllWorkspacePluginStores()
 		log.Printf("[Nraft.do] 優雅關機完成")
 	}
 }
@@ -349,4 +389,256 @@ func buildAllowedCORSOrigins() []string {
 		}
 	}
 	return origins
+}
+
+var mainAttachmentIDPattern = regexp.MustCompile(`att-[0-9a-fA-F]{8,64}`)
+
+// careerVaultHostBridge 是 main.go 組裝層專用的薄轉接器，
+// 將宿主 handler / publish / storage 能力安全轉接至 careervault.HostBridge 介面。
+type careerVaultHostBridge struct {
+	dataDir            string
+	aiHandler          *handler.AIHandler
+	linkPreviewHandler *handler.LinkPreviewHandler
+	r2Publisher        *publish.R2Publisher
+	r2Queue            *storage.WriteBehindQueue
+}
+
+func (b *careerVaultHostBridge) ResolveWorkspaceID(r *http.Request) string {
+	wsID := strings.TrimSpace(chi.URLParam(r, "ws"))
+	if wsID == "default" || wsID == "ws-default" || wsID == "" {
+		if userID := auth.GetUserID(r); userID != "" {
+			if u, _ := handler.ResolveUserByID(b.dataDir, userID); u != nil && len(u.Workspaces) > 0 {
+				if strings.TrimSpace(u.DefaultWorkspaceID) != "" {
+					return strings.TrimSpace(u.DefaultWorkspaceID)
+				}
+				return u.Workspaces[0]
+			}
+		}
+	}
+	return wsID
+}
+
+func (b *careerVaultHostBridge) IsPluginEnabled(wsID, pluginID string) bool {
+	if strings.TrimSpace(wsID) == "" || strings.TrimSpace(pluginID) == "" {
+		return false
+	}
+	metaPath := filepath.Join(b.dataDir, "workspaces", wsID, "meta.json")
+	var meta model.WorkspaceMeta
+	if err := storage.ReadJSON(metaPath, &meta); err != nil {
+		return false
+	}
+	st, ok := meta.Settings.InstalledPlugins[pluginID]
+	return ok && st.Enabled
+}
+
+func (b *careerVaultHostBridge) ResolveOwnerEmail(wsID string) string {
+	return handler.ResolveWorkspaceOwnerEmail(b.dataDir, wsID)
+}
+
+func (b *careerVaultHostBridge) ResolveWorkspaceRole(r *http.Request, wsID string) string {
+	if r != nil {
+		if ctxRole, ok := r.Context().Value(handler.WorkspaceRoleKey).(string); ok && strings.TrimSpace(ctxRole) != "" {
+			return strings.TrimSpace(ctxRole)
+		}
+		if userID := strings.TrimSpace(auth.GetUserID(r)); userID != "" {
+			role, _, _ := handler.GetWorkspaceUserRole(b.dataDir, userID, wsID)
+			return role
+		}
+	}
+	return ""
+}
+
+func (b *careerVaultHostBridge) ResolveAIKeySource(r *http.Request, wsID string) string {
+	if b.aiHandler == nil {
+		return careervault.KeySourceNone
+	}
+	return b.aiHandler.ResolveKeySource(r, wsID, handler.StructuredAIRequest{})
+}
+
+func (b *careerVaultHostBridge) HasWorkspaceBYOK(r *http.Request, wsID string) bool {
+	if b.aiHandler == nil {
+		return false
+	}
+	return b.aiHandler.HasWorkspaceBYOK(r, wsID)
+}
+
+func (b *careerVaultHostBridge) ExecuteStructuredJSON(ctx context.Context, r *http.Request, wsID string, req careervault.StructuredAIRequest) (*careervault.StructuredAIResult, error) {
+	if b.aiHandler == nil {
+		return nil, careervault.ErrAIUnavailableManualOnly
+	}
+	res, err := b.aiHandler.ExecuteStructuredJSON(ctx, r, wsID, handler.StructuredAIRequest{
+		SystemPrompt: req.SystemPrompt,
+		UserPrompt:   req.UserPrompt,
+		Images:       req.Images,
+		SchemaName:   req.SchemaName,
+		JSONSchema:   req.JSONSchema,
+		MaxTokens:    req.MaxTokens,
+		Temperature:  req.Temperature,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, handler.ErrAIUnavailableManualOnly):
+			return nil, careervault.ErrAIUnavailableManualOnly
+		case errors.Is(err, handler.ErrAIImageTooLarge):
+			return nil, careervault.ErrAIImageTooLarge
+		case errors.Is(err, handler.ErrAIStructuredInvalidJSON):
+			return nil, fmt.Errorf("%w: %v", careervault.ErrAIStructuredInvalidJSON, err)
+		default:
+			return nil, err
+		}
+	}
+	return &careervault.StructuredAIResult{
+		RawJSON:     res.RawJSON,
+		KeySource:   res.KeySource,
+		Model:       res.Model,
+		UsageTokens: res.UsageTokens,
+	}, nil
+}
+
+func (b *careerVaultHostBridge) FetchSafePublicPage(ctx context.Context, rawURL string, maxBytes int64) ([]byte, string, int, error) {
+	if b.linkPreviewHandler == nil {
+		return nil, "", 0, errors.New("link preview handler not initialized")
+	}
+	return b.linkPreviewHandler.FetchSafePublicPage(ctx, rawURL, maxBytes)
+}
+
+func (b *careerVaultHostBridge) ReadDocSnapshot(wsID, docID string) (*model.Document, error) {
+	if strings.Contains(docID, "..") || strings.ContainsAny(docID, `/\`) || strings.TrimSpace(docID) == "" {
+		return nil, os.ErrInvalid
+	}
+	docPath := filepath.Join(b.dataDir, "workspaces", wsID, "docs", docID+".json")
+	var doc model.Document
+	if err := storage.ReadJSON(docPath, &doc); err != nil {
+		return nil, err
+	}
+	return &doc, nil
+}
+
+func (b *careerVaultHostBridge) ListWorkspaceDocIDs(wsID string) ([]string, error) {
+	docsDir := filepath.Join(b.dataDir, "workspaces", wsID, "docs")
+	entries, err := os.ReadDir(docsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		ids = append(ids, strings.TrimSuffix(entry.Name(), ".json"))
+	}
+	return ids, nil
+}
+
+func (b *careerVaultHostBridge) ReadWorkspaceAttachment(ctx context.Context, wsID, attachmentRef string, maxBytes int64) ([]byte, string, error) {
+	attID := mainAttachmentIDPattern.FindString(attachmentRef)
+	if attID == "" {
+		return nil, "", os.ErrNotExist
+	}
+	if maxBytes <= 0 {
+		maxBytes = careervault.MaxImageBytes + 1
+	}
+
+	attDir := filepath.Join(b.dataDir, "workspaces", wsID, "attachments")
+	metaPath := filepath.Join(attDir, attID+".meta.json")
+	contentType := ""
+	if rawMeta, err := os.ReadFile(metaPath); err == nil {
+		var m struct {
+			ContentType string `json:"contentType"`
+		}
+		if json.Unmarshal(rawMeta, &m) == nil {
+			contentType = strings.TrimSpace(m.ContentType)
+		}
+	}
+
+	if entries, err := os.ReadDir(attDir); err == nil {
+		metaName := attID + ".meta.json"
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if name == metaName {
+				continue
+			}
+			if name == attID || strings.HasPrefix(name, attID+".") {
+				fullPath := filepath.Join(attDir, name)
+				if fi, statErr := os.Stat(fullPath); statErr == nil && fi.Size() >= maxBytes {
+					return nil, contentType, careervault.ErrAIImageTooLarge
+				}
+				f, openErr := os.Open(fullPath)
+				if openErr != nil {
+					return nil, contentType, openErr
+				}
+				data, readErr := io.ReadAll(io.LimitReader(f, maxBytes))
+				_ = f.Close()
+				if readErr != nil {
+					return nil, contentType, readErr
+				}
+				if int64(len(data)) >= maxBytes {
+					return nil, contentType, careervault.ErrAIImageTooLarge
+				}
+				return data, contentType, nil
+			}
+		}
+	}
+
+	// 若本機快取不存在且啟用 R2，嘗試回源讀取工作區附件
+	if b.r2Publisher != nil {
+		if ownerEmail := handler.ResolveWorkspaceOwnerEmail(b.dataDir, wsID); ownerEmail != "" {
+			keys, err := b.r2Publisher.ListWorkspaceAttachmentKeys(ctx, ownerEmail, wsID, attID)
+			if err == nil {
+				for _, k := range keys {
+					if strings.HasSuffix(k, ".meta.json") {
+						continue
+					}
+					data, dlErr := b.r2Publisher.GetRawObject(ctx, k)
+					if dlErr == nil {
+						if int64(len(data)) >= maxBytes {
+							return nil, contentType, careervault.ErrAIImageTooLarge
+						}
+						return data, contentType, nil
+					}
+				}
+			}
+		}
+	}
+
+	return nil, "", os.ErrNotExist
+}
+
+func (b *careerVaultHostBridge) EnqueueR2Upload(jobKey string, fn func(ctx context.Context) error) {
+	if fn == nil {
+		return
+	}
+	if b.r2Queue != nil {
+		b.r2Queue.Enqueue(jobKey, fn)
+		return
+	}
+	if b.r2Publisher != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := fn(ctx); err != nil {
+				log.Printf("[CareerVault R2 Backup] key=%s err=%v", jobKey, err)
+			}
+		}()
+	}
+}
+
+func (b *careerVaultHostBridge) PutR2Raw(ctx context.Context, key, contentType string, data []byte) error {
+	if b.r2Publisher == nil {
+		return nil
+	}
+	return b.r2Publisher.PutRawObject(ctx, key, contentType, data)
+}
+
+func (b *careerVaultHostBridge) DownloadR2Raw(ctx context.Context, key string) ([]byte, error) {
+	if b.r2Publisher == nil {
+		return nil, os.ErrNotExist
+	}
+	return b.r2Publisher.GetRawObject(ctx, key)
 }

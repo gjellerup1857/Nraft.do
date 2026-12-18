@@ -343,7 +343,7 @@ func (h *SyncHandler) SyncDocWithConflictCheck(w http.ResponseWriter, r *http.Re
 		conflictDoc.Title = fmt.Sprintf("%s (離線衝突副本 %s)", req.ClientDoc.Title, time.Now().Format("01-02 15:04"))
 		conflictDoc.UpdatedAt = now
 		conflictDoc.Revision = 1
-		conflictExcerpt := populateDocDerivedFields(&conflictDoc)
+		conflictExcerpt := populateDocDerivedFieldsWithPrevBlocks(&conflictDoc, serverDoc.Blocks)
 
 		_ = storage.WriteJSONAtomic(filepath.Join(h.DataDir, "workspaces", wsID, "docs", conflictID+".json"), conflictDoc)
 
@@ -477,7 +477,11 @@ func (h *SyncHandler) SyncDocWithConflictCheck(w http.ResponseWriter, r *http.Re
 	} else {
 		req.ClientDoc.PublicSlug = ""
 	}
-	excerpt := populateDocDerivedFields(&req.ClientDoc)
+	var prevServerBlocks []model.Block
+	if hasServerDoc {
+		prevServerBlocks = serverDoc.Blocks
+	}
+	excerpt := populateDocDerivedFieldsWithPrevBlocks(&req.ClientDoc, prevServerBlocks)
 
 	// 取消預設強制公開：僅當文件已顯式發佈 (IsPublic == true) 且未軟刪除時，重渲染公開靜態頁並排入鎖外 R2 上傳
 	var postR2Jobs []func()

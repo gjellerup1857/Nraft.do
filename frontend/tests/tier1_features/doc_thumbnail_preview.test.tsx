@@ -4,12 +4,15 @@ import { act } from 'preact/test-utils';
 import '../test_helpers';
 import { DocThumbnailPreview } from '../../src/components/Explorer/DocThumbnailPreview';
 import { FileExplorer } from '../../src/components/Explorer/FileExplorer';
+import { CardBlockItem } from '../../src/components/Editor/CardBlockItem';
 import { DocSummary, Document } from '../../src/types';
 import { ApiService } from '../../src/services/api';
 import { LocalDocStore } from '../../src/services/idb';
 import { currentWorkspaceId, token } from '../../src/state/auth';
-import { workspaceMeta, currentDoc } from '../../src/state/docs';
+import { workspaceMeta, currentDoc, sharedDocsCache, knownSubDocIds } from '../../src/state/docs';
 import { activeView } from '../../src/state/ui';
+import { getCardRealExcerpt, summarizeBlockForText } from '../../src/utils/cardDocHelper';
+import { isSafeLinkMediaUrl } from '../../src/utils/linkCardHelper';
 
 describe('Home Card Thumbnail Real Content Rendering (首頁卡片縮圖真實內容渲染)', () => {
   let container: HTMLDivElement;
@@ -34,6 +37,8 @@ describe('Home Card Thumbnail Real Content Rendering (首頁卡片縮圖真實�
     vi.restoreAllMocks();
     token.value = '';
     currentDoc.value = null;
+    sharedDocsCache.value = {};
+    knownSubDocIds.value = new Set();
   });
 
   it('TC-THUMB-01: 並排卡片區塊解析真實子文件標題與摘錄、拒絕顯示「新卡片」，並同時渲染後方表格內容', () => {
@@ -347,5 +352,283 @@ describe('Home Card Thumbnail Real Content Rendering (首頁卡片縮圖真實�
     }
 
     activeView.value = 'explorer';
+  });
+
+  it('TC-THUMB-04: DocThumbnailPreview 正確渲染 link 區塊的 regular / card / small 三種微縮卡片佈局，且破圖 onError 隱藏並顯露 Globe SVG', () => {
+    const docSummary: DocSummary = {
+      id: 'doc-link-layouts',
+      title: '連結卡片縮圖測試',
+      folderId: '',
+      updatedAt: Date.now(),
+    };
+
+    const fullDoc: Document = {
+      id: 'doc-link-layouts',
+      workspaceId: 'ws-thumb',
+      folderId: '',
+      title: '連結卡片縮圖測試',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      blocks: [
+        {
+          id: 'lnk-reg',
+          type: 'link',
+          content: 'https://drive.google.com/file/d/vip-doc-001/view',
+          meta: {
+            url: 'https://drive.google.com/file/d/vip-doc-001/view',
+            linkLayout: 'regular',
+            linkTitle: 'VIP項目產品文檔',
+            linkDescription: '2026 核心路線圖與規格文件',
+            linkFavicon: 'https://drive.google.com/favicon.ico',
+          },
+        },
+        {
+          id: 'lnk-card',
+          type: 'link',
+          content: 'https://figma.com/file/design-kit',
+          meta: {
+            url: 'https://figma.com/file/design-kit',
+            linkLayout: 'card',
+            linkTitle: 'Gemini 設計系統元件庫',
+            linkDescription: '完整色彩與間距規範',
+            linkImage: 'https://cdn.example.com/cover.png',
+            linkFavicon: 'https://figma.com/favicon.ico',
+          },
+        },
+        {
+          id: 'lnk-small',
+          type: 'link',
+          content: 'https://github.com/nraft/docs',
+          meta: {
+            url: 'https://github.com/nraft/docs',
+            linkLayout: 'small',
+            linkTitle: 'Nraft 開發手冊',
+            linkFavicon: 'https://github.com/favicon.ico',
+          },
+        },
+      ],
+    };
+
+    render(
+      h(DocThumbnailPreview, {
+        doc: docSummary,
+        fullDoc,
+        docPreviews: { 'doc-link-layouts': fullDoc },
+        docMeta: {},
+      }),
+      container
+    );
+
+    // 1. regular 佈局：顯示標題、favicon、格式化網址（非裸 https://）
+    const regCard = container.querySelector('.mini-link-card--regular') as HTMLElement;
+    expect(regCard).not.toBeNull();
+    expect(regCard.querySelector('.mini-link-card__title')?.textContent).toBe('VIP項目產品文檔');
+    expect(regCard.querySelector('.mini-link-card__url')?.textContent).toBe('drive.google.com/file/d/vip-doc-001/view');
+    expect(regCard.textContent).not.toContain('https://drive.google.com');
+    const regFaviconImg = regCard.querySelector('.mini-link-card__favicon') as HTMLImageElement;
+    expect(regFaviconImg).not.toBeNull();
+    expect(regFaviconImg.getAttribute('src')).toBe('https://drive.google.com/favicon.ico');
+
+    // 觸發 favicon onError：隱藏破圖並顯露內含 Globe SVG 的 fallback
+    regFaviconImg.dispatchEvent(new Event('error'));
+    expect(regFaviconImg.style.display).toBe('none');
+    const fallbackEl = regFaviconImg.nextElementSibling as HTMLElement;
+    expect(fallbackEl.getAttribute('data-mini-img-fallback')).toBe('true');
+    expect(fallbackEl.style.display).toBe('inline-flex');
+    expect(fallbackEl.querySelector('svg')).not.toBeNull();
+
+    // 2. card 佈局：包含封面圖、標題與描述
+    const cardLayout = container.querySelector('.mini-link-card--card') as HTMLElement;
+    expect(cardLayout).not.toBeNull();
+    expect(cardLayout.querySelector('.mini-link-card__cover img')?.getAttribute('src')).toBe(
+      'https://cdn.example.com/cover.png'
+    );
+    expect(cardLayout.querySelector('.mini-link-card__title')?.textContent).toBe('Gemini 設計系統元件庫');
+
+    // 3. small 佈局：單列呈現標題與格式化網址
+    const smallLayout = container.querySelector('.mini-link-card--small') as HTMLElement;
+    expect(smallLayout).not.toBeNull();
+    expect(smallLayout.querySelector('.mini-link-card__title')?.textContent).toBe('Nraft 開發手冊');
+    expect(smallLayout.querySelector('.mini-link-card__url')?.textContent).toBe('github.com/nraft/docs');
+  });
+
+  it('TC-THUMB-05: 惡意 linkImage / linkFavicon 協議遭 isSafeLinkMediaUrl 攔截不渲染危險 <img>，且標題 XSS 字串以純文字安全跳脫', () => {
+    expect(isSafeLinkMediaUrl('javascript:alert(1)')).toBe('');
+    expect(isSafeLinkMediaUrl('data:text/html,<script>alert(1)</script>')).toBe('');
+    expect(isSafeLinkMediaUrl('//evil.com/x.png')).toBe('');
+    expect(isSafeLinkMediaUrl('https://safe.example.com/icon.png')).toBe('https://safe.example.com/icon.png');
+    expect(isSafeLinkMediaUrl('/api/v1/assets/cover.png')).toBe('/api/v1/assets/cover.png');
+
+    const xssTitle = '<img src=x onerror=alert(1)>VIP企劃書';
+    const fullDoc: Document = {
+      id: 'doc-link-xss',
+      workspaceId: 'ws-thumb',
+      folderId: '',
+      title: '連結安全防護測試',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      blocks: [
+        {
+          id: 'lnk-xss',
+          type: 'link',
+          content: 'https://evil.example/payload',
+          meta: {
+            url: 'https://evil.example/payload',
+            linkLayout: 'card',
+            linkTitle: xssTitle,
+            linkImage: 'javascript:alert(1)',
+            linkFavicon: 'data:text/html,<script>alert(1)</script>',
+          },
+        },
+      ],
+    };
+
+    render(
+      h(DocThumbnailPreview, {
+        doc: { id: 'doc-link-xss', title: '連結安全防護測試', folderId: '', updatedAt: Date.now() },
+        fullDoc,
+        docPreviews: { 'doc-link-xss': fullDoc },
+        docMeta: {},
+      }),
+      container
+    );
+
+    // 不得渲染任何危險協議 <img>
+    expect(container.querySelectorAll('img').length).toBe(0);
+    // 標題內的 HTML 標籤必須以純文字呈現而非真實 DOM 節點
+    const titleEl = container.querySelector('.mini-link-card__title') as HTMLElement;
+    expect(titleEl).not.toBeNull();
+    expect(titleEl.textContent).toBe(xssTitle);
+    expect(titleEl.querySelector('img')).toBeNull();
+    // 應以安全 Globe SVG 作為 fallback
+    expect(container.querySelector('.mini-link-card__favicon-fallback svg')).not.toBeNull();
+  });
+
+  it('TC-THUMB-06: cardDocHelper、CardBlockItem (paper 模式) 與 FileExplorer 首幀快取均對 link 區塊呈現標題而非裸 URL', async () => {
+    const linkBlock = {
+      id: 'blk-vip-link',
+      type: 'link' as const,
+      content: 'https://drive.google.com/file/d/vip-2026/view',
+      meta: {
+        url: 'https://drive.google.com/file/d/vip-2026/view',
+        linkLayout: 'regular' as const,
+        linkTitle: 'VIP項目產品文檔',
+        linkFavicon: 'https://drive.google.com/favicon.ico',
+      },
+    };
+
+    const linkSubDoc: Document = {
+      id: 'sub-link-paper',
+      workspaceId: 'ws-thumb',
+      folderId: '',
+      parentDocId: 'doc-parent-paper',
+      isSubDoc: true,
+      title: '核心附件卡片',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      blocks: [linkBlock],
+    };
+
+    // 1. cardDocHelper：summarizeBlockForText 與 getCardRealExcerpt 均回傳連結標題而非裸 URL
+    expect(summarizeBlockForText(linkBlock)).toBe('VIP項目產品文檔');
+    expect(getCardRealExcerpt(linkSubDoc)).toBe('VIP項目產品文檔');
+
+    // 2. CardBlockItem (cardStyle: 'paper')：呈現 .paper-mini-link__title 為連結標題而非裸 URL
+    sharedDocsCache.value = { 'sub-link-paper': linkSubDoc };
+    render(
+      h(CardBlockItem, {
+        block: {
+          id: 'card-paper-1',
+          type: 'card',
+          content: '核心附件卡片',
+          meta: { subDocId: 'sub-link-paper', cardStyle: 'paper' },
+        },
+        index: 0,
+        onUpdate: vi.fn(),
+        onDrillDown: vi.fn(),
+        onDeleteBlock: vi.fn(),
+      }),
+      container
+    );
+    const paperLinkTitle = container.querySelector('.paper-mini-link__title');
+    expect(paperLinkTitle?.textContent).toBe('VIP項目產品文檔');
+    expect(container.textContent).not.toContain('https://drive.google.com');
+
+    // 3. FileExplorer 首幀直接命中 currentDoc 記憶體快取渲染微縮連結卡片（無需等待遠端補抓）
+    render(null, container);
+    vi.spyOn(LocalDocStore, 'getAllDocs').mockResolvedValue([]);
+    vi.spyOn(LocalDocStore, 'getDoc').mockResolvedValue(undefined as any);
+    const getDocSpy = vi.spyOn(ApiService, 'getDoc').mockResolvedValue({ document: null } as any);
+
+    const activeEditingDoc: Document = {
+      id: 'doc-fast-link',
+      workspaceId: 'ws-thumb',
+      folderId: '',
+      title: '剛編輯完的連結筆記',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      blocks: [linkBlock],
+    };
+    const sharedCachedDoc: Document = {
+      id: 'doc-shared-cache-link',
+      workspaceId: 'ws-thumb',
+      folderId: '',
+      title: '共享快取連結筆記',
+      createdAt: Date.now() - 2000,
+      updatedAt: Date.now() - 2000,
+      blocks: [
+        {
+          id: 'blk-shared-small',
+          type: 'link',
+          content: 'https://github.com/nraft/spec',
+          meta: {
+            url: 'https://github.com/nraft/spec',
+            linkLayout: 'small',
+            linkTitle: '快取命中連結標題',
+          },
+        },
+      ],
+    };
+    currentDoc.value = activeEditingDoc;
+    sharedDocsCache.value = { 'doc-shared-cache-link': sharedCachedDoc };
+
+    const docMeta = {
+      'doc-fast-link': {
+        id: 'doc-fast-link',
+        workspaceId: 'ws-thumb',
+        folderId: '',
+        title: '剛編輯完的連結筆記',
+        updatedAt: Date.now(),
+      },
+      'doc-shared-cache-link': {
+        id: 'doc-shared-cache-link',
+        workspaceId: 'ws-thumb',
+        folderId: '',
+        title: '共享快取連結筆記',
+        updatedAt: Date.now() - 2000,
+      },
+    };
+
+    await act(async () => {
+      render(
+        h(FileExplorer, {
+          folders: [],
+          docMeta: docMeta as any,
+          activeFolderIdVal: 'all',
+          onSelectDoc: vi.fn(),
+          onNewDoc: vi.fn(),
+          onSelectFolder: vi.fn(),
+        }),
+        container
+      );
+    });
+
+    const miniLinkCard = container.querySelector('.mini-link-card--regular');
+    expect(miniLinkCard).not.toBeNull();
+    expect(miniLinkCard?.querySelector('.mini-link-card__title')?.textContent).toBe('VIP項目產品文檔');
+    const sharedMiniLinkCard = container.querySelector('.mini-link-card--small');
+    expect(sharedMiniLinkCard).not.toBeNull();
+    expect(sharedMiniLinkCard?.querySelector('.mini-link-card__title')?.textContent).toBe('快取命中連結標題');
+    expect(getDocSpy).not.toHaveBeenCalled();
   });
 });

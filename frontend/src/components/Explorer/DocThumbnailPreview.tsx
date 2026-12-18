@@ -9,6 +9,12 @@ import {
 } from '../../utils/cardDocHelper';
 import { getEditorRenderUnits } from '../../utils/cardRowLayout';
 import { renderInlineMarkdown, stripInlineMarkdown } from '../../utils/inlineMarkdown';
+import {
+  deriveFallbackLinkMeta,
+  formatLinkDisplayUrl,
+  getLinkBlockDisplayTitle,
+  isSafeLinkMediaUrl,
+} from '../../utils/linkCardHelper';
 import { resolveOrderedListMarkers } from '../../utils/orderedListNumbering';
 import { evaluateCell } from '../../utils/tableFormula';
 import { resolveKanbanData } from '../../utils/kanbanHelper';
@@ -21,6 +27,71 @@ interface DocThumbnailPreviewProps {
 }
 
 const EMPTY_HIDDEN_SET = new Set<number>();
+
+function renderMiniGlobeSvg(size = 9) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.9"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9.5" />
+      <line x1="2.5" y1="12" x2="21.5" y2="12" />
+      <path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19" />
+    </svg>
+  );
+}
+
+function handleMiniImgErrorRevealFallback(e: Event) {
+  const img = e.currentTarget as HTMLImageElement | null;
+  if (!img) return;
+  img.style.display = 'none';
+  const fallbackEl = img.nextElementSibling as HTMLElement | null;
+  if (fallbackEl && fallbackEl.hasAttribute('data-mini-img-fallback')) {
+    fallbackEl.style.display = 'inline-flex';
+  }
+}
+
+function renderMiniLinkFavicon(safeFavicon: string, size = 9) {
+  if (safeFavicon) {
+    return (
+      <>
+        <img
+          key={`fav-${safeFavicon}`}
+          src={safeFavicon}
+          alt=""
+          class="mini-link-card__favicon"
+          width={size}
+          height={size}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={handleMiniImgErrorRevealFallback}
+        />
+        <span
+          key={`fav-fb-${safeFavicon}`}
+          class="mini-link-card__favicon-fallback"
+          data-mini-img-fallback="true"
+          style={{ display: 'none' }}
+          aria-hidden="true"
+        >
+          {renderMiniGlobeSvg(size)}
+        </span>
+      </>
+    );
+  }
+  return (
+    <span class="mini-link-card__favicon-fallback" aria-hidden="true">
+      {renderMiniGlobeSvg(size)}
+    </span>
+  );
+}
 
 /**
  * 過濾掉無實質內容的純空白段落，讓縮圖從真實文件內容開始緊密排列
@@ -360,6 +431,134 @@ function renderMiniSingleBlock(block: Block, orderedLabel: string | number, maxT
         <div key={block.id} class="mini-badge-block mini-badge-block--image">
           <span class="mini-badge-block__label">IMG</span>
           <span class="mini-badge-block__text">{block.meta?.alt || '圖片'}</span>
+        </div>
+      );
+    }
+
+    case 'link': {
+      const rawUrl = (block.meta?.url || block.content || '').trim();
+      const layout =
+        block.meta?.linkLayout === 'small' || block.meta?.linkLayout === 'card'
+          ? block.meta.linkLayout
+          : 'regular';
+      const fallback = deriveFallbackLinkMeta(rawUrl);
+      const displayTitle = getLinkBlockDisplayTitle(block) || rawUrl || '網頁連結';
+      const displayDesc = (block.meta?.linkDescription || '').trim();
+      const displayUrl = formatLinkDisplayUrl(rawUrl);
+      const safeImage = isSafeLinkMediaUrl(block.meta?.linkImage);
+      const safeFavicon = isSafeLinkMediaUrl(block.meta?.linkFavicon || fallback.favicon);
+      const linkIndentStyle = indentLevel > 0 ? { marginLeft: `${indentLevel * 7}px` } : undefined;
+
+      if (layout === 'small') {
+        return (
+          <div
+            key={block.id}
+            class="mini-link-card mini-link-card--small"
+            data-mini-link-layout="small"
+            style={linkIndentStyle}
+          >
+            <span class="mini-link-card__small-icon" aria-hidden="true">
+              {renderMiniLinkFavicon(safeFavicon, 9)}
+            </span>
+            <span class="mini-link-card__title">{displayTitle}</span>
+            {displayUrl && displayUrl !== displayTitle && (
+              <span class="mini-link-card__url">{displayUrl}</span>
+            )}
+          </div>
+        );
+      }
+
+      if (layout === 'card') {
+        return (
+          <div
+            key={block.id}
+            class="mini-link-card mini-link-card--card"
+            data-mini-link-layout="card"
+            style={linkIndentStyle}
+          >
+            <div class={`mini-link-card__cover ${safeImage ? '' : 'mini-link-card__cover--fallback'}`}>
+              {safeImage ? (
+                <>
+                  <img
+                    key={`img-${safeImage}`}
+                    src={safeImage}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                    onError={handleMiniImgErrorRevealFallback}
+                  />
+                  <span
+                    key={`fb-${safeImage}`}
+                    class="mini-link-card__cover-badge"
+                    data-mini-img-fallback="true"
+                    style={{ display: 'none' }}
+                    aria-hidden="true"
+                  >
+                    {renderMiniGlobeSvg(12)}
+                  </span>
+                </>
+              ) : (
+                <span class="mini-link-card__cover-badge" aria-hidden="true">
+                  {renderMiniLinkFavicon(safeFavicon, 11)}
+                </span>
+              )}
+            </div>
+            <div class="mini-link-card__card-body">
+              <div class="mini-link-card__title">{displayTitle}</div>
+              {displayDesc && <div class="mini-link-card__desc">{displayDesc}</div>}
+            </div>
+            <div class="mini-link-card__footer">
+              {renderMiniLinkFavicon(safeFavicon, 9)}
+              <span class="mini-link-card__url">{displayUrl || displayTitle}</span>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div
+          key={block.id}
+          class="mini-link-card mini-link-card--regular"
+          data-mini-link-layout="regular"
+          style={linkIndentStyle}
+        >
+          <div class="mini-link-card__regular-body">
+            {safeImage ? (
+              <div class="mini-link-card__thumb">
+                <img
+                  key={`img-${safeImage}`}
+                  src={safeImage}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  onError={handleMiniImgErrorRevealFallback}
+                />
+                <span
+                  key={`fb-${safeImage}`}
+                  class="mini-link-card__thumb-fallback"
+                  data-mini-img-fallback="true"
+                  style={{ display: 'none' }}
+                  aria-hidden="true"
+                >
+                  {renderMiniGlobeSvg(11)}
+                </span>
+              </div>
+            ) : (
+              <div class="mini-link-card__logo-box" aria-hidden="true">
+                {renderMiniLinkFavicon(safeFavicon, 11)}
+              </div>
+            )}
+            <div class="mini-link-card__meta">
+              <div class="mini-link-card__title">{displayTitle}</div>
+              {displayDesc && <div class="mini-link-card__desc">{displayDesc}</div>}
+            </div>
+          </div>
+          <div class="mini-link-card__footer">
+            {renderMiniLinkFavicon(safeFavicon, 9)}
+            <span class="mini-link-card__url">{displayUrl || displayTitle}</span>
+          </div>
         </div>
       );
     }

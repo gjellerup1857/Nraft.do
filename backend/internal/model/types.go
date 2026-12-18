@@ -205,6 +205,7 @@ type WorkspaceItem struct {
 	Type        string            `json:"type"` // "personal" | "team"
 	OwnerEmail  string            `json:"ownerEmail,omitempty"`
 	Role        string            `json:"role"` // 當前使用者的角色
+	IsDefault   bool              `json:"isDefault"`
 	MemberCount int               `json:"memberCount"`
 	Members     []WorkspaceMember `json:"members,omitempty"`
 }
@@ -300,28 +301,45 @@ type GraphData struct {
 	Backlinks map[string][]string `json:"backlinks"` // docID -> []sourceDocIDs
 }
 
+// PluginEntitlementStatus 描述單一插件在指定工作區的授權狀態、託管點數餘額與啟用資格
+type PluginEntitlementStatus struct {
+	PluginID           string `json:"pluginId"`
+	WorkspaceID        string `json:"workspaceId"`
+	PlanTier           string `json:"planTier"`           // "none" | "trial" | "pro_managed" | "byok_license"
+	ManagedCreditsLeft int    `json:"managedCreditsLeft"`
+	CreditsUsedTotal   int    `json:"creditsUsedTotal"`
+	TrialClaimedByUser bool   `json:"trialClaimedByUser"`
+	HasBYOK            bool   `json:"hasByok"`
+	CanActivate        bool   `json:"canActivate"`
+	ReasonCode         string `json:"reasonCode,omitempty"`
+}
+
 // User 帳號資料模型（含本地 users.json 持久化用 PasswordHash）
 type User struct {
-	ID           string   `json:"id"`
-	Email        string   `json:"email"`
-	PasswordHash string   `json:"passwordHash"`
-	Workspaces   []string `json:"workspaces"`
-	CreatedAt    int64    `json:"createdAt"`
-	Provider     string   `json:"provider,omitempty"`
-	DisplayName  string   `json:"displayName,omitempty"`
-	AvatarURL    string   `json:"avatarUrl,omitempty"`
-	TokenVersion int64    `json:"tokenVersion,omitempty"`
+	ID                  string           `json:"id"`
+	Email               string           `json:"email"`
+	PasswordHash        string           `json:"passwordHash"`
+	Workspaces          []string         `json:"workspaces"`
+	DefaultWorkspaceID  string           `json:"defaultWorkspaceId,omitempty"`
+	CreatedAt           int64            `json:"createdAt"`
+	Provider            string           `json:"provider,omitempty"`
+	DisplayName         string           `json:"displayName,omitempty"`
+	AvatarURL           string           `json:"avatarUrl,omitempty"`
+	TokenVersion        int64            `json:"tokenVersion,omitempty"`
+	ClaimedPluginTrials map[string]int64 `json:"claimedPluginTrials,omitempty"`
 }
 
 // PublicUser 對外 API 回應專用的使用者 DTO，嚴格剝除 PasswordHash
 type PublicUser struct {
-	ID          string   `json:"id"`
-	Email       string   `json:"email"`
-	Workspaces  []string `json:"workspaces"`
-	CreatedAt   int64    `json:"createdAt"`
-	Provider    string   `json:"provider,omitempty"`
-	DisplayName string   `json:"displayName,omitempty"`
-	AvatarURL   string   `json:"avatarUrl,omitempty"`
+	ID                  string           `json:"id"`
+	Email               string           `json:"email"`
+	Workspaces          []string         `json:"workspaces"`
+	DefaultWorkspaceID  string           `json:"defaultWorkspaceId,omitempty"`
+	CreatedAt           int64            `json:"createdAt"`
+	Provider            string           `json:"provider,omitempty"`
+	DisplayName         string           `json:"displayName,omitempty"`
+	AvatarURL           string           `json:"avatarUrl,omitempty"`
+	ClaimedPluginTrials map[string]int64 `json:"claimedPluginTrials,omitempty"`
 }
 
 // ToPublic 將 User 轉換為不含密碼雜湊的對外安全 DTO
@@ -330,14 +348,23 @@ func (u User) ToPublic() PublicUser {
 	if u.Workspaces != nil {
 		wsCopy = append([]string(nil), u.Workspaces...)
 	}
+	var trialsCopy map[string]int64
+	if len(u.ClaimedPluginTrials) > 0 {
+		trialsCopy = make(map[string]int64, len(u.ClaimedPluginTrials))
+		for k, v := range u.ClaimedPluginTrials {
+			trialsCopy[k] = v
+		}
+	}
 	return PublicUser{
-		ID:          u.ID,
-		Email:       u.Email,
-		Workspaces:  wsCopy,
-		CreatedAt:   u.CreatedAt,
-		Provider:    u.Provider,
-		DisplayName: u.DisplayName,
-		AvatarURL:   u.AvatarURL,
+		ID:                  u.ID,
+		Email:               u.Email,
+		Workspaces:          wsCopy,
+		DefaultWorkspaceID:  u.DefaultWorkspaceID,
+		CreatedAt:           u.CreatedAt,
+		Provider:            u.Provider,
+		DisplayName:         u.DisplayName,
+		AvatarURL:           u.AvatarURL,
+		ClaimedPluginTrials: trialsCopy,
 	}
 }
 

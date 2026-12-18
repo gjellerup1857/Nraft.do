@@ -246,6 +246,42 @@ func (p *R2Publisher) DeleteSingleHTMLForWorkspace(ctx context.Context, wsID, do
 	return p.DeleteSingleHTML(ctx, cleanSlug)
 }
 
+// DeleteKeysByPrefix 安全清理指定子前綴下的所有 R2 物件（含嚴格防呆，禁止清空根目錄、一級目錄或 system/ 系統目錄）
+func (p *R2Publisher) DeleteKeysByPrefix(ctx context.Context, prefix string) error {
+	if p == nil || p.S3Client == nil || p.Config == nil {
+		return fmt.Errorf("R2 客戶端未初始化")
+	}
+
+	cleanPrefix := strings.Trim(strings.TrimSpace(prefix), "/")
+	if cleanPrefix == "" || !strings.Contains(cleanPrefix, "/") {
+		return fmt.Errorf("refuse to delete unsafe R2 prefix: %q", prefix)
+	}
+	lowerPrefix := strings.ToLower(cleanPrefix)
+	if lowerPrefix == "system" || strings.HasPrefix(lowerPrefix, "system/") {
+		return fmt.Errorf("refuse to delete protected system R2 prefix: %q", prefix)
+	}
+	for _, seg := range strings.Split(cleanPrefix, "/") {
+		trimmedSeg := strings.TrimSpace(seg)
+		if trimmedSeg == "" || trimmedSeg == "." || trimmedSeg == ".." {
+			return fmt.Errorf("refuse to delete malformed R2 prefix: %q", prefix)
+		}
+	}
+
+	keys, err := p.ListAllKeys(ctx, cleanPrefix+"/")
+	if err != nil {
+		return err
+	}
+
+	var lastErr error
+	for _, k := range keys {
+		if delErr := p.DeleteObjectByKey(ctx, k); delErr != nil {
+			log.Printf("[R2 Prefix Cleanup Warning] 刪除物件 %s 失敗: %v", k, delErr)
+			lastErr = delErr
+		}
+	}
+	return lastErr
+}
+
 // CleanupStaleKeys 清理指定前綴下不在 keepKeys 中的舊 R2 物件（供微站更新移除已刪/移出頁面使用）
 func (p *R2Publisher) CleanupStaleKeys(ctx context.Context, prefix string, keepKeys map[string]bool) error {
 	if p == nil || p.S3Client == nil || p.Config == nil {

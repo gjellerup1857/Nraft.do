@@ -60,8 +60,7 @@
 html[data-resolved-theme="dark"],
 html[data-theme="dark"],
 html.dark-theme,
-body.dark-theme,
-[data-resolved-theme="dark"] {
+body.dark-theme {
   --visual-dot-color: rgba(227, 227, 227, 0.1);
 
   // KnowledgeGraph & MindMap 6 色和諧色盤（Dark）

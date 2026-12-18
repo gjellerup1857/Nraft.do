@@ -1,6 +1,7 @@
 import { Block, DocSummary, Document } from '../types';
 import { isSafeMediaUrl, stripInlineMarkdown } from './inlineMarkdown';
 import { summarizeKanbanBlock } from './kanbanHelper';
+import { getLinkBlockDisplayTitle } from './linkCardHelper';
 
 export { isSafeMediaUrl };
 
@@ -159,6 +160,13 @@ export function getCardRealExcerpt(realDoc: Document | null, fallbackExcerpt?: s
         if (summary) return summary;
         continue;
       }
+      if (b.type === 'link') {
+        const linkTitle = stripInlineMarkdown(getLinkBlockDisplayTitle(b)).trim();
+        if (linkTitle && !isPlaceholderContent(linkTitle)) {
+          return linkTitle;
+        }
+        continue;
+      }
       const c = stripInlineMarkdown(b.content);
       if (c && !isPlaceholderContent(c)) {
         return c;
@@ -234,6 +242,11 @@ export function getTodoSubDocPreview(
       if (b.type === 'kanban') {
         const summary = summarizeKanbanBlock(b);
         if (summary) parts.push(summary);
+        continue;
+      }
+      if (b.type === 'link') {
+        const linkTitle = stripInlineMarkdown(getLinkBlockDisplayTitle(b)).trim();
+        if (linkTitle && !isPlaceholderContent(linkTitle)) parts.push(linkTitle);
         continue;
       }
       if (b.type === 'image') {
@@ -318,6 +331,11 @@ export function summarizeBlockForText(
 
   if (block.type === 'kanban') {
     return summarizeKanbanBlock(block);
+  }
+
+  if (block.type === 'link') {
+    const linkTitle = stripInlineMarkdown(getLinkBlockDisplayTitle(block)).trim();
+    return isPlaceholderContent(linkTitle) ? '' : linkTitle;
   }
 
   if (block.type === 'image') {

@@ -47,6 +47,18 @@
         display: none !important;
       }
     }
+
+    // 桌面 68px Mini Rail 與收合態保護：確保收藏與插件折疊區及分區垂直拖拉線永不溢出破版
+    &--rail,
+    &--collapsed {
+      @include desktop {
+        .nraft-sidebar__section--favorites,
+        .nraft-sidebar__section--plugins,
+        .nraft-sidebar__section-resize-handle {
+          display: none;
+        }
+      }
+    }
   }
 
   // 桌面端進入 68px Mini Rail 時，主畫布左側維持 6px 邊距（68 + 6 = 74px，與 D3 麵包屑偏移精準對齊）
@@ -66,6 +78,16 @@ body.is-resizing-sidebar {
   .nraft-app__sidebar,
   .nraft-app__body,
   .nraft-breadcrumb-nav--centered {
+    transition: none !important;
+  }
+}
+
+// 側欄分區上下拉伸期間停用容器高度過渡與文字選取
+body.is-resizing-sidebar-section {
+  user-select: none !important;
+  cursor: row-resize !important;
+
+  .nraft-sidebar__section-body--resizable {
     transition: none !important;
   }
 }
@@ -284,6 +306,10 @@ body.is-resizing-sidebar {
     align-items: center;
     gap: 6px;
     width: 100%;
+  }
+
+  .nraft-sidebar__section-resize-handle {
+    display: none;
   }
 }
 
@@ -617,14 +643,14 @@ body.is-resizing-sidebar {
     flex-shrink: 0;
   }
 
-  // 4.4 滾動分區（收藏 / 資料夾 / 標籤 / 知識視覺化）
+  // 4.4 滾動分區（收藏 / 插件 / 資料夾 / 標籤 / 知識視覺化）
   .nraft-sidebar__scroll-area {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 6px;
     padding-right: 2px;
   }
 
@@ -648,11 +674,331 @@ body.is-resizing-sidebar {
       cursor: pointer;
     }
 
+    &--accordion {
+      padding: 2px 6px;
+      gap: 4px;
+    }
+
     .section-title {
       font-size: 11.5px;
       font-weight: 600;
       letter-spacing: 0.02em;
       color: var(--gm-on-surface-muted);
+    }
+  }
+
+  .nraft-sidebar__accordion-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 4px 8px 4px 6px;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-muted);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+
+      .section-title,
+      .nraft-sidebar__accordion-chevron {
+        color: var(--gm-on-surface);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @include tablet-down {
+      min-height: 36px;
+      padding: 6px 10px 6px 8px;
+      touch-action: manipulation;
+    }
+
+    @include touch-device {
+      min-height: 36px;
+      touch-action: manipulation;
+    }
+  }
+
+  .nraft-sidebar__accordion-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--gm-on-surface-muted);
+    transition: color var(--gm-duration-fast, 150ms) ease;
+  }
+
+  .nraft-sidebar__section-count {
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    padding: 1px 6px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: color-mix(in oklab, var(--gm-surface-container-high) 85%, transparent);
+    color: var(--gm-on-surface-muted);
+    flex-shrink: 0;
+  }
+
+  .nraft-sidebar__section-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  // 分區垂直拉伸後的獨立內部捲動容器（標題列固定不隨內容捲走）
+  .nraft-sidebar__section-body--resizable {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    flex-shrink: 0;
+    min-height: 0;
+    padding-right: 2px;
+    --nraft-sb-thumb: color-mix(in oklab, var(--gm-on-surface-muted) 42%, transparent);
+    --nraft-sb-thumb-hover: color-mix(in oklab, var(--gm-on-surface-muted) 66%, transparent);
+    --nraft-sb-track: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nraft-sb-thumb) var(--nraft-sb-track);
+
+    @supports not (scrollbar-color: auto) {
+      scrollbar-width: auto;
+
+      &::-webkit-scrollbar {
+        width: 5px;
+      }
+
+      &::-webkit-scrollbar-track {
+        background: var(--nraft-sb-track);
+      }
+
+      &::-webkit-scrollbar-thumb {
+        background: var(--nraft-sb-thumb);
+        border-radius: var(--gm-radius-pill, 9999px);
+      }
+
+      &::-webkit-scrollbar-thumb:hover {
+        background: var(--nraft-sb-thumb-hover);
+      }
+    }
+  }
+
+  // 分區底部上下拖拉調整高度分隔線（收藏 / 插件 / 資料夾 / 標籤）
+  .nraft-sidebar__section-resize-handle {
+    position: relative;
+    height: 10px;
+    margin: 2px 6px;
+    flex-shrink: 0;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 2px;
+      right: 2px;
+      top: 50%;
+      height: 1px;
+      transform: translateY(-50%);
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: color-mix(in oklab, var(--gm-outline-variant) 72%, transparent);
+      transition:
+        height var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 24px;
+      height: 3px;
+      transform: translate(-50%, -50%) scaleX(0.75);
+      border-radius: var(--gm-radius-pill, 9999px);
+      background: var(--gm-primary);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        opacity var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+        transform var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+    }
+
+    &:hover,
+    &:focus-visible,
+    &[data-resizing='true'],
+    &.is-resizing {
+      &::before {
+        height: 2px;
+        background: var(--gm-primary);
+      }
+
+      &::after {
+        opacity: 1;
+        transform: translate(-50%, -50%) scaleX(1);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 1px;
+    }
+
+    @include touch-device {
+      height: 14px;
+
+      &::after {
+        opacity: 0.45;
+        background: var(--gm-on-surface-muted);
+      }
+
+      &[data-resizing='true']::after,
+      &.is-resizing::after {
+        opacity: 1;
+        background: var(--gm-primary);
+      }
+    }
+  }
+
+  .nraft-sidebar__plugins-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .nraft-sidebar__plugin-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin: 0;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-surface-container-high);
+      color: var(--gm-on-surface);
+
+      .nraft-sidebar__plugin-icon {
+        color: var(--gm-primary);
+      }
+    }
+
+    &:active {
+      background: color-mix(in oklab, var(--gm-surface-container-highest) 84%, var(--gm-primary-container));
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @include tablet-down {
+      min-height: 40px;
+      padding: 8px 10px;
+      touch-action: manipulation;
+    }
+  }
+
+  .nraft-sidebar__plugin-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--gm-on-surface-muted);
+    transition: color var(--gm-duration-fast, 150ms) ease;
+  }
+
+  .nraft-sidebar__plugin-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nraft-sidebar__plugin-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    padding: 1px 6px;
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: color-mix(in oklab, var(--gm-primary-container) 72%, transparent);
+    color: var(--gm-on-primary-container);
+    flex-shrink: 0;
+  }
+
+  .nraft-sidebar__plugins-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 6px 10px 8px 12px;
+
+    .section-hint {
+      padding: 0;
+    }
+  }
+
+  .nraft-sidebar__plugins-empty-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid color-mix(in oklab, var(--gm-outline-variant) 85%, transparent);
+    border-radius: var(--gm-radius-pill, 9999px);
+    background: var(--gm-surface-container-low);
+    color: var(--gm-primary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      border-color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized),
+      color var(--gm-duration-fast, 150ms) var(--gm-motion-emphasized);
+
+    &:hover {
+      background: var(--gm-primary-container);
+      border-color: color-mix(in oklab, var(--gm-primary) 35%, transparent);
+      color: var(--gm-on-primary-container);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gm-primary);
+      outline-offset: 2px;
+    }
+
+    @include tablet-down {
+      min-height: 36px;
+      height: 36px;
+      padding: 0 14px;
+      touch-action: manipulation;
     }
   }
 

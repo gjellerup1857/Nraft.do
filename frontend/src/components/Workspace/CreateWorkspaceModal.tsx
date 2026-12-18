@@ -38,8 +38,25 @@ export function CreateWorkspaceModal({ onClose, onWorkspaceCreated }: CreateWork
       setIsSubmitting(true);
       const fullName = wsName;
       const res = await ApiService.createWorkspace(fullName, type);
-      toastMessage.value = { text: `成功建立「${fullName}」工作區！` };
-      onWorkspaceCreated(res.workspace, res.token);
+      const createdId = res?.workspace?.id || res?.workspaceId || '';
+      if (!createdId) {
+        throw new Error('伺服器未回傳新工作區識別碼');
+      }
+      const createdWorkspace: WorkspaceItem = {
+        ...(res?.workspace || {
+          id: createdId,
+          name: fullName,
+          type,
+          role: 'owner',
+          memberCount: 1,
+        }),
+        id: createdId,
+        name: res?.workspace?.name || fullName,
+        type: res?.workspace?.type || type,
+        isDefault: typeof res?.workspace?.isDefault === 'boolean' ? res.workspace.isDefault : false,
+      };
+      toastMessage.value = { text: `成功建立「${createdWorkspace.name}」工作區！` };
+      onWorkspaceCreated(createdWorkspace, res?.token || '');
       onClose();
     } catch (err: any) {
       toastMessage.value = { text: `建立失敗: ${err.message || '請稍後再試'}` };

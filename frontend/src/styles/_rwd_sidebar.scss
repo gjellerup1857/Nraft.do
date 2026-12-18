@@ -107,11 +107,10 @@
   }
 }
 
-// 暗色主題下左側側邊欄抽屜（統一補齊 [data-resolved-theme="dark"]）
+// 暗色主題下左側側邊欄抽屜（統一收斂至 html[data-resolved-theme="dark"]）
 html[data-theme="dark"] .nraft-app__sidebar,
 body.dark-theme .nraft-app__sidebar,
-html[data-resolved-theme="dark"] .nraft-app__sidebar,
-[data-resolved-theme="dark"] .nraft-app__sidebar {
+html[data-resolved-theme="dark"] .nraft-app__sidebar {
   @include tablet-down {
     background: var(--gm-surface-shell) !important;
     border-right: 1px solid var(--gm-outline-variant) !important;
@@ -139,6 +138,17 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
       overflow-y: auto !important;
       -webkit-overflow-scrolling: touch !important;
       overscroll-behavior-y: contain !important;
+    }
+  }
+
+  // 手機抽屜內標籤搜尋浮層寬度與定位防護，避免在窄抽屜寬度下被左右裁切
+  @include mobile {
+    .nui-tag-search-popover {
+      left: 8px;
+      right: 8px;
+      width: auto;
+      max-width: calc(100% - 16px);
+      box-sizing: border-box;
     }
   }
 }
@@ -174,8 +184,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
 
     html[data-theme="dark"] &,
     body.dark-theme &,
-    html[data-resolved-theme="dark"] &,
-    [data-resolved-theme="dark"] & {
+    html[data-resolved-theme="dark"] & {
       border-bottom-color: var(--gm-outline-variant);
       background: transparent;
     }
@@ -215,8 +224,7 @@ html[data-resolved-theme="dark"] .nraft-app__sidebar,
 
       html[data-theme="dark"] &,
       body.dark-theme &,
-      html[data-resolved-theme="dark"] &,
-      [data-resolved-theme="dark"] & {
+      html[data-resolved-theme="dark"] & {
         background: var(--gm-surface-container-high);
         color: var(--gm-on-surface-variant);
 

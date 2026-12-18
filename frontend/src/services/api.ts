@@ -1,4 +1,4 @@
-import { Document, WorkspaceMeta, GraphData, MindmapNode, DocSummary, WorkspaceSettings, WorkspaceItem, WorkspaceMember, SharedDocItem, AIModelOption, AIConversation, InstalledPluginState, CustomPluginManifest, Block, UnifiedTaskItem, UnifiedTaskCounts, UnifiedTaskStatus, NotificationItem, ReminderItem, BlockCommentItem, LinkPreviewData } from '../types';
+import { Document, WorkspaceMeta, GraphData, MindmapNode, DocSummary, WorkspaceSettings, WorkspaceItem, WorkspaceMember, SharedDocItem, AIModelOption, AIConversation, InstalledPluginState, CustomPluginManifest, PluginEntitlementStatus, Block, UnifiedTaskItem, UnifiedTaskCounts, UnifiedTaskStatus, NotificationItem, ReminderItem, BlockCommentItem, LinkPreviewData, DeleteWorkspaceResponse } from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -707,6 +707,24 @@ export class ApiService {
     return json.data;
   }
 
+  public static async deleteWorkspace(workspaceId: string): Promise<DeleteWorkspaceResponse> {
+    const json = await this.requestJSON<{ code?: number; data?: DeleteWorkspaceResponse; error?: string }>(
+      `${API_BASE}/workspaces/${encodeURIComponent(workspaceId)}`,
+      {
+        method: 'DELETE',
+        headers: this.getHeaders(),
+      },
+      { fallbackMsg: '刪除工作區失敗' }
+    );
+    if (json?.code !== undefined && json.code !== 0) {
+      throw new Error(json.error || '刪除工作區失敗');
+    }
+    if (!json?.data || !json.data.token || !json.data.fallbackWorkspaceId) {
+      throw new Error(json?.error || '伺服器回傳無效的刪除工作區回應');
+    }
+    return json.data;
+  }
+
   // 空間成員與邀請
   public static async getWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
     const json = await this.requestJSON(
@@ -1067,6 +1085,103 @@ export class ApiService {
       { fallbackMsg: 'Webhook 推送失敗' }
     );
     return json.data || { statusCode: 200, status: '200 OK', durationMs: 0 };
+  }
+
+  // 插件底座：查詢工作區內指定插件之授權方案、託管剩餘點數與 BYOK 資格
+  public static async getPluginEntitlement(
+    workspaceId: string,
+    pluginId: string
+  ): Promise<PluginEntitlementStatus> {
+    const wsTarget = workspaceId || 'ws-default';
+    const json = await this.requestJSON<{ code?: number; data?: PluginEntitlementStatus }>(
+      `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/plugins/${encodeURIComponent(pluginId)}/entitlement`,
+      { headers: this.getHeaders() },
+      { fallbackMsg: '查詢插件授權狀態失敗' }
+    );
+    if (json?.data && typeof json.data === 'object') {
+      return json.data;
+    }
+    return {
+      pluginId,
+      workspaceId: wsTarget,
+      planTier: 'none',
+      managedCreditsLeft: 0,
+      creditsUsedTotal: 0,
+      trialClaimedByUser: false,
+      hasByok: false,
+      canActivate: false,
+    };
+  }
+
+  // 插件底座：啟用前資格守門驗證（保留 402 與 code/error/data 供 UI 呈現明確原因）
+  public static async activatePlugin(
+    workspaceId: string,
+    pluginId: string
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    data?: PluginEntitlementStatus;
+    error?: string;
+    code?: string;
+  }> {
+    const wsTarget = workspaceId || 'ws-default';
+    try {
+      const res = await fetch(
+        `${API_BASE}/workspaces/${encodeURIComponent(wsTarget)}/plugins/${encodeURIComponent(pluginId)}/activate`,
+        {
+          method: 'POST',
+          headers: this.getHeaders(),
+        }
+      );
+      const body =
+        typeof res.json === 'function' ? await res.json().catch(() => ({})) : {};
+      const parsedData: PluginEntitlementStatus | undefined =
+        body?.data && typeof body.data === 'object' ? (body.data as PluginEntitlementStatus) : undefined;
+      const parsedCode =
+        typeof body?.code === 'string' && body.code.trim()
+          ? body.code.trim()
+          : typeof parsedData?.reasonCode === 'string' && parsedData.reasonCode.trim()
+            ? parsedData.reasonCode.trim()
+            : undefined;
+      const parsedError =
+        typeof body?.error === 'string' && body.error.trim()
+          ? body.error.trim()
+          : undefined;
+
+      if (res.status === 401) {
+        this.notifyUnauthorized(false);
+        return {
+          ok: false,
+          status: 401,
+          data: parsedData,
+          code: parsedCode || 'UNAUTHORIZED',
+          error: parsedError || '登入憑證已過期，請重新登入後再啟用插件',
+        };
+      }
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          data: parsedData,
+          code: parsedCode,
+          error: parsedError || `插件啟用資格驗證未通過 (HTTP ${res.status})`,
+        };
+      }
+
+      return {
+        ok: true,
+        status: res.status,
+        data: parsedData,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        status: 0,
+        code: 'NETWORK_ERROR',
+        error: err?.message || '無法連線至授權驗證服務，請稍後再試',
+      };
+    }
   }
 
   // 統一任務引擎：查詢全工作區獨立任務與筆記內嵌待辦

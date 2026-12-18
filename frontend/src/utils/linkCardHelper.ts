@@ -28,6 +28,47 @@ export function extractStandaloneHttpUrl(rawText: string): string | null {
 }
 
 /**
+ * 驗證連結卡片媒體網址（封面圖 / Favicon）安全協議白名單：
+ * - 嚴格允許 https://、http:// 與單斜線站內相對路徑（如 /api/... 或 /...）
+ * - 拒絕 javascript:、vbscript:、data:、協議相對 //evil.com 與控制字元
+ * - 通過時回傳 trim 後網址，否則回傳空字串
+ */
+export function isSafeLinkMediaUrl(url?: string | null): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return '';
+  if (/^data:/i.test(trimmed)) return '';
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(trimmed) && isSafeMediaUrl(trimmed)) {
+    return trimmed;
+  }
+  if (/^\/(?![/\\])[^\s"'<>\\]*$/.test(trimmed) && isSafeMediaUrl(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
+/**
+ * 取得連結卡片區塊的統一展示標題（供縮圖預覽、卡片摘錄、看板摘要共用）
+ * 優先順序：meta.linkTitle → deriveFallbackLinkMeta(rawUrl).title → meta.linkSiteName → formatLinkDisplayUrl(rawUrl)
+ */
+export function getLinkBlockDisplayTitle(block?: Block | null): string {
+  if (!block) return '';
+  const rawUrl = (
+    (typeof block.meta?.url === 'string' ? block.meta.url : '') ||
+    (typeof block.content === 'string' ? block.content : '')
+  ).trim();
+  const linkTitle = typeof block.meta?.linkTitle === 'string' ? block.meta.linkTitle.trim() : '';
+  if (linkTitle) return linkTitle;
+  if (rawUrl) {
+    const fallbackTitle = deriveFallbackLinkMeta(rawUrl).title.trim();
+    if (fallbackTitle) return fallbackTitle;
+  }
+  const siteName =
+    typeof block.meta?.linkSiteName === 'string' ? block.meta.linkSiteName.trim() : '';
+  if (siteName) return siteName;
+  return formatLinkDisplayUrl(rawUrl);
+}
+
+/**
  * 將網址格式化為卡片底部顯示用的清爽文字（移除 https:// 與 http://）
  */
 export function formatLinkDisplayUrl(rawUrl: string): string {

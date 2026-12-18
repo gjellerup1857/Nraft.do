@@ -6,7 +6,7 @@ import {
   registerViewportChangeHandler,
 } from './responsive';
 
-export type ActiveView = 'editor' | 'graph' | 'mindmap' | 'explorer' | 'folders' | 'settings' | 'tasks' | 'calendar' | 'shared';
+export type ActiveView = 'editor' | 'graph' | 'mindmap' | 'explorer' | 'folders' | 'settings' | 'tasks' | 'calendar' | 'shared' | 'plugin';
 
 export interface ContextMenuState {
   visible: boolean;
@@ -27,16 +27,18 @@ export interface ContextMenuState {
 export interface AppTab {
   id: string;
   title: string;
-  type: 'all' | 'folders' | 'doc' | 'settings' | 'graph' | 'mindmap' | 'tasks' | 'calendar' | 'shared';
+  type: 'all' | 'folders' | 'doc' | 'settings' | 'graph' | 'mindmap' | 'tasks' | 'calendar' | 'shared' | 'plugin';
   docId?: string;
   workspaceId?: string;
   folderId?: string;
+  pluginId?: string;
   closable?: boolean;
 }
 
 const INITIAL_TABLET_DOWN = isInitialTabletDown();
 
 export const activeView = signal<ActiveView>('explorer'); // 預設為卡片視圖
+export const activePluginId = signal<string | null>(null);
 export const sidebarCollapsed = signal<boolean>(INITIAL_TABLET_DOWN);
 export const showAISidebar = signal<boolean>(false);
 export const isSharedDocView = signal<boolean>(false);
@@ -174,6 +176,26 @@ export const addWorkspaceTag = (tag: string) => {
   } catch {
     // ignore
   }
+};
+export const removeWorkspaceTags = (tags: string[]) => {
+  const cleanSet = new Set(
+    (tags || [])
+      .map((t) => (typeof t === 'string' ? t.trim().replace(/^#+/, '') : ''))
+      .filter(Boolean)
+  );
+  if (cleanSet.size === 0) return;
+  const current = customWorkspaceTags.value;
+  const next = current.filter((t) => !cleanSet.has((t || '').trim().replace(/^#+/, '')));
+  if (next.length === current.length) return;
+  customWorkspaceTags.value = next;
+  try {
+    localStorage.setItem('nraft_workspace_tags', JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+};
+export const removeWorkspaceTag = (tag: string) => {
+  removeWorkspaceTags([tag]);
 };
 export const searchQuery = signal<string>('');
 export const contextMenuState = signal<ContextMenuState | null>(null);
@@ -525,6 +547,17 @@ export const applyThemeAndAccent = (theme: AppTheme, accent: string) => {
       'content',
       normalizedTheme === 'system' ? 'light dark' : resolvedTheme
     );
+  }
+
+  // 同步 <meta name="theme-color">（對齊 Gemini 外殼色，確保行動瀏覽器狀態列與安全區即時同步）
+  let themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (!themeColorMeta && document.head) {
+    themeColorMeta = document.createElement('meta');
+    themeColorMeta.setAttribute('name', 'theme-color');
+    document.head.appendChild(themeColorMeta);
+  }
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', isDark ? '#1E1F20' : '#F0F4F9');
   }
 
   // 命中 6 組預設強調色時清除 inline 覆寫，讓 CSS [data-accent][data-resolved-theme="dark"] 雙態色票正常生效

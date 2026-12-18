@@ -5,6 +5,7 @@ import { token } from '../../state/auth';
 import { currentDoc, currentDocRole, workspaceMeta, sharedDocsCache, ensureSubDocLoaded } from '../../state/docs';
 import { isSharedDocView } from '../../state/ui';
 import { cleanCardTitle, getCardRealExcerpt, resolveCardBackground } from '../../utils/cardDocHelper';
+import { getLinkBlockDisplayTitle } from '../../utils/linkCardHelper';
 import { renderInlineMarkdown } from '../../utils/inlineMarkdown';
 import { CloseIcon } from '../Common/LineIcons';
 
@@ -372,6 +373,29 @@ export function CardBlockItem({
                           />
                         )}
                         {b.type === 'divider' && <div class="paper-mini-divider" />}
+                        {b.type === 'link' && (
+                          <div class="paper-mini-link">
+                            <span class="paper-mini-link__icon" aria-hidden="true">
+                              <svg
+                                width="11"
+                                height="11"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                              >
+                                <circle cx="12" cy="12" r="9.5" />
+                                <line x1="2.5" y1="12" x2="21.5" y2="12" />
+                                <path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19" />
+                              </svg>
+                            </span>
+                            <span class="paper-mini-link__title">
+                              {getLinkBlockDisplayTitle(b) || '網頁連結'}
+                            </span>
+                          </div>
+                        )}
                         {b.type === 'paragraph' && (
                           <div
                             class="paper-mini-p"

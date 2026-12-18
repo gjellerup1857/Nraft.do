@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F0F4F9" />
     <script>
       (function () {
         var stored = 'light';
@@ -25,12 +26,32 @@
           if (meta) {
             meta.setAttribute('content', stored === 'system' ? 'light dark' : resolved);
           }
+          var themeColorMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeColorMeta) {
+            themeColorMeta.setAttribute('content', isDark ? '#1E1F20' : '#F0F4F9');
+          }
           var root = document.documentElement;
           root.setAttribute('data-theme', stored);
           root.setAttribute('data-resolved-theme', resolved);
           root.style.colorScheme = resolved;
           root.classList.toggle('dark-theme', isDark);
           root.classList.toggle('light-theme', !isDark);
+          if (document.body) {
+            document.body.classList.toggle('dark-theme', isDark);
+            document.body.classList.toggle('light-theme', !isDark);
+          } else if (typeof document.addEventListener === 'function') {
+            document.addEventListener(
+              'DOMContentLoaded',
+              function () {
+                if (document.body) {
+                  var darkNow = document.documentElement.classList.contains('dark-theme');
+                  document.body.classList.toggle('dark-theme', darkNow);
+                  document.body.classList.toggle('light-theme', !darkNow);
+                }
+              },
+              { once: true }
+            );
+          }
         } catch (e) {}
       })();
     </script>
@@ -52,6 +73,15 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
   </head>
   <body>
+    <script>
+      (function () {
+        try {
+          var isDark = document.documentElement.classList.contains('dark-theme');
+          document.body.classList.toggle('dark-theme', isDark);
+          document.body.classList.toggle('light-theme', !isDark);
+        } catch (e) {}
+      })();
+    </script>
     <div id="app"></div>
     <script>
       // 清除所有舊版 Service Worker 與快取，確保永遠載入最新前端資源

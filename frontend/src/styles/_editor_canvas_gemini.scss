@@ -67,6 +67,243 @@
   }
 }
 
+// ------------------------------------------------------------------------------
+// 1.2 分頁畫布與雙頁切口（Paginated Canvas & Page Break — 雙主題 --gm-* SSOT）
+// 包裹於 @media screen 確保不覆寫 @media print 之列印重設規則
+// ------------------------------------------------------------------------------
+@media screen {
+  .nraft-editor-scroll.nraft-editor-scroll--paginated {
+    --nraft-page-canvas-bg: var(--gm-surface-shell);
+    --nraft-page-card-bg: var(--gm-surface-canvas);
+    --nraft-page-card-border: var(--gm-outline-variant);
+    --nraft-page-card-shadow: var(--gm-elevation-1);
+    background: var(--nraft-page-canvas-bg);
+  }
+
+  .nraft-editor.nraft-editor--paginated {
+    --nraft-page-pad-x: 40px;
+    --nraft-page-radius: 16px;
+    background: var(--nraft-page-card-bg, var(--gm-surface-canvas));
+    border: 1px solid var(--nraft-page-card-border, var(--gm-outline-variant));
+    border-radius: var(--nraft-page-radius);
+    box-shadow: var(--nraft-page-card-shadow, var(--gm-elevation-1));
+    padding-top: 36px;
+    padding-bottom: 44px;
+    padding-left: var(--nraft-page-pad-x) !important;
+    padding-right: var(--nraft-page-pad-x) !important;
+    overflow: visible;
+
+    &.nraft-editor--fullwidth {
+      --nraft-page-pad-x: 56px;
+      max-width: min(1180px, 100%) !important;
+    }
+
+    &.nraft-editor--shared-view {
+      --nraft-page-pad-x: 48px;
+      max-width: 876px !important;
+      margin: 0 auto !important;
+
+      &.nraft-editor--fullwidth {
+        --nraft-page-pad-x: 56px;
+        max-width: min(1180px, 100%) !important;
+      }
+    }
+
+    @include tablet {
+      --nraft-page-pad-x: 24px;
+      padding-top: 24px;
+      padding-bottom: 32px;
+
+      &.nraft-editor--fullwidth {
+        --nraft-page-pad-x: 24px;
+      }
+
+      &.nraft-editor--shared-view {
+        --nraft-page-pad-x: 32px;
+      }
+    }
+
+    @include mobile {
+      --nraft-page-pad-x: 16px;
+      --nraft-page-radius: 12px;
+      padding-top: 20px;
+      padding-bottom: 28px;
+
+      &.nraft-editor--fullwidth {
+        --nraft-page-pad-x: 16px;
+      }
+
+      &.nraft-editor--shared-view {
+        --nraft-page-pad-x: 18px;
+      }
+    }
+  }
+
+  // 分享連結閱讀視圖（含非分頁與分頁模式）：置中黃金閱讀寬、頂欄貼頂、紙張充裕左右呼吸感
+  .nraft-editor-container--shared {
+    .nraft-editor-workspace {
+      padding: 0 !important;
+    }
+
+    .nraft-editor-scroll {
+      padding: 28px 40px 72px !important;
+
+      @include tablet {
+        padding: 24px 28px 60px !important;
+      }
+
+      @include mobile {
+        padding: 16px 14px 72px !important;
+      }
+    }
+
+    .nraft-editor.nraft-editor--shared-view:not(.nraft-editor--paginated) {
+      width: 100% !important;
+      max-width: 844px !important;
+      margin: 0 auto !important;
+      padding-left: 32px !important;
+      padding-right: 32px !important;
+
+      &.nraft-editor--fullwidth {
+        max-width: min(1180px, 100%) !important;
+        padding-left: 48px !important;
+        padding-right: 48px !important;
+      }
+
+      @include tablet {
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+      }
+
+      @include mobile {
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+      }
+    }
+
+    .nraft-editor.nraft-editor--paginated.nraft-editor--shared-view {
+      --nraft-page-pad-x: 48px;
+      width: 100% !important;
+      max-width: 876px !important;
+      margin: 0 auto !important;
+      padding-top: 40px;
+      padding-bottom: 48px;
+      padding-left: var(--nraft-page-pad-x) !important;
+      padding-right: var(--nraft-page-pad-x) !important;
+
+      &.nraft-editor--fullwidth {
+        --nraft-page-pad-x: 56px;
+        max-width: min(1180px, 100%) !important;
+      }
+
+      @include tablet {
+        --nraft-page-pad-x: 32px;
+        padding-top: 28px;
+        padding-bottom: 36px;
+
+        &.nraft-editor--fullwidth {
+          --nraft-page-pad-x: 32px;
+        }
+      }
+
+      @include mobile {
+        --nraft-page-pad-x: 18px;
+        padding-top: 20px;
+        padding-bottom: 28px;
+
+        &.nraft-editor--fullwidth {
+          --nraft-page-pad-x: 18px;
+        }
+      }
+    }
+  }
+
+  .nraft-block-row.nraft-block-row--page-break {
+    margin-left: calc(var(--nraft-page-pad-x, 40px) * -1 - 1px);
+    margin-right: calc(var(--nraft-page-pad-x, 40px) * -1 - 1px);
+    width: calc(100% + var(--nraft-page-pad-x, 40px) * 2 + 2px);
+    max-width: none !important;
+    padding: 0 !important;
+    margin-top: 8px;
+    margin-bottom: 8px;
+    border-radius: 0 !important;
+    background: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+    overflow: visible;
+
+    &.nraft-block-row--multi-selected,
+    html:not([data-theme="dark"]) body:not(.dark-theme) &.nraft-block-row--multi-selected {
+      background: transparent !important;
+      outline: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+    }
+  }
+
+  .nraft-block-item__page-break {
+    &-mask {
+      left: -28px;
+      right: -28px;
+      top: 4px;
+      bottom: 4px;
+      background: var(--nraft-page-canvas-bg, var(--gm-surface-shell));
+
+      @include mobile {
+        left: -13px;
+        right: -13px;
+      }
+    }
+
+    &-top-edge,
+    &-bottom-edge {
+      background: var(--nraft-page-card-bg, var(--gm-surface-canvas));
+      border-left: 1px solid var(--nraft-page-card-border, var(--gm-outline-variant));
+      border-right: 1px solid var(--nraft-page-card-border, var(--gm-outline-variant));
+
+      &::before,
+      &::after {
+        display: none;
+        content: none;
+      }
+    }
+
+    &-top-edge {
+      border-bottom: 1px solid var(--nraft-page-card-border, var(--gm-outline-variant));
+      border-radius: 0 0 var(--nraft-page-radius, 16px) var(--nraft-page-radius, 16px);
+      box-shadow: 0 5px 8px -4px rgba(15, 23, 42, 0.08);
+    }
+
+    &-gap {
+      height: 20px;
+      background: transparent;
+    }
+
+    &-bottom-edge {
+      border-top: 1px solid var(--nraft-page-card-border, var(--gm-outline-variant));
+      border-radius: var(--nraft-page-radius, 16px) var(--nraft-page-radius, 16px) 0 0;
+      box-shadow: 0 -4px 7px -4px rgba(15, 23, 42, 0.05);
+    }
+
+    // 選中分頁間隔時：僅以乾淨系統強調色細邊緣線與單向頁縫外暈提示（紙面內零色塊、不反逸壓住正文）
+    &--selected &-top-edge,
+    .nraft-block-row--multi-selected & &-top-edge {
+      border-bottom: 2px solid var(--gm-primary);
+      border-left-color: color-mix(in oklab, var(--gm-primary) 50%, transparent);
+      border-right-color: color-mix(in oklab, var(--gm-primary) 50%, transparent);
+      box-shadow: 0 6px 10px -5px color-mix(in oklab, var(--gm-primary) 30%, transparent);
+    }
+
+    &--selected &-bottom-edge,
+    .nraft-block-row--multi-selected & &-bottom-edge {
+      border-top: 2px solid var(--gm-primary);
+      border-left-color: color-mix(in oklab, var(--gm-primary) 50%, transparent);
+      border-right-color: color-mix(in oklab, var(--gm-primary) 50%, transparent);
+      box-shadow: 0 -6px 10px -5px color-mix(in oklab, var(--gm-primary) 26%, transparent);
+    }
+  }
+}
+
 // 頂部頁首微工具列（閱讀寬度一鍵切換）
 .nui-doc-header-meta-bar {
   display: flex;
@@ -1787,8 +2024,12 @@
   }
 }
 
-// SlashMenu（4 分組 + 16px 毛玻璃浮層；不加 !important 避免壓過手機 Bottom Sheet 貼底圓角）
+// SlashMenu（4 分組 + 16px 毛玻璃浮層；不加 !important 避免壓過手機 Bottom Sheet、唯讀與 @media print 隱藏規則）
 .nraft-slash-menu {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  max-height: min(420px, calc(100dvh - 72px));
   border-radius: var(--gm-radius-lg, 16px);
   background: var(--gm-surface-glass);
   backdrop-filter: blur(20px) saturate(150%);
@@ -1799,6 +2040,7 @@
   overflow: hidden;
 
   &__header {
+    flex-shrink: 0;
     padding: 10px 14px 6px;
     font-size: 11.5px;
     font-weight: 600;
@@ -1807,9 +2049,13 @@
   }
 
   &__list {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 6px;
     max-height: min(360px, 56vh);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   &__group + &__group {
@@ -1827,11 +2073,12 @@
   }
 
   &__item {
+    min-height: 40px;
     border-radius: var(--gm-radius-md, 12px);
     padding: 8px 10px;
+    touch-action: manipulation;
     transition: background-color var(--gm-duration-fast, 150ms) ease;
 
-    &:hover,
     &--active {
       background: var(--gm-primary-container) !important;
       color: var(--gm-on-primary-container);
@@ -1845,6 +2092,28 @@
         color: var(--gm-on-primary-container);
         opacity: 0.82;
       }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: var(--gm-primary-container) !important;
+        color: var(--gm-on-primary-container);
+
+        .slash-item-icon {
+          background: var(--gm-surface-elevated);
+          color: var(--gm-primary);
+        }
+
+        .slash-item-desc {
+          color: var(--gm-on-primary-container);
+          opacity: 0.82;
+        }
+      }
+    }
+
+    &:active {
+      background: color-mix(in oklab, var(--gm-primary-container) 82%, var(--gm-primary) 18%) !important;
+      color: var(--gm-on-primary-container);
     }
   }
 
@@ -3562,12 +3831,173 @@
 }
 
 // ==============================================================================
+// 8.5 通用區塊插件標記徽章列（N-5）、插件工作台容器與頁籤膠囊
+// ==============================================================================
+.nraft-block-plugin-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.nraft-block-plugin-mark-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--gm-primary);
+  background: color-mix(in oklab, var(--gm-primary) 10%, var(--gm-surface-container-low));
+  border: 1px solid color-mix(in oklab, var(--gm-primary) 26%, var(--gm-outline-variant));
+  max-width: 100%;
+  user-select: none;
+
+  &__icon {
+    flex-shrink: 0;
+    color: var(--gm-primary);
+  }
+
+  &__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-right: -3px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--gm-on-surface-variant);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    &:hover {
+      background: color-mix(in oklab, var(--gm-primary) 16%, transparent);
+      color: var(--gm-on-surface);
+    }
+  }
+}
+
+.nraft-plugin-workspace-host {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: var(--gm-surface-canvas);
+  color: var(--gm-on-surface);
+}
+
+.nraft-plugin-workspace-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  font-size: 14px;
+  color: var(--gm-on-surface-variant);
+}
+
+.nraft-tabbar__plugin-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  max-width: 260px;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.nraft-tabbar__plugin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: 999px;
+  background: var(--gm-surface-container-low);
+  border: 1px solid var(--gm-outline-variant);
+  color: var(--gm-on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--gm-surface-container-high);
+    color: var(--gm-on-surface);
+  }
+
+  &.is-active {
+    background: color-mix(in oklab, var(--gm-primary) 14%, var(--gm-surface-canvas));
+    border-color: color-mix(in oklab, var(--gm-primary) 38%, var(--gm-outline-variant));
+    color: var(--gm-primary);
+  }
+}
+
+.nraft-tabbar__plugin-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
+.nraft-tabbar__plugin-tab-title {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nraft-tabbar__plugin-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--gm-on-surface-muted);
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in oklab, var(--gm-on-surface) 10%, transparent);
+    color: var(--gm-on-surface);
+  }
+}
+
+// ==============================================================================
 // 9. 列印隔離保護（不干擾 main.scss 既有 @media print，僅補藏新增浮動裝飾元素）
 // ==============================================================================
 @media print {
   .nraft-outline-minimap-rail,
   .nui-doc-header-meta-bar,
-  .nui-daily-note-header-area .daily-tasks-empty {
+  .nui-daily-note-header-area .daily-tasks-empty,
+  .nraft-block-plugin-marks {
     display: none !important;
   }
 }

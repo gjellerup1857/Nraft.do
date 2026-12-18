@@ -59,6 +59,23 @@ export interface BlockCommentItem {
   resolvedAt?: number;
 }
 
+export interface BlockPluginMarkEntry {
+  markedAt: number;
+  contentHash?: string;
+}
+
+export interface PluginEntitlementStatus {
+  pluginId: string;
+  workspaceId: string;
+  planTier: 'none' | 'trial' | 'pro_managed' | 'byok_license';
+  managedCreditsLeft: number;
+  creditsUsedTotal: number;
+  trialClaimedByUser: boolean;
+  hasByok: boolean;
+  canActivate: boolean;
+  reasonCode?: string;
+}
+
 export interface Block {
   id: string;
   type: BlockType;
@@ -139,6 +156,7 @@ export interface Block {
     schedule?: string;
     category?: string;
     comments?: BlockCommentItem[];
+    pluginMarks?: Record<string, BlockPluginMarkEntry>;
     [key: string]: any;
   };
 }
@@ -452,6 +470,10 @@ export interface PluginCatalogItem {
   description: string;
   mountLocationHint: string;
   defaultEnabled?: boolean;
+  surfaceKind?: 'workspace_app' | 'tool';
+  requiresEntitlement?: boolean;
+  supportsBlockMark?: boolean;
+  blockMarkLabel?: string;
   settingsSchema?: PluginSettingField[];
   isCustom?: boolean;
 }
@@ -488,6 +510,7 @@ export interface WorkspaceItem {
   role: string;
   memberCount: number;
   members?: WorkspaceMember[];
+  isDefault?: boolean;
 }
 
 export interface WorkspaceMeta {
@@ -535,9 +558,19 @@ export interface User {
   id: string;
   email: string;
   workspaces: string[];
+  defaultWorkspaceId?: string;
   provider?: string;
   displayName?: string;
   avatarUrl?: string;
+}
+
+export interface DeleteWorkspaceResponse {
+  deletedWorkspaceId: string;
+  deletedWorkspaceName?: string;
+  fallbackWorkspaceId: string;
+  fallbackWorkspaceName?: string;
+  token: string;
+  user?: User;
 }
 
 export interface SharedDocItem {

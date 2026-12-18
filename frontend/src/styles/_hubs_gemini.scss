@@ -702,6 +702,236 @@
       color: var(--gm-on-primary-container);
     }
 
+    // 網頁連結卡片微縮預覽（對標編輯器 .nui-link-card 三種佈局：regular / card / small）
+    .mini-link-card {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--gm-surface-container-low);
+      border: 1px solid var(--gm-outline-variant);
+      color: var(--gm-on-surface);
+
+      &--small {
+        flex-direction: row;
+        align-items: center;
+        gap: 4px;
+        padding: 3.5px 5.5px;
+        border-radius: 5px;
+
+        .mini-link-card__title {
+          font-size: 7.5px;
+          flex: 0 1 auto;
+        }
+
+        .mini-link-card__url {
+          flex: 1 1 0;
+        }
+      }
+
+      &__small-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 11px;
+        height: 11px;
+        flex-shrink: 0;
+      }
+
+      &__regular-body {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4.5px 5.5px;
+        min-width: 0;
+      }
+
+      &__thumb {
+        width: 28px;
+        height: 20px;
+        border-radius: 4px;
+        overflow: hidden;
+        flex-shrink: 0;
+        background: var(--gm-surface-container-high);
+        border: 1px solid var(--gm-outline-variant);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gm-primary);
+
+        img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+      }
+
+      &__thumb-fallback {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gm-primary);
+      }
+
+      &__logo-box {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        flex-shrink: 0;
+        background: var(--gm-surface-container-high);
+        border: 1px solid var(--gm-outline-variant);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gm-primary);
+        overflow: hidden;
+
+        img {
+          width: 11px;
+          height: 11px;
+          object-fit: contain;
+          display: block;
+        }
+
+        .mini-link-card__favicon-fallback {
+          color: inherit;
+        }
+      }
+
+      &__meta {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      &__cover {
+        width: 100%;
+        height: 34px;
+        overflow: hidden;
+        flex-shrink: 0;
+        background: var(--gm-surface-container-high);
+        border-bottom: 1px solid var(--gm-outline-variant);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+
+        &--fallback {
+          height: 26px;
+          background: linear-gradient(
+            135deg,
+            var(--gm-surface-container-low) 0%,
+            color-mix(in oklab, var(--gm-primary) 10%, var(--gm-surface-container-high)) 100%
+          );
+        }
+      }
+
+      &__cover-badge {
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        background: var(--gm-surface-elevated);
+        border: 1px solid var(--gm-outline-variant);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gm-primary);
+        overflow: hidden;
+
+        img {
+          width: 11px;
+          height: 11px;
+          object-fit: contain;
+          display: block;
+        }
+
+        .mini-link-card__favicon-fallback {
+          color: inherit;
+        }
+      }
+
+      &__card-body {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding: 4px 5.5px;
+        min-width: 0;
+      }
+
+      &__title {
+        font-size: 8px;
+        font-weight: 600;
+        line-height: 1.28;
+        color: var(--gm-on-surface);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+
+      &__desc {
+        font-size: 6.5px;
+        line-height: 1.25;
+        color: var(--gm-on-surface-variant);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+
+      &__footer {
+        display: flex;
+        align-items: center;
+        gap: 3.5px;
+        padding: 3px 5.5px;
+        background: var(--gm-surface-container);
+        border-top: 1px solid var(--gm-outline-variant);
+        min-width: 0;
+      }
+
+      &__favicon {
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        object-fit: contain;
+        flex-shrink: 0;
+        display: block;
+      }
+
+      &__favicon-fallback {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: var(--gm-on-surface-muted);
+      }
+
+      &__url {
+        font-size: 6px;
+        line-height: 1.2;
+        color: var(--gm-on-surface-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+        flex: 1;
+      }
+    }
+
     // 美化空文件微縮線條
     .mini-empty-lines {
       display: flex;
@@ -735,6 +965,113 @@
           opacity: 0.64;
         }
       }
+    }
+  }
+
+  @container mini-card-thumb (max-width: 185px) {
+    .mini-doc-sheet {
+      .mini-link-card {
+        border-radius: 5px;
+
+        &--small {
+          gap: 3px;
+          padding: 2.5px 4.5px;
+        }
+
+        &__regular-body {
+          gap: 4px;
+          padding: 3.5px 4.5px;
+        }
+
+        &__thumb {
+          width: 22px;
+          height: 16px;
+        }
+
+        &__logo-box {
+          width: 16px;
+          height: 16px;
+          border-radius: 4px;
+
+          img {
+            width: 9px;
+            height: 9px;
+          }
+        }
+
+        &__cover {
+          height: 26px;
+
+          &--fallback {
+            height: 20px;
+          }
+        }
+
+        &__cover-badge {
+          width: 15px;
+          height: 15px;
+
+          img {
+            width: 9px;
+            height: 9px;
+          }
+        }
+
+        &__card-body {
+          padding: 3px 4.5px;
+        }
+
+        &__title {
+          font-size: 7px;
+        }
+
+        &__desc {
+          font-size: 6px;
+        }
+
+        &__footer {
+          gap: 2.5px;
+          padding: 2.5px 4.5px;
+        }
+
+        &__url {
+          font-size: 5.5px;
+        }
+      }
+    }
+  }
+}
+
+// 編輯器 Paper 子卡片預覽：緊湊微縮連結行樣式
+.nui-card-paper-blocks .paper-mini-row--link {
+  .paper-mini-link {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: var(--gm-surface-container-low);
+    border: 1px solid var(--gm-outline-variant);
+    color: var(--gm-on-surface);
+    min-width: 0;
+
+    &__icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--gm-primary);
+    }
+
+    &__title {
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.35;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
     }
   }
 }
@@ -793,6 +1130,52 @@ body.dark-theme {
         }
       }
 
+      .mini-link-card {
+        background: var(--gm-surface-container-low) !important;
+        border-color: var(--gm-outline) !important;
+        color: var(--gm-on-surface) !important;
+
+        .mini-link-card__thumb,
+        .mini-link-card__logo-box,
+        .mini-link-card__cover {
+          background: var(--gm-surface-container-high) !important;
+          border-color: var(--gm-outline-variant) !important;
+          color: var(--gm-primary) !important;
+        }
+
+        .mini-link-card__cover--fallback {
+          background: linear-gradient(
+            135deg,
+            var(--gm-surface-container) 0%,
+            color-mix(in oklab, var(--gm-primary) 16%, var(--gm-surface-container-high)) 100%
+          ) !important;
+        }
+
+        .mini-link-card__cover-badge {
+          background: var(--gm-surface-container-highest) !important;
+          border-color: var(--gm-outline) !important;
+          color: var(--gm-primary) !important;
+        }
+
+        .mini-link-card__footer {
+          background: var(--gm-surface-container) !important;
+          border-top-color: var(--gm-outline-variant) !important;
+        }
+
+        .mini-link-card__title {
+          color: var(--gm-on-surface) !important;
+        }
+
+        .mini-link-card__desc {
+          color: var(--gm-on-surface-variant) !important;
+        }
+
+        .mini-link-card__url,
+        .mini-link-card__favicon-fallback {
+          color: var(--gm-on-surface-muted) !important;
+        }
+      }
+
       .mini-empty-lines .skeleton-line {
         background: var(--gm-surface-container-highest) !important;
 
@@ -822,6 +1205,7 @@ body.dark-theme {
   color: var(--gm-on-surface);
 
   .nraft-nui-tasks-header {
+    .header-left .nui-add-task-btn,
     .nui-add-task-btn {
       background: var(--gm-primary-container);
       color: var(--gm-on-primary-container);
@@ -1948,6 +2332,7 @@ body.dark-theme {
       gap: 6px;
     }
 
+    .bottom-left-tags .tag-btn,
     .tag-btn {
       display: inline-flex;
       align-items: center;
@@ -1957,7 +2342,7 @@ body.dark-theme {
       border-radius: var(--gm-radius-pill);
       border: 1px solid var(--gm-outline-variant);
       background: var(--gm-surface-container);
-      color: var(--gm-on-surface-variant);
+      color: var(--gm-on-surface);
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
@@ -1977,9 +2362,9 @@ body.dark-theme {
       }
 
       &--flag.active {
-        background: var(--gm-danger-container);
-        border-color: transparent;
-        color: var(--gm-on-danger-container);
+        background: var(--gm-danger-container) !important;
+        border-color: transparent !important;
+        color: var(--gm-on-danger-container) !important;
       }
     }
 

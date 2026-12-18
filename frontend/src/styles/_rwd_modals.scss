@@ -38,7 +38,7 @@
   flex-shrink: 0;
 
   body.dark-theme &,
-  [data-resolved-theme="dark"] & {
+  html[data-resolved-theme="dark"] & {
     background: rgba(255, 255, 255, 0.25);
   }
 
@@ -166,7 +166,7 @@
 
 // 淺色／深色模式下工作區切換下拉選單雙主題統一對齊
 body.dark-theme .nraft-settings-ws-dropdown,
-[data-resolved-theme="dark"] .nraft-settings-ws-dropdown {
+html[data-resolved-theme="dark"] .nraft-settings-ws-dropdown {
   background: var(--gm-surface-elevated, #282a2c);
   color: var(--gm-on-surface, #e3e3e3);
   border-color: var(--gm-outline-variant, rgba(227, 227, 227, 0.09));
@@ -260,7 +260,7 @@ body.light-theme .nraft-settings-ws-dropdown {
           border-bottom: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.06));
 
           body.dark-theme &,
-          [data-resolved-theme="dark"] & {
+          html[data-resolved-theme="dark"] & {
             border-bottom-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.08));
           }
         }
@@ -271,7 +271,7 @@ body.light-theme .nraft-settings-ws-dropdown {
           color: var(--gm-on-surface, #1f1f1f);
 
           body.dark-theme &,
-          [data-resolved-theme="dark"] & {
+          html[data-resolved-theme="dark"] & {
             color: var(--gm-on-surface, #e3e3e3);
           }
         }
@@ -317,7 +317,7 @@ body.light-theme .nraft-settings-ws-dropdown {
       }
 
       body.dark-theme &,
-      [data-resolved-theme="dark"] & {
+      html[data-resolved-theme="dark"] & {
         .nraft-settings-sidebar {
           background: var(--gm-surface-shell, #1e1f20);
         }
@@ -339,7 +339,7 @@ body.light-theme .nraft-settings-ws-dropdown {
       border-bottom: 1px solid var(--gm-outline-variant);
 
       body.dark-theme &,
-      [data-resolved-theme="dark"] & {
+      html[data-resolved-theme="dark"] & {
         border-bottom-color: var(--gm-outline-variant);
       }
     }
@@ -586,7 +586,7 @@ body.light-theme .nraft-settings-ws-dropdown {
       border-bottom: 1px solid var(--gm-outline-variant, rgba(0, 0, 0, 0.06));
 
       body.dark-theme &,
-      [data-resolved-theme="dark"] & {
+      html[data-resolved-theme="dark"] & {
         border-bottom-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.08));
       }
     }
@@ -709,7 +709,7 @@ body.light-theme .nraft-settings-ws-dropdown {
       background: var(--gm-surface-container-low, rgba(0, 0, 0, 0.03)) !important;
 
       body.dark-theme &,
-      [data-resolved-theme="dark"] & {
+      html[data-resolved-theme="dark"] & {
         background: var(--gm-surface-container-high, rgba(255, 255, 255, 0.05)) !important;
         border-color: var(--gm-outline-variant, rgba(255, 255, 255, 0.1)) !important;
       }
